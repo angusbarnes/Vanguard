@@ -8,6 +8,7 @@
     "dev:worker": "tsx watch --env-file-if-exists=../../.env src/bootstrap/worker.ts",
     "start": "tsx src/bootstrap/api.ts",
     "start:worker": "tsx src/bootstrap/worker.ts",
+    "seed": "tsx --env-file-if-exists=../../.env src/bootstrap/seed.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -15,7 +16,9 @@
     "@vanguard/db": "workspace:*",
     "@vanguard/game-engine": "workspace:*",
     "@vanguard/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "fastify": "5.12.10",
+    "pino": "10.4.0",
     "pino-pretty": "13.2.0",
     "socket.io": "4.8.4",
     "zod": "4.6.7"
