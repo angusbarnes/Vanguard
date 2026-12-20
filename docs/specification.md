@@ -139,6 +139,11 @@ The data model should not prevent these features being added later.
 
 Use a current supported Node.js release compatible with Fastify 5, and pin dependency versions for reproducible builds.
 
+**Adopted versions (Milestone 1).** Node.js 26 LTS, pnpm workspaces, TypeScript 6.0, React 19, Phaser 4.3, Vite 8, Fastify 5, Socket.IO 4, Drizzle ORM 0.45 with the `postgres` (postgres-js) driver, Zod 4, PostgreSQL 18, Vitest for tests, and ESLint plus Prettier for linting and formatting. pnpm pins exact versions (`saveExact` in `pnpm-workspace.yaml`), and the lockfile is committed.
+
+- *TypeScript 6.0 rather than 7:* TypeScript 7 (the native compiler) is available, but typescript-eslint does not support it yet. Type-aware linting is worth more than compile speed at this project size. Revisit when typescript-eslint supports 7.
+- *No build step for internal packages:* workspace packages export their TypeScript source directly (`"exports": "./src/index.ts"`). Vite bundles it for the client and `tsx` runs it on the server. This keeps refactoring across packages instant. If start-up time matters for production, the server can be bundled later.
+
 PostgreSQL should be used from the beginning. The relational structure, transactional economy and multiple concurrent players make it a good long-term fit.
 
 ## 3.2 Architectural approach
@@ -211,7 +216,7 @@ game/
 │           ├── territory/
 │           └── world/
 │
-├── database/
+├── database/                 (implemented as packages/db, see below)
 │   ├── schema/
 │   ├── migrations/
 │   └── seeds/
@@ -242,6 +247,23 @@ startManufacturing(...)
 It should not know anything about which player clicked a particular React button.
 
 This makes the game logic easier to test and allows a future simulation engine to call the same domain operations.
+
+### Implemented layout and dependency rules (Milestone 1)
+
+The workspace packages are:
+
+| Package | Path | Purpose | May depend on |
+|---|---|---|---|
+| `@vanguard/shared` | `apps/shared` | Data definitions (terrain, resources, ...), Zod schemas, API/socket types, constants | zod |
+| `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
+| `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
+| `@vanguard/server` | `apps/server` | Fastify API, Socket.IO, background worker, seed scripts | shared, game-engine, db |
+| `@vanguard/client` | `apps/client` | React UI and Phaser rendering | shared |
+
+- **Database code lives in `packages/db`**, not a top-level `database/` folder. The API server and the worker both import it, and making it a workspace package gives it its own dependencies and typecheck. Seeding lives in `apps/server/src/bootstrap/seed.ts` because seeds should go through the same domain services as players (e.g. account registration), not raw inserts.
+- **The game engine never imports UI, HTTP or database code.** An ESLint `no-restricted-imports` rule enforces this, and a `no-restricted-properties` rule bans `Date.now()` in the engine (rules receive game time from the caller).
+- **Presentation data stays in the client.** For example, placeholder terrain colours live in `apps/client/src/game/rendering`, not in the shared definitions.
+- **Tests:** unit tests sit next to the source as `*.test.ts`. Integration tests are in `tests/integration` and run against a real PostgreSQL test database (section 24.2).
 
 # 4. Overall system architecture
 
@@ -447,6 +469,34 @@ Each terrain type can have configurable properties, allowing additional terrain 
 
 For the MVP, terrain does not modify army movement speed.
 
+**Definition format (implemented in `apps/shared/src/definitions/terrain.ts`).** Each terrain is a plain data record, validated by a Zod schema:
+
+```text
+id                   stable snake_case key, e.g. "mountains"
+name, description    display text
+constructionPolicy   "general" | "restricted" | "none"
+naturalResources     resource ids that may occur as deposits on this terrain
+```
+
+- `general`: any building may be placed unless the building restricts its own terrain.
+- `restricted`: only buildings that explicitly list this terrain may be placed. This is how "Mountains: restricted construction" will work: the mine definition (Milestone 3) will list `mountains` as allowed terrain.
+- `none`: nothing may be built (Water).
+
+Placement rules ask the building definitions which terrains they allow, rather than terrains listing buildings, so adding a new building never requires editing terrain data.
+
+Initial values:
+
+| Terrain | constructionPolicy | naturalResources |
+|---|---|---|
+| Grassland | general | none |
+| Forest | general | wood |
+| Hills | general | iron, copper, gold |
+| Mountains | restricted | iron, copper, gold |
+| Water | none | none |
+| Desert | general | gold |
+
+**Validation.** At start-up, the server and worker load every definition through the game engine's `createDefinitionRegistry`. It checks each record against its schema, rejects duplicate ids, and checks cross-references (e.g. a terrain naming a resource that does not exist). Invalid game data stops the process at start-up instead of surfacing later as a confusing rule error.
+
 ## 6.3 Resource distribution
 
 Every tile can contain zero or more resource deposits.
@@ -467,6 +517,17 @@ optional_remaining_quantity
 ```
 
 The MVP should use static abundance grades.
+
+**Abundance grades (implemented in `apps/shared/src/definitions/resources.ts`).** Grades are data, ordered by `rank`. Each has a `productionMultiplier` applied to a building's base extraction rate. These are initial balance values, to be tuned:
+
+| Grade | Rank | Production multiplier |
+|---|---|---|
+| Poor | 0 | 0.5 |
+| Moderate | 1 | 1.0 |
+| Rich | 2 | 1.5 |
+| Exceptional | 3 | 2.0 |
+
+Resources are defined with `id`, `name`, `description` and `category` (`mineral` or `organic`). In Milestone 3 each resource id becomes the key of a fungible asset definition (section 9.2).
 
 Resource extraction should be affected by deposit quality and building efficiency.
 
@@ -1694,6 +1755,33 @@ display_name
 preferences
 ```
 
+### Implementation notes (Milestone 1, migration `0000_initial_schema`)
+
+**players**
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | `gen_random_uuid()` |
+| username | text | Unique **case-insensitively** via a unique index on `lower(username)`: "Bob" and "bob" cannot both exist, even under concurrent registration. |
+| email | text, nullable | Not collected at registration in the MVP. |
+| password_hash | text | Self-describing `<scheme>$<data>` (see section 20.1). |
+| role | enum `player_role` (`player`, `admin`) | Default `player`. Gates the administration routes (section 20.9). |
+| status | enum `player_status` (`active`, `suspended`) | Suspended players cannot log in, and their existing sessions stop working at once. |
+| created_at, last_login_at | timestamptz | Wall-clock times. |
+
+**player_settings**: one row per player, created in the same transaction as the player. `display_name` defaults to the username, and `preferences` is `jsonb` (default `{}`).
+
+**sessions** (new; backs the server-managed sessions in section 20.1)
+
+| Column | Type | Notes |
+|---|---|---|
+| id | text PK | SHA-256 hex digest of the session token. The raw token exists only in the player's cookie. |
+| player_id | uuid FK → players (cascade) | Indexed. |
+| created_at, last_seen_at, expires_at | timestamptz | `expires_at` is indexed for purging. |
+| user_agent, ip_address | text, nullable | For administration and debugging. |
+
+Account and session timestamps are **wall-clock** times. They record real-world events (when someone registered or logged in), not game rules, so the game clock (section 5) deliberately does not apply.
+
 ## 18.2 World tables
 
 ### worlds
@@ -2155,6 +2243,15 @@ For example:
 
 These can be executed periodically by the worker.
 
+**Implementation (Milestone 1).** The worker is a separate process (`apps/server/src/bootstrap/worker.ts`) built on a `PeriodicTaskRunner`:
+
+- Each task has a name, an interval and an optional run-on-start flag.
+- A task never overlaps with itself: if a run is still in progress, the next tick is skipped.
+- A failed run is logged and does not stop the worker.
+- On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
+
+The only task so far is `purge-expired-sessions` (hourly). The scheduled-event processor in section 19.2 will be added as a task when the first scheduled game events arrive. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still use game-clock time.
+
 ## 19.4 Recovery
 
 If the server stops running:
@@ -2178,6 +2275,13 @@ Use Socket.IO for notifications and world updates.
 
 The API should accept commands rather than arbitrary database mutations.
 
+**Conventions (implemented).**
+
+- Request bodies are validated with Zod schemas from `@vanguard/shared`. The client imports the same schemas, so a form shows the same rules the server enforces.
+- Every error response uses one shape: `{ "error": { "code", "message", "fields?" } }`. `code` is a stable machine-readable string (e.g. `VALIDATION_FAILED`, `USERNAME_TAKEN`, `INVALID_CREDENTIALS`). `fields` maps field names to messages for validation errors.
+- An expected failure is thrown as an `AppError(status, code, message)`. Anything else becomes a generic 500, with details logged on the server but never sent to the client.
+- `GET /api/health` reports API and database reachability, for deployment health checks.
+
 ## 20.1 Authentication
 
 ```text
@@ -2188,6 +2292,32 @@ GET  /api/auth/me
 ```
 
 Use secure password hashing and server-managed sessions.
+
+**Implementation (Milestone 1).**
+
+*Registration* takes a username and password only:
+- Username: 3–24 characters, letters, digits and underscores, unique ignoring case.
+- Password: 6–128 characters.
+- A successful registration logs the player in immediately (201 plus session cookie).
+
+*Login* matches the username ignoring case. An unknown username and a wrong password give the same 401 `INVALID_CREDENTIALS` response, so usernames cannot be probed. A suspended account gets 403 `ACCOUNT_SUSPENDED`.
+
+*Sessions*:
+- The server issues a 256-bit random token in the `vanguard_session` cookie: `httpOnly`, `SameSite=Lax`, `Secure` when `COOKIE_SECURE=true`.
+- Only the token's SHA-256 digest is stored (`sessions` table, section 18.1), so a leaked database cannot be replayed as live sessions.
+- Sessions last 30 days. The expiry slides forward with use, but the database is updated at most once an hour per session.
+- Logout deletes only that session and immediately disconnects its sockets.
+- The worker purges expired sessions.
+- Each request resolves the cookie once, in an `onRequest` hook. Handlers call `requireAuth(request)` or `requireAdmin(request)`.
+
+*Password storage — development decision.* At the project owner's request, passwords are currently stored **unhashed**, so test accounts are easy to inspect. To make the switch painless later:
+- Stored values are self-describing: `plain$<password>` or `scrypt$<salt>$<hash>`.
+- `PASSWORD_SCHEME` (`plain` | `scrypt`) controls how *new* passwords are stored. Verification reads the scheme from the stored value, so existing accounts keep working after a switch, with no migration.
+- `scrypt` uses Node's built-in crypto (no native dependencies) and is already implemented and tested.
+- The API logs a warning at start-up while `PASSWORD_SCHEME=plain`.
+- **Before any public alpha, set `PASSWORD_SCHEME=scrypt` and reset or rehash existing passwords.**
+
+*Admin accounts*: `pnpm db:seed` creates the first admin (`SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD`). It goes through the normal registration service and is safe to run repeatedly.
 
 ## 20.2 World
 
@@ -2327,6 +2457,15 @@ battle:{battle_id}
 
 Players should only receive private inventory and account information belonging to them.
 
+**Implementation (Milestone 1).**
+
+- The Socket.IO server is attached to the Fastify HTTP server at `/socket.io`.
+- **Authentication**: the handshake must carry the same `vanguard_session` cookie as the REST API, resolved through the same session service. Connections without a valid session are refused with `connect_error` message `UNAUTHENTICATED`. On that error the client stops reconnecting and re-checks its login state.
+- **Rooms**: on connection the server puts the socket in `player:{player_id}` and in an internal `session:{session_id}` room. Logging out a session disconnects every socket in its session room. Clients cannot join rooms themselves.
+- **Events so far**: `session.ready` (server → client, once per connection) carries the player and the server time. The server time becomes authoritative game time once the game clock is implemented (section 5.3).
+- Event names and payload types live in `@vanguard/shared` (`ServerToClientEvents` / `ClientToServerEvents`), so both sides are type-checked against one definition.
+- **Development topology**: the Vite dev server (port 5173) proxies `/api` and `/socket.io` to the API (port 3000). The browser sees a single origin, so cookies work without CORS. Production will do the same with a reverse proxy (section 25).
+
 WebSockets should primarily communicate state changes and notifications, rather than continuously stream army positions.
 
 Clients can animate movement locally using authoritative timestamps.
@@ -2449,6 +2588,8 @@ Maintain an ordered set of migrations:
 0007_trading
 0008_research
 ```
+
+Drizzle Kit numbers migrations from `0000` (the first is `0000_initial_schema`), so actual file names are offset by one from the list above. The order and one-migration-per-step intent are what matter. Generate migrations with `pnpm db:generate --name <description>`; they live in `packages/db/migrations`.
 
 Do not modify existing production migrations once deployed.
 
@@ -2585,6 +2726,13 @@ Development should support accelerated game time and easily resettable worlds.
 
 Production must have independent persistent storage and backups.
 
+**Development and test setup (implemented).**
+
+- `docker compose up -d db` runs PostgreSQL 18 on **host port 5433** (not 5432), so it never collides with a natively installed PostgreSQL. On first start, an init script also creates the `vanguard_test` database.
+- Configuration comes from environment variables, validated with Zod at start-up (`apps/server/src/config.ts`). `.env.example` documents them all, and every variable has a development default.
+- The API uses `API_HOST`/`API_PORT` rather than the generic `HOST`/`PORT`, because a generic `PORT` inherited from a parent process (e.g. a preview tool) once moved the API onto the client's port.
+- Integration tests wipe the `vanguard_test` schema and re-apply every migration once per run, then truncate tables between tests.
+
 # 26. Implementation roadmap
 
 Development should proceed in vertical slices, with a playable result at each major milestone.
@@ -2605,6 +2753,8 @@ Implement or initialise:
 Acceptance criteria:
 
 A player can register, log in and access a basic browser application connected to the server.
+
+**Status: complete (2026-12-20).** Delivered: pnpm monorepo and git; shared terrain and resource definitions with a validating registry; Postgres via Docker with Drizzle migrations; username/password auth with server-managed sessions and an admin role; an authenticated Socket.IO connection; a worker process skeleton; and a React client with login and registration plus a Phaser terrain preview. Decisions are recorded in the sections above and in section 30.
 
 ## Milestone 2: World map
 
@@ -2868,3 +3018,28 @@ I would resist introducing abstractions for hypothetical future systems unless t
 The initial development should focus on making a small world economically and militarily interesting, rather than making a large number of systems.
 
 **The ultimate test of the MVP is whether a handful of players can create their own interesting economic and military situations using these relatively simple mechanics, without the game needing to tell them what to do.**
+
+---
+
+# 30. Edit log
+
+Changes to this specification, newest first. Each entry notes the sections affected. Design decisions are written into the relevant sections themselves; this log is the index.
+
+| Date | Milestone | Sections | Change |
+|---|---|---|---|
+| 2026-12-20 | M1 | 3.1 | Recorded adopted versions; TypeScript 6.0 instead of 7 (typescript-eslint compatibility); internal packages consumed as TypeScript source, no build step. |
+| 2026-12-20 | M1 | 3.3 | Documented the implemented package layout and dependency rules; database code in `packages/db`; seeds in the server; lint-enforced game-engine isolation and `Date.now()` ban. |
+| 2026-12-20 | M1 | 6.2, 6.3 | Defined the terrain definition format (`constructionPolicy`, `naturalResources`), abundance grades with production multipliers, and start-up validation of all definitions. |
+| 2026-12-20 | M1 | 18.1 | Documented the implemented player tables: case-insensitive unique usernames, `role` and `status` enums, self-describing `password_hash`, new `sessions` table. |
+| 2026-12-20 | M1 | 19.3 | Worker periodic task runner and session purge task. |
+| 2026-12-20 | M1 | 20, 20.1 | API error envelope and conventions; health endpoint; session design; development-only plain-text password storage with a ready scrypt path; admin seed. |
+| 2026-12-20 | M1 | 21 | Socket.IO cookie authentication, session rooms, `session.ready` event, shared typed event maps, dev proxy topology. |
+| 2026-12-20 | M1 | 23.4 | Drizzle Kit's `0000_` migration numbering. |
+| 2026-12-20 | M1 | 25.3 | Development database on port 5433, test database, environment configuration, `API_HOST`/`API_PORT`. |
+| 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
+
+## 30.1 Open questions
+
+- **Automatic collection before capitals (M3 vs M7).** Milestone 3 includes automatic collection, but section 8.3 ties it to a capital's radius, and capitals arrive in Milestone 7. Before Milestone 3, decide whether to bring a minimal capital forward, or to ship M3 with manual collection only plus a temporary rule.
+- **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
+- **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).

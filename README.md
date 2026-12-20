@@ -1,0 +1,64 @@
+# Vanguard
+
+_Codename for a persistent, multiplayer, browser-based strategy game. The first world is "Alpha World"._
+
+Players share one persistent world where they build an economy on geographic resources, manufacture and trade assets, and fight slow, strategic battles that resolve whether or not anyone is online. There is no victory condition.
+
+The full design is in [docs/specification.md](docs/specification.md). It is also the record of key design decisions; see its section 30 (edit log).
+
+## Stack
+
+TypeScript throughout · React + Phaser 4 + Vite (client) · Fastify 5 + Socket.IO (server) · PostgreSQL 18 + Drizzle ORM · Zod · Vitest · pnpm workspaces · Docker Compose.
+
+## Repository layout
+
+```text
+apps/
+  client/        React UI + Phaser rendering (Vite)
+  server/        Fastify API, Socket.IO, background worker, seed scripts
+  shared/        Data definitions, Zod schemas, shared types and constants
+packages/
+  game-engine/   Pure game rules (no UI, HTTP or database code)
+  db/            Drizzle schema, migrations and database client
+tests/
+  integration/   Tests against a real PostgreSQL test database
+docs/            Specification / design manual
+```
+
+## Getting started
+
+Prerequisites: Node.js 26, pnpm, and Docker Desktop (for PostgreSQL).
+
+```sh
+pnpm install
+cp .env.example .env        # development defaults; edit if needed
+docker compose up -d db     # PostgreSQL on localhost:5433
+pnpm db:migrate             # apply migrations
+pnpm db:seed                # create the admin account (admin / admin123 by default)
+pnpm dev                    # API :3000, worker, client :5173
+```
+
+Open http://localhost:5173 and register a player, or log in as the seeded admin.
+
+> **Development only:** passwords are currently stored unhashed (`PASSWORD_SCHEME=plain`), at the project owner's request. Set `PASSWORD_SCHEME=scrypt` before any public deployment. See spec section 20.1.
+
+## Commands
+
+| Command                            | Purpose                                                         |
+| ---------------------------------- | --------------------------------------------------------------- |
+| `pnpm dev`                         | Run API server, worker and client with reload                   |
+| `pnpm test`                        | Unit and integration tests (integration needs the db container) |
+| `pnpm typecheck`                   | Type-check every package                                        |
+| `pnpm lint`                        | ESLint (includes game-engine architecture rules)                |
+| `pnpm format`                      | Prettier                                                        |
+| `pnpm db:generate --name <change>` | Generate a migration from schema changes                        |
+| `pnpm db:migrate`                  | Apply migrations                                                |
+| `pnpm db:seed`                     | Create the first admin account                                  |
+| `pnpm db:studio`                   | Browse the database with Drizzle Studio                         |
+
+## Architecture rules (short version)
+
+- The server is authoritative; the client only presents and submits commands.
+- All game rules live in `packages/game-engine` and use game-clock time, never `Date.now()`.
+- All asset movement goes through the ledger (transactions + journal entries).
+- Buildings, units, terrain and recipes are data definitions, not classes.
