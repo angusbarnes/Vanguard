@@ -8,8 +8,8 @@ const booleanString = z
 const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().url().default(DEFAULT_DATABASE_URL),
-  HOST: z.string().default('127.0.0.1'),
-  PORT: z.coerce.number().int().positive().default(3000),
+  API_HOST: z.string().default('127.0.0.1'),
+  API_PORT: z.coerce.number().int().positive().default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   PASSWORD_SCHEME: z.enum(['plain', 'scrypt']).default('plain'),
   COOKIE_SECURE: booleanString.default(false),
