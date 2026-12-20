@@ -28,6 +28,7 @@ duplication". No stress tests or idempotency hardening for the MVP.
 ## Commands
 pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:seed | docker compose up -d db
 - New migration: `pnpm db:generate --name <change>` (never edit an applied migration).
+- World: `pnpm map:generate` (writes maps/alpha-world/*.tmj), `pnpm world:import [--replace]`; db:seed imports it if missing.
 - Postgres runs on host port 5433 (dev db `vanguard`, test db `vanguard_test`).
 - pnpm is in %LOCALAPPDATA%\pnpm\bin; prepend it to PATH in Bash if `pnpm` is not found.
 - For the preview pane, use the `vanguard-api` + `vanguard-client` launch configs
@@ -40,9 +41,12 @@ pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:se
 - Update "Current status" when a milestone completes.
 
 ## Art conventions
-(To be decided: tile size, naming, manifest format.)
+Provisional (spec 17.6): 32x32 tiles, 16x16 resource icons, one spritesheet per category in
+apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeholder art comes from
+`pnpm assets:placeholder` (overwrites!). Presentation data stays in the client, never in shared definitions.
 
 ## Current status
-Milestone 1 (project foundation) complete, 2026-12-20. Next: Milestone 2 (world map).
-Before Milestone 3, resolve the open question in spec 30.1 (auto collection depends on capitals from M7).
+Milestones 1 (foundation) and 2 (world map) complete, 2026-12-20. Next: Milestone 3 (assets and buildings);
+the proposal is docs/milestone-3-plan.md and awaits the owner's review before work starts.
+Open questions are tracked in spec 30.1.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.

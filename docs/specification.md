@@ -254,6 +254,11 @@ The workspace packages are:
 
 | Package | Path | Purpose | May depend on |
 |---|---|---|---|
+| 2026-12-20 | M2 | 6.6 | New section: map source of truth, procedural generator algorithm, Tiled conventions, validation and import workflow. |
+| 2026-12-20 | M2 | 17.6, 17.7 | New sections: provisional art conventions and asset manifest; map client implementation (layout, GameBridge, camera, selection, low-zoom simplification). |
+| 2026-12-20 | M2 | 18.2 | World table implementation notes: world `key`, text definition keys, `resource_id` in place of `asset_definition_id`, claims deferred. |
+| 2026-12-20 | M2 | 20.2 | World API implementation, snapshot encoding, bounding-box rules and errors. |
+| 2026-12-20 | M2 | 26 | Milestone 2 marked complete. |
 | `@vanguard/shared` | `apps/shared` | Data definitions (terrain, resources, ...), Zod schemas, API/socket types, constants | zod |
 | `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
 | `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
@@ -569,6 +574,46 @@ Placement validation checks:
 Buildings may otherwise be placed anywhere.
 
 Multiple buildings belonging to one player do not need to form a connected settlement.
+
+## 6.6 Map authoring, generation and import (Milestone 2)
+
+**Source of truth.** A world starts as a **Tiled map file** in the repository, `maps/<key>/<key>.tmj`, which is imported into the database once. After import the **database is authoritative**, and the file is only the starting point. Later world changes (admin edits, captured territory and so on) happen in the database, not in the file.
+
+**Generated starting map.** No hand-made map exists yet, so Alpha World is generated procedurally and written out as a Tiled map (`pnpm map:generate`). It can be opened, hand-edited in Tiled and re-imported. The generator lives in `packages/game-engine/src/world/generation.ts` and is deterministic: the same seed and settings always produce the same map. The default seed is derived from the map key, so `alpha-world` always regenerates identically.
+
+1. Two fractal value-noise fields are computed: elevation (4 octaves) and moisture (3 octaves).
+2. Elevation is lowered towards the edges, so the world tends to read as a continent with coasts.
+3. Terrain is assigned by **quantiles**, not fixed thresholds, so every seed gives predictable proportions:
+   - the lowest 14% of elevation is water;
+   - the highest 6% is mountains, and the next 12% is hills;
+   - remaining land is split by moisture: the wettest 32% is forest, the driest 14% is desert, and the rest is grassland.
+4. Every tile rolls once for each resource its terrain allows (section 6.2), with per-terrain chances. For example, mountains have a 25% chance of iron, 16% copper and 6% gold. Abundance grades are drawn from weights (35/40/20/5 for poor → exceptional), with better odds on mountains.
+
+All of these numbers are data (`DEFAULT_GENERATION_SETTINGS`) and are expected to be tuned. Randomness uses a seeded PRNG (mulberry32), never `Math.random()`.
+
+**Tiled conventions (the importer's contract).**
+
+| Element | Convention |
+|---|---|
+| Map | Orthogonal, fixed size (not infinite). The map size becomes the world size. |
+| Terrain | A tile layer named `terrain`, with **CSV** tile data (Tiled: Map Properties → Tile Layer Format → CSV). Every cell must be filled. |
+| Terrain types | Each tileset tile carries a custom string property `terrain` whose value is a terrain id (e.g. `forest`). Any tileset image can be used, as long as its tiles carry the property. Flip/rotation flags are ignored. |
+| Deposits | An optional object layer named `resources`. Each object marks one deposit on the tile under its centre, with string properties `resource` (resource id) and `abundance` (grade id). Points, rectangles and tile objects all work. |
+| Tilesets | Embedded or external (`.tsj`, resolved relative to the map file). |
+
+The provided tileset `maps/alpha-world/terrain.tsj` uses the placeholder terrain sheet, so the map looks the same in Tiled as in the game.
+
+**Validation.** Both the importer and the generator run `validateWorldMap`. A map is rejected unless:
+- every tile has a known terrain;
+- every deposit is in bounds, references a known resource and grade, and sits on terrain whose `naturalResources` include that resource;
+- no tile has two deposits of the same resource.
+
+Errors list every offending tile, so they can be fixed in Tiled.
+
+**Import.**
+- `pnpm world:import [--key k] [--file f] [--replace]` writes the map into `worlds`, `world_tiles` and `tile_resource_deposits` in **one transaction**, so a failed import leaves nothing behind.
+- An existing world is never overwritten unless `--replace` is given. `--replace` deletes the old world by cascade and is a development tool only. From Milestone 3 it must refuse when the world holds player state (buildings and so on).
+- `pnpm db:seed` imports the configured world (`WORLD_KEY`, default `alpha-world`) if it is missing, so a fresh checkout needs only `db:migrate` + `db:seed`.
 
 # 7. Buildings
 
@@ -1729,6 +1774,45 @@ They do not need to reproduce the underlying combat calculations exactly.
 
 The actual outcome remains server-determined.
 
+## 17.6 Art conventions and asset manifest (provisional, Milestone 2)
+
+Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
+
+- **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
+- **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
+- **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped.
+- **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. Running it overwrites the PNGs, manifest and Tiled tileset, so do not run it after real art is in place.
+- **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
+
+## 17.7 Map client implementation (Milestone 2)
+
+- **Layout** (section 17.1):
+  - player bar on top;
+  - main menu on the left (placeholders labelled with the milestone that delivers them);
+  - Phaser map in the centre;
+  - a floating tile inspector on the right, overlaid so it never resizes the canvas;
+  - a status bar underneath.
+- **React ↔ Phaser** communicate only through a typed `GameBridge` event channel.
+  - Phaser → React: `tile.hovered`, `tile.selected`, `camera.zoomed`.
+  - React → Phaser: `view.showResources`, `view.zoomStep`, `view.reset`, `view.select`.
+  - Phaser decides nothing about game state. It renders the server snapshot and reports what the player points at.
+- **Loading:** after login the client fetches `/api/world` and the full `/api/world/tiles` snapshot (64×64 ≈ 10 KB), then builds a Phaser tilemap from it. Bounding-box loading is available for larger worlds.
+- **Camera:**
+  - drag to pan (a press only becomes a drag after 5 px, so clicks stay precise);
+  - the mouse wheel zooms towards the cursor;
+  - WASD/arrow keys pan (ignored while typing in a form), and +/− step through the zoom ladder 25%–300%;
+  - "Whole map" fits the world in view;
+  - the centre of the view is clamped to the world, so the map can never be lost off-screen.
+
+  The camera maths (screen ↔ world, zoom-at-point, clamping) is pure and unit-tested.
+- **Low-zoom simplification** (section 17.2): resource icons are hidden below 50% zoom. Tiles with several deposits show their icons in quadrants.
+- **Selection:**
+  - Clicking a tile outlines it in gold, and the inspector fetches `/api/world/tiles/:x/:y` from the server.
+  - The inspector shows the terrain, its construction rule and the deposits with their grade multipliers.
+  - Hovering shows a white outline and a status-bar readout taken from the local snapshot.
+
 # 18. Database design
 
 The following is the recommended logical schema. It is not intended to be a complete SQL definition, but should be sufficiently specific to guide implementation.
@@ -1836,6 +1920,16 @@ created_at
 ```
 
 Multiple players can claim the same tile.
+
+### Implementation notes (Milestone 2, migration `0001_world_and_tiles`)
+
+- `worlds` gains a unique text `key` (e.g. `alpha-world`), used to find the map source and in tooling. The server hosts the world named by `WORLD_KEY`.
+- `world_tiles.id` is a `bigint` identity. `terrain_id` is a text key into the terrain definitions (the spec's `terrain_type`). Definitions live in code, so there is no foreign key; the import validates them instead. `UNIQUE(world_id, x, y)` and a non-negative check on coordinates are enforced.
+- `tile_resource_deposits` stores `resource_id` and `abundance_grade_id` as definition keys, with `UNIQUE(tile_id, resource_id)`.
+  - It uses `resource_id` rather than the spec's `asset_definition_id`, because asset definitions do not exist until Milestone 3.
+  - The plan is for asset definitions to be keyed by the same stable id (`iron`, `wood`, ...), so no data migration is needed.
+  - `remaining_quantity` exists but is unused (no depletion in the MVP).
+- `territory_claims` is not created yet (see 30.1).
 
 ## 18.3 Asset tables
 
@@ -2332,6 +2426,18 @@ DELETE /api/world/claims/:id
 
 World requests should support bounding-box queries so the client can request only the currently visible map area.
 
+**Implementation (Milestone 2).** All world routes require a logged-in player.
+
+| Route | Response |
+|---|---|
+| `GET /api/world` | `{ id, key, name, width, height, serverTime }`. `serverTime` becomes game time once the clock exists (5.3). |
+| `GET /api/world/tiles?x&y&width&height` | A compact snapshot of a rectangle (default: the whole world). The box is clamped to the world; a box starting outside the world is a 400 `BOUNDS_OUTSIDE_WORLD`; at most 128×128 tiles per request. |
+| `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[] }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. Later milestones add buildings, claims and so on here. |
+
+The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). A full 64×64 world is about 10 KB.
+
+If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. The claim routes are not implemented yet (30.1).
+
 ## 20.3 Buildings
 
 ```text
@@ -2773,6 +2879,15 @@ Acceptance criteria:
 
 Players can explore the same persistent map and see the same terrain and resource information.
 
+**Status: complete (2026-12-20).** Delivered:
+- deterministic world generator and Tiled import/export (6.6);
+- world tables and transactional importer (18.2);
+- snapshot API with bounding boxes (20.2);
+- placeholder art and asset manifest (17.6);
+- Phaser map with pan, zoom, selection, inspector and low-zoom simplification (17.7).
+
+An integration test checks that two players receive byte-identical world snapshots.
+
 ## Milestone 3: Assets and buildings
 
 Implement:
@@ -3042,4 +3157,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 - **Automatic collection before capitals (M3 vs M7).** Milestone 3 includes automatic collection, but section 8.3 ties it to a capital's radius, and capitals arrive in Milestone 7. Before Milestone 3, decide whether to bring a minimal capital forward, or to ship M3 with manual collection only plus a temporary rule.
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
-- **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
+- **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
+- **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside capitals in Milestone 7, or as a small add-on to Milestone 3. Not built in Milestone 2.
+- **Starting positions.** Nothing yet decides where a new player starts, or guarantees fair access to resources for 16 players. Needs a rule before buildings exist (see the Milestone 3 plan).
+- **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.

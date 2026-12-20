@@ -20,6 +20,9 @@ apps/
 packages/
   game-engine/   Pure game rules (no UI, HTTP or database code)
   db/            Drizzle schema, migrations and database client
+maps/
+  alpha-world/   Tiled source map + tileset (imported into the database)
+tools/           Placeholder-art and map generation scripts
 tests/
   integration/   Tests against a real PostgreSQL test database
 docs/            Specification / design manual
@@ -34,7 +37,7 @@ pnpm install
 cp .env.example .env        # development defaults; edit if needed
 docker compose up -d db     # PostgreSQL on localhost:5433
 pnpm db:migrate             # apply migrations
-pnpm db:seed                # create the admin account (admin / admin123 by default)
+pnpm db:seed                # create the admin account (admin / admin123) and import Alpha World
 pnpm dev                    # API :3000, worker, client :5173
 ```
 
@@ -55,6 +58,9 @@ Open http://localhost:5173 and register a player, or log in as the seeded admin.
 | `pnpm db:migrate`                  | Apply migrations                                                |
 | `pnpm db:seed`                     | Create the first admin account                                  |
 | `pnpm db:studio`                   | Browse the database with Drizzle Studio                         |
+| `pnpm world:import [--replace]`    | Import maps/<key>/<key>.tmj into the database                   |
+| `pnpm map:generate`                | Regenerate the Alpha World Tiled map (deterministic)            |
+| `pnpm assets:placeholder`          | Regenerate placeholder art (overwrites assets!)                 |
 
 ## Architecture rules (short version)
 
