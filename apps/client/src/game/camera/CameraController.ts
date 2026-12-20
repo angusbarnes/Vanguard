@@ -1,0 +1,184 @@
+import * as Phaser from 'phaser';
+import {
+  clamp,
+  clampToWorld,
+  fitZoom,
+  screenToWorld,
+  stepZoom,
+  zoomAt,
+  type CameraState,
+  type Point,
+} from './cameraMath';
+
+export const ZOOM_LEVELS = [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3] as const;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 3;
+/** Pointer travel (screen px) before a press becomes a drag instead of a click. */
+const DRAG_THRESHOLD = 5;
+const WHEEL_ZOOM_FACTOR = 1.0015;
+const KEY_PAN_SPEED = 700; // screen px per second
+
+export interface CameraControllerOptions {
+  worldWidth: number;
+  worldHeight: number;
+  /** Called with a world position when the player clicks without dragging. */
+  onClick: (world: Point) => void;
+  onZoomChanged: (zoom: number) => void;
+}
+
+/**
+ * Map camera controls (spec 17.2): drag to pan, mouse wheel zooms towards the
+ * cursor, WASD/arrow keys pan, +/- step through zoom levels. The view centre is
+ * kept inside the world.
+ */
+export class CameraController {
+  private dragStart: Point | null = null;
+  private dragging = false;
+  private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly options: CameraControllerOptions,
+  ) {
+    const input = scene.input;
+    input.on(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
+    input.on(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
+    input.on(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
+    input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancelDrag, this);
+    input.on(Phaser.Input.Events.POINTER_WHEEL, this.onWheel, this);
+
+    if (input.keyboard) {
+      // enableCapture=false: never swallow keys typed into React inputs.
+      this.keys = input.keyboard.addKeys(
+        'W,A,S,D,UP,DOWN,LEFT,RIGHT,PLUS,MINUS,NUMPAD_ADD,NUMPAD_SUBTRACT',
+        false,
+      ) as Record<string, Phaser.Input.Keyboard.Key>;
+      for (const name of ['PLUS', 'NUMPAD_ADD'])
+        this.keys[name]?.on('down', () => this.zoomStep(1));
+      for (const name of ['MINUS', 'NUMPAD_SUBTRACT'])
+        this.keys[name]?.on('down', () => this.zoomStep(-1));
+    }
+  }
+
+  private get camera(): Phaser.Cameras.Scene2D.Camera {
+    return this.scene.cameras.main;
+  }
+
+  private state(): CameraState {
+    const c = this.camera;
+    return {
+      scrollX: c.scrollX,
+      scrollY: c.scrollY,
+      zoom: c.zoom,
+      width: c.width,
+      height: c.height,
+    };
+  }
+
+  private apply(next: CameraState): void {
+    const clamped = clampToWorld(next, this.options.worldWidth, this.options.worldHeight);
+    const zoomChanged = clamped.zoom !== this.camera.zoom;
+    this.camera.setZoom(clamped.zoom);
+    this.camera.setScroll(clamped.scrollX, clamped.scrollY);
+    if (zoomChanged) this.options.onZoomChanged(clamped.zoom);
+  }
+
+  /** Centres the view on a world position, optionally at a new zoom. */
+  centreOn(world: Point, zoom = this.camera.zoom): void {
+    const c = this.camera;
+    this.apply({
+      zoom,
+      width: c.width,
+      height: c.height,
+      scrollX: world.x - c.width / 2,
+      scrollY: world.y - c.height / 2,
+    });
+  }
+
+  /** Shows the whole map. */
+  reset(): void {
+    const z = clamp(
+      fitZoom(this.state(), this.options.worldWidth, this.options.worldHeight),
+      MIN_ZOOM,
+      MAX_ZOOM,
+    );
+    this.centreOn({ x: this.options.worldWidth / 2, y: this.options.worldHeight / 2 }, z);
+  }
+
+  zoomStep(direction: 1 | -1): void {
+    const s = this.state();
+    this.apply(
+      zoomAt(s, { x: s.width / 2, y: s.height / 2 }, stepZoom(s.zoom, direction, ZOOM_LEVELS)),
+    );
+  }
+
+  /** World position under a pointer. */
+  pointerToWorld(pointer: Phaser.Input.Pointer): Point {
+    return screenToWorld(this.state(), { x: pointer.x, y: pointer.y });
+  }
+
+  /** Re-applies clamping after a viewport resize. */
+  onResize(): void {
+    this.apply(this.state());
+  }
+
+  update(deltaMs: number): void {
+    const k = this.keys;
+    const dx = Number(k.D?.isDown || k.RIGHT?.isDown) - Number(k.A?.isDown || k.LEFT?.isDown);
+    const dy = Number(k.S?.isDown || k.DOWN?.isDown) - Number(k.W?.isDown || k.UP?.isDown);
+    if (dx === 0 && dy === 0) return;
+    // Ignore keys while the player is typing in a form field.
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    const s = this.state();
+    const step = (KEY_PAN_SPEED * deltaMs) / 1000 / s.zoom;
+    this.apply({ ...s, scrollX: s.scrollX + dx * step, scrollY: s.scrollY + dy * step });
+  }
+
+  destroy(): void {
+    this.scene.input.off(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancelDrag, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_WHEEL, this.onWheel, this);
+  }
+
+  private onPointerDown(pointer: Phaser.Input.Pointer): void {
+    if (!pointer.leftButtonDown() && !pointer.middleButtonDown()) return;
+    this.dragStart = { x: pointer.x, y: pointer.y };
+    this.dragging = false;
+  }
+
+  private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (!this.dragStart || !pointer.isDown) return;
+    if (
+      !this.dragging &&
+      Math.hypot(pointer.x - this.dragStart.x, pointer.y - this.dragStart.y) < DRAG_THRESHOLD
+    )
+      return;
+    this.dragging = true;
+    const s = this.state();
+    this.apply({
+      ...s,
+      scrollX: s.scrollX - (pointer.x - pointer.prevPosition.x) / s.zoom,
+      scrollY: s.scrollY - (pointer.y - pointer.prevPosition.y) / s.zoom,
+    });
+  }
+
+  private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    const wasClick = this.dragStart && !this.dragging && pointer.leftButtonReleased();
+    this.cancelDrag();
+    if (wasClick) this.options.onClick(this.pointerToWorld(pointer));
+  }
+
+  private cancelDrag(): void {
+    this.dragStart = null;
+    this.dragging = false;
+  }
+
+  private onWheel(pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void {
+    const s = this.state();
+    const next = clamp(s.zoom * WHEEL_ZOOM_FACTOR ** -dy, MIN_ZOOM, MAX_ZOOM);
+    this.apply(zoomAt(s, { x: pointer.x, y: pointer.y }, next));
+  }
+}

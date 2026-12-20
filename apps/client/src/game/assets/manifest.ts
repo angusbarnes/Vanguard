@@ -1,0 +1,29 @@
+import { z } from 'zod';
+
+/**
+ * Asset manifest (public/assets/manifest.json). Maps definition ids to frames
+ * in spritesheets so art can be replaced without code changes: drop in new
+ * PNGs and update the frame numbers. See spec 17.6 (art conventions).
+ */
+const sheetSchema = z.object({
+  image: z.string(),
+  frameWidth: z.number().int().positive(),
+  frameHeight: z.number().int().positive(),
+  frames: z.record(z.string(), z.number().int().nonnegative()),
+});
+
+export const assetManifestSchema = z.object({
+  version: z.literal(1),
+  tileSize: z.number().int().positive(),
+  terrain: sheetSchema,
+  resources: sheetSchema,
+});
+
+export type AssetManifest = z.infer<typeof assetManifestSchema>;
+
+export const ASSET_BASE = '/assets/';
+export const MANIFEST_KEY = 'asset-manifest';
+export const TEXTURES = {
+  terrain: 'terrain-tiles',
+  resources: 'resource-icons',
+} as const;
