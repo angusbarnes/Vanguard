@@ -1,0 +1,29 @@
+{
+  "$comment": "Asset manifest. Maps definition ids to spritesheet frames. See spec 17.6 (art conventions).",
+  "version": 1,
+  "tileSize": 32,
+  "terrain": {
+    "image": "tiles/terrain.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "grassland": 0,
+      "forest": 1,
+      "hills": 2,
+      "mountains": 3,
+      "water": 4,
+      "desert": 5
+    }
+  },
+  "resources": {
+    "image": "icons/resources.png",
+    "frameWidth": 16,
+    "frameHeight": 16,
+    "frames": {
+      "iron": 0,
+      "copper": 1,
+      "gold": 2,
+      "wood": 3
+    }
+  }
+}

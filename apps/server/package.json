@@ -9,7 +9,8 @@
     "start": "tsx src/bootstrap/api.ts",
     "start:worker": "tsx src/bootstrap/worker.ts",
     "seed": "tsx --env-file-if-exists=../../.env src/bootstrap/seed.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "world:import": "tsx --env-file-if-exists=../../.env src/bootstrap/import-world.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

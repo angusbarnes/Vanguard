@@ -20,7 +20,9 @@ export async function createTestApp(env: Record<string, string> = {}): Promise<T
   return {
     ...built,
     reset: async () => {
-      await connection.db.execute(sql`truncate players, player_settings, sessions cascade`);
+      await connection.db.execute(
+        sql`truncate players, player_settings, sessions, worlds, world_tiles, tile_resource_deposits cascade`,
+      );
     },
     close: async () => {
       await built.app.close();

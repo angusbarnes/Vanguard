@@ -6,6 +6,7 @@ export * from './definitions/resources';
 export * from './schemas/definitions';
 export * from './schemas/auth';
 export * from './schemas/api';
+export * from './schemas/world';
 
 // Types
 export * from './types/socket';

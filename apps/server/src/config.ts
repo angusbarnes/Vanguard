@@ -13,6 +13,8 @@ const configSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   PASSWORD_SCHEME: z.enum(['plain', 'scrypt']).default('plain'),
   COOKIE_SECURE: booleanString.default(false),
+  /** Key of the world this server hosts (spec 18.2: one world in the MVP). */
+  WORLD_KEY: z.string().default('alpha-world'),
 });
 
 export type ServerConfig = z.infer<typeof configSchema>;

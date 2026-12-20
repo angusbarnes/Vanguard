@@ -5,3 +5,4 @@ pnpm-lock.yaml
 packages/db/migrations
 docs/specification.md
 CLAUDE.md
+maps/**/*.tmj

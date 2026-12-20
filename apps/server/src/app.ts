@@ -8,6 +8,7 @@ import type { AppContext, ServerEvents } from './context';
 import { registerErrorHandling } from './api/errors';
 import { healthRoutes } from './api/health';
 import { authenticationRoutes } from './authentication/routes';
+import { worldRoutes } from './world/routes';
 import { attachRealtime, type RealtimeServer } from './realtime/socket';
 
 export interface BuildAppOptions {
@@ -48,6 +49,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   // auth hook applies to every route.
   await authenticationRoutes(app, ctx);
   await healthRoutes(app, ctx);
+  await worldRoutes(app, ctx);
 
   const io = attachRealtime(app, ctx);
 

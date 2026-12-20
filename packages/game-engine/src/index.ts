@@ -11,3 +11,7 @@
  */
 export * from './definitions/registry';
 export * from './definitions/defaults';
+export * from './world/map';
+export * from './world/random';
+export * from './world/generation';
+export * from './world/tiled';
