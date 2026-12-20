@@ -18,7 +18,8 @@
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @vanguard/db generate",
     "db:migrate": "pnpm --filter @vanguard/db migrate",
-    "db:seed": "pnpm --filter @vanguard/db seed"
+    "db:seed": "pnpm --filter @vanguard/server seed",
+    "db:studio": "pnpm --filter @vanguard/db studio"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
