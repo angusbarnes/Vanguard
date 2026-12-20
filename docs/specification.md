@@ -254,11 +254,6 @@ The workspace packages are:
 
 | Package | Path | Purpose | May depend on |
 |---|---|---|---|
-| 2026-12-20 | M2 | 6.6 | New section: map source of truth, procedural generator algorithm, Tiled conventions, validation and import workflow. |
-| 2026-12-20 | M2 | 17.6, 17.7 | New sections: provisional art conventions and asset manifest; map client implementation (layout, GameBridge, camera, selection, low-zoom simplification). |
-| 2026-12-20 | M2 | 18.2 | World table implementation notes: world `key`, text definition keys, `resource_id` in place of `asset_definition_id`, claims deferred. |
-| 2026-12-20 | M2 | 20.2 | World API implementation, snapshot encoding, bounding-box rules and errors. |
-| 2026-12-20 | M2 | 26 | Milestone 2 marked complete. |
 | `@vanguard/shared` | `apps/shared` | Data definitions (terrain, resources, ...), Zod schemas, API/socket types, constants | zod |
 | `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
 | `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
@@ -3142,6 +3137,11 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-20 | M2 | 6.6 | New section: map source of truth, procedural generator algorithm, Tiled conventions, validation and import workflow. |
+| 2026-12-20 | M2 | 17.6, 17.7 | New sections: provisional art conventions and asset manifest; map client implementation (layout, GameBridge, camera, selection, low-zoom simplification). |
+| 2026-12-20 | M2 | 18.2 | World table implementation notes: world `key`, text definition keys, `resource_id` in place of `asset_definition_id`, claims deferred. |
+| 2026-12-20 | M2 | 20.2 | World API implementation, snapshot encoding, bounding-box rules and errors. |
+| 2026-12-20 | M2 | 26 | Milestone 2 marked complete. |
 | 2026-12-20 | M1 | 3.1 | Recorded adopted versions; TypeScript 6.0 instead of 7 (typescript-eslint compatibility); internal packages consumed as TypeScript source, no build step. |
 | 2026-12-20 | M1 | 3.3 | Documented the implemented package layout and dependency rules; database code in `packages/db`; seeds in the server; lint-enforced game-engine isolation and `Date.now()` ban. |
 | 2026-12-20 | M1 | 6.2, 6.3 | Defined the terrain definition format (`constructionPolicy`, `naturalResources`), abundance grades with production multipliers, and start-up validation of all definitions. |
