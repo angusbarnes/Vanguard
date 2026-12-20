@@ -1,0 +1,2870 @@
+# 1. Project overview
+
+## The Vision
+Imagine a persistent, multiplayer strategy game where a group of players share a single world and are free to build their own little empires, compete for resources, trade with one another and, inevitably, get into the occasional war.
+
+The world is yours to explore and develop. You can establish mines, lumbermills, factories, universities and cities, each contributing to your growing economy. Where you choose to build matters: the geography determines what resources are available, so a strategically placed mine might be worth considerably more than one built elsewhere.
+
+Over time, you'll develop an industrial base, research new technologies, manufacture goods and build up a military. But rather than everything being locked behind a rigid progression system, almost everything in the game is an asset that can be bought, sold or traded. You might decide to become an industrial powerhouse, producing tanks and selling them to your neighbours, or perhaps you'd rather accumulate wealth, establish a trading network and become the world's most influential merchant.
+
+Territory is similarly interesting. You can claim land and establish cities, but simply planting a flag doesn't mean anyone else has to respect it. Your cities provide a degree of protection over the surrounding area, but ultimately, if someone wants your land, they'll have to be prepared to fight for it. And if they manage to destroy your city, that protection disappears.
+
+Warfare is deliberately slower and more strategic than a traditional RTS. You recruit troops, organise them into armies and send them across the map. Armies move in real time, with smaller, lighter forces generally travelling faster than large, heavily equipped ones. When opposing forces encounter one another, a battle develops. Rather than requiring players to micromanage every soldier, battles play out over hours, with casualties and reinforcements calculated periodically. You can commit more forces, withdraw, pursue retreating enemies or try to outmanoeuvre an opponent through a combination of speed and military composition.
+
+The game world never really stops. Resources accumulate, armies travel and conflicts develop whether you're online or not. It's designed to be something you check in on throughout the day, make a few meaningful decisions, and then come back to see how things have unfolded.
+
+Ultimately, there is no predetermined victory condition. You aren't necessarily trying to conquer the map or become the richest player. Perhaps you want to build an industrial empire, dominate a particular resource, become a military superpower, establish a thriving trading economy or simply survive between much larger neighbours.
+
+## 1.1 Project objective
+
+Develop a browser-based, multiplayer strategy game featuring a persistent shared world, player-controlled economic activity, resource production, building construction, asset trading and military conflict.
+
+The initial MVP will support up to 16 players in one persistent world.
+
+The game will not have a predetermined victory condition. Players will establish their own objectives through economic, territorial and military interactions.
+
+The central gameplay loop is:
+
+1. Establish buildings and acquire access to geographic resources.
+2. Generate resources and manufacture useful assets.
+3. Expand economic activity and develop military capabilities.
+4. Trade assets with other players.
+5. Deploy military forces to defend or contest locations.
+6. Respond to other players' actions and emerging opportunities.
+7. Continue developing the world indefinitely.
+
+The MVP should demonstrate that these basic systems can produce interesting interactions without requiring complex AI, diplomacy, continuous simulation or elaborate game rules.
+
+## 1.2 Design principles
+
+The following principles should guide all implementation decisions.
+
+**Persistent world**
+
+The world continues progressing regardless of whether players are connected. Resources accumulate, construction completes, armies move and battles resolve while players are offline.
+
+**Player-driven interactions**
+
+Avoid artificial game objectives, mandatory progression paths, scripted conflict or enforced territorial ownership.
+
+**Economic flexibility**
+
+Resources, buildings, units and manufactured goods should be represented as tradeable assets. The architecture must eventually accommodate more sophisticated financial instruments without requiring a fundamental redesign.
+
+**Extensibility**
+
+Individual game systems should be independent modules. Changes to combat mechanics should not require changes to resource production, for example.
+
+**Server authority**
+
+The server makes all consequential game decisions. Clients are responsible for presentation, input and graphical interpolation.
+
+**Simulation-ready architecture**
+
+The MVP uses timestamp-based calculations and scheduled events. Interfaces between game systems should allow future replacement with continuously simulated systems.
+
+# 2. MVP scope
+
+## 2.1 Included functionality
+
+The MVP must include:
+
+- A single shared grid-based world.
+- 2–16 registered players.
+- Player authentication and persistent inventories.
+- Terrain and geographic resource deposits.
+- Buildings with individual inventories.
+- Building construction and destruction of capitals.
+- Periodic resource production.
+- Automatic and manual resource collection.
+- A configurable game clock.
+- Basic research progression.
+- Basic manufacturing.
+- Military unit recruitment and storage.
+- Army formation and deployment.
+- Continuous-coordinate army movement.
+- Army movement speed based on composition and size.
+- Proximity detection and automatic battle formation.
+- Battles involving multiple players and armies on either side.
+- Periodic casualty calculations.
+- Reinforcement and retreat mechanics.
+- Pursuit of retreating armies.
+- Territory claims and capital protection radii.
+- Direct player-to-player asset trading.
+- A persistent asset transaction ledger.
+- An administrative interface.
+- Persistent world state and offline progression.
+
+## 2.2 Explicitly excluded from the MVP
+
+The following should not be implemented initially:
+
+- Continuous server-side world simulation.
+- Individual soldier positioning or pathfinding.
+- Tactical real-time combat controls.
+- Complex diplomacy or alliance systems.
+- Roads, supply routes and transport networks.
+- Resource transportation between settlements.
+- Population management.
+- Food consumption or military upkeep.
+- Weather and seasons.
+- NPC factions or computer-controlled players.
+- Public auctions or automated exchanges.
+- Shares, derivatives and lending mechanics.
+- Advanced building damage and destruction beyond capital sieges.
+- Automated market makers.
+- Player elimination.
+- Victory conditions or global scoring.
+
+The data model should not prevent these features being added later.
+
+# 3. Technology stack
+
+## 3.1 Recommended stack
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Language | TypeScript | Client and server |
+| Frontend | React | User interface |
+| Game renderer | Phaser 4 | Map, sprites, camera and interactions |
+| Build tooling | Vite | Frontend development and bundling |
+| Backend | Node.js + Fastify | HTTP API and game commands |
+| Database | PostgreSQL | Persistent game state |
+| ORM | Drizzle ORM | Schema and database access |
+| Real-time communication | Socket.IO | Notifications and updates |
+| Validation | Zod | Request and data validation |
+| Map editor | Tiled | Initial map creation |
+| Deployment | Docker Compose | Application deployment |
+| Administration | AdminJS or custom React interface | Player and world management |
+
+Use a current supported Node.js release compatible with Fastify 5, and pin dependency versions for reproducible builds.
+
+PostgreSQL should be used from the beginning. The relational structure, transactional economy and multiple concurrent players make it a good long-term fit.
+
+## 3.2 Architectural approach
+
+Use a modular monolith.
+
+Do not introduce microservices.
+
+The API server and background worker may run as separate processes, but both should use the same application codebase and domain logic.
+
+The suggested deployment is:
+
+- One browser client.
+- One Node.js API server.
+- One Node.js background worker.
+- One PostgreSQL database.
+
+Initially, all server-side components can run on one VPS.
+
+## 3.3 Source repository
+
+Suggested repository structure:
+
+```text
+game/
+│
+├── apps/
+│   ├── client/
+│   │   └── src/
+│   │       ├── game/
+│   │       │   ├── scenes/
+│   │       │   ├── entities/
+│   │       │   ├── map/
+│   │       │   ├── camera/
+│   │       │   └── rendering/
+│   │       │
+│   │       ├── components/
+│   │       ├── screens/
+│   │       ├── api/
+│   │       ├── sockets/
+│   │       └── state/
+│   │
+│   ├── server/
+│   │   └── src/
+│   │       ├── api/
+│   │       ├── authentication/
+│   │       ├── administration/
+│   │       ├── workers/
+│   │       └── bootstrap/
+│   │
+│   └── shared/
+│       └── src/
+│           ├── definitions/
+│           ├── types/
+│           ├── schemas/
+│           └── constants/
+│
+├── packages/
+│   └── game-engine/
+│       └── src/
+│           ├── clock/
+│           ├── events/
+│           ├── economy/
+│           ├── assets/
+│           ├── buildings/
+│           ├── research/
+│           ├── manufacturing/
+│           ├── military/
+│           ├── combat/
+│           ├── territory/
+│           └── world/
+│
+├── database/
+│   ├── schema/
+│   ├── migrations/
+│   └── seeds/
+│
+├── maps/
+│   └── alpha-world/
+│
+├── tests/
+│   ├── integration/
+│   └── simulation/
+│
+├── docker-compose.yml
+└── package.json
+```
+
+The game-engine package is particularly important.
+
+It should contain the actual game rules and calculations, without depending on Phaser, React or HTTP request objects.
+
+For example, the economy module should expose operations such as:
+
+```typescript
+calculateProduction(...)
+collectBuildingInventory(...)
+startManufacturing(...)
+```
+
+It should not know anything about which player clicked a particular React button.
+
+This makes the game logic easier to test and allows a future simulation engine to call the same domain operations.
+
+# 4. Overall system architecture
+
+## 4.1 High-level architecture
+
+```text
+                  BROWSER CLIENT
+              ┌─────────────────────┐
+              │                     │
+              │    React UI         │
+              │                     │
+              │    Phaser Game      │
+              │                     │
+              └──────────┬──────────┘
+                         │
+                 HTTP + WebSocket
+                         │
+              ┌──────────▼──────────┐
+              │                     │
+              │    Fastify API      │
+              │                     │
+              │  Authentication     │
+              │  Command handling   │
+              │  Validation         │
+              │  Game Engine        │
+              │                     │
+              └──────────┬──────────┘
+                         │
+                  PostgreSQL
+                         │
+              ┌──────────▼──────────┐
+              │                     │
+              │ Background Worker   │
+              │                     │
+              │ Event processing    │
+              │ Movement checks     │
+              │ Battle resolution   │
+              │ Resource collection  │
+              │ Scheduled actions   │
+              │                     │
+              └─────────────────────┘
+```
+
+## 4.2 Responsibility separation
+
+### Client
+
+The client is responsible for:
+
+- Rendering terrain and buildings.
+- Displaying armies and battles.
+- Animating army movement.
+- Displaying inventories.
+- Displaying building information.
+- Handling user input.
+- Submitting player commands.
+- Receiving server notifications.
+- Interpolating visual positions using server-provided timestamps.
+
+It must not independently decide whether a trade, construction, battle or movement order is valid.
+
+### API server
+
+The API server is responsible for:
+
+- Authenticating players.
+- Validating requests.
+- Enforcing permissions.
+- Processing player commands.
+- Executing transactional game operations.
+- Returning world and inventory information.
+- Publishing notifications after successful operations.
+
+### Background worker
+
+The background worker is responsible for:
+
+- Processing scheduled game events.
+- Calculating resource production.
+- Completing construction.
+- Advancing manufacturing and research.
+- Checking army proximity.
+- Resolving combat rounds.
+- Completing battles.
+- Applying retreat and movement consequences.
+- Performing automatic resource collection.
+
+It must be able to reconstruct what needs processing from the database after a restart.
+
+# 5. Game clock and progression
+
+## 5.1 Clock architecture
+
+Game time must be independent of the server's wall clock.
+
+Implement a global game clock with:
+
+- Current game timestamp.
+- Real-world timestamp at the last clock adjustment.
+- Game speed multiplier.
+- Paused state.
+
+Suggested database record:
+
+```text
+GameClock:
+    anchor_real_time
+    anchor_game_time
+    speed_multiplier
+    paused
+```
+
+The current game time is calculated as:
+
+```text
+game_now =
+    anchor_game_time
+    + (real_now - anchor_real_time)
+      * speed_multiplier
+```
+
+When the speed multiplier changes, update both anchor timestamps inside a transaction before applying the new multiplier.
+
+All game calculations should use game time.
+
+Real-world timestamps should still be recorded for auditing, administration and debugging.
+
+## 5.2 Default configuration
+
+```json
+{
+  "speedMultiplier": 1.0,
+  "paused": false,
+  "proximityCheckIntervalSeconds": 60,
+  "battleResolutionIntervalSeconds": 300
+}
+```
+
+The actual values should be configurable through the administration interface.
+
+At normal speed, a five-minute battle interval means five real-world minutes.
+
+At 10x speed, it means five game minutes elapsing every 30 real-world seconds.
+
+## 5.3 Client time synchronisation
+
+The server should supply the current game timestamp whenever a client connects or requests a world snapshot.
+
+The client should maintain a local approximation of game time between synchronisations.
+
+This avoids relying on individual players' computer clocks.
+
+The server remains authoritative.
+
+# 6. World map and geography
+
+## 6.1 Map structure
+
+The MVP will use a finite, grid-based world.
+
+Suggested initial map:
+
+- 64 × 64 tiles.
+- Each tile represents one world coordinate unit.
+- Each tile has terrain and resource properties.
+- Buildings occupy individual tiles.
+- Army positions use continuous coordinates independent of the tile grid.
+
+A tile is identified using:
+
+```text
+x: integer
+y: integer
+```
+
+A building placed on tile (20, 30) is represented by that coordinate.
+
+Armies can occupy coordinates such as:
+
+```text
+x: 20.35
+y: 30.82
+```
+
+The grid is a construction and geographic reference system, not a military movement constraint.
+
+## 6.2 Terrain definitions
+
+Initial terrain types:
+
+| Terrain | Properties |
+|---|---|
+| Grassland | General construction |
+| Forest | Lumbermill production |
+| Hills | Mineral deposits |
+| Mountains | Mineral deposits, restricted construction |
+| Water | Not buildable |
+| Desert | General construction, limited resources |
+
+These are data definitions rather than hardcoded conditions.
+
+Each terrain type can have configurable properties, allowing additional terrain types later.
+
+For the MVP, terrain does not modify army movement speed.
+
+## 6.3 Resource distribution
+
+Every tile can contain zero or more resource deposits.
+
+Suggested resource types:
+
+- Iron.
+- Copper.
+- Gold.
+- Wood.
+
+Each deposit contains:
+
+```text
+resource_type
+abundance_grade
+optional_remaining_quantity
+```
+
+The MVP should use static abundance grades.
+
+Resource extraction should be affected by deposit quality and building efficiency.
+
+Resource depletion can be introduced later.
+
+## 6.4 Territory
+
+Territory ownership is informational rather than enforced.
+
+Players may claim tiles without establishing exclusive ownership rights.
+
+A claim can be represented by:
+
+```text
+player_id
+tile_x
+tile_y
+created_at
+```
+
+Multiple players may claim the same tile.
+
+Claims provide a map overlay and record of declared territory, but do not prevent construction, movement or military occupation.
+
+The only hard construction restriction is the protection radius of another player's active capital.
+
+## 6.5 Building placement
+
+All buildings occupy one tile in the MVP.
+
+Placement validation checks:
+
+1. The tile exists.
+2. The terrain permits the building.
+3. The tile is not already occupied.
+4. The tile is not inside another player's active capital radius.
+5. The player has sufficient construction resources.
+
+Buildings may otherwise be placed anywhere.
+
+Multiple buildings belonging to one player do not need to form a connected settlement.
+
+# 7. Buildings
+
+## 7.1 General building model
+
+Every building should be an individually identifiable asset.
+
+A building instance contains:
+
+```text
+building_id
+asset_instance_id
+building_type
+owner_id
+tile_x
+tile_y
+health
+construction_status
+construction_started_at
+construction_completes_at
+inventory_account_id
+last_production_at
+```
+
+Buildings should have configurable:
+
+- Construction cost.
+- Construction duration.
+- Resource production rates.
+- Storage capacity.
+- Research or manufacturing capabilities.
+- Special effects.
+
+Use data-driven definitions rather than individual hardcoded building classes.
+
+## 7.2 Initial building catalogue
+
+### Capital
+
+Primary functions:
+
+- Establishes a local protection radius.
+- Provides a defensive military bonus.
+- Enables automatic resource collection.
+- Establishes a protected construction zone.
+- Can be traded as a unique building asset.
+- Can be destroyed through military action.
+
+A player may own multiple capitals.
+
+There is no settlement hierarchy or concept of a single global capital.
+
+The capital should have configurable:
+
+```text
+protection_radius
+defence_bonus
+automatic_collection_radius
+health
+construction_cost
+construction_time
+```
+
+For the MVP, use the same radius for defensive protection and automatic collection unless testing identifies a reason to separate them.
+
+Example starting configuration:
+
+```text
+Protection radius: 6 tiles
+Defence bonus: +20%
+```
+
+These are balancing parameters, not permanent rules.
+
+### Mine
+
+Generates:
+
+- Iron.
+- Copper.
+- Gold.
+
+Each mine must be placed on a tile containing a suitable deposit.
+
+The player selects which deposit the mine extracts when constructing it.
+
+Production is calculated using:
+
+```text
+base_production_rate
+× deposit_abundance
+× building_efficiency
+```
+
+A mine extracts one selected resource at a time in the MVP.
+
+### Lumbermill
+
+Generates wood.
+
+Must be constructed on or adjacent to suitable forest terrain.
+
+Production is based on the geographic resource grade.
+
+### University
+
+Enables research.
+
+A university produces research points over time.
+
+Players can assign available universities to research projects.
+
+Research unlocks additional building capabilities, production improvements and military unit definitions.
+
+### Bank
+
+Enables formal player-to-player trading and gold-based economic activity.
+
+For the MVP, require each player participating in a formal trade to own at least one operational bank.
+
+The bank does not initially need sophisticated financial features.
+
+It can eventually become the foundation for:
+
+- Currency exchange.
+- Deposits.
+- Loans.
+- Credit.
+- Shares.
+- Financial instruments.
+
+### Factory
+
+Manufactures items and military equipment.
+
+Manufacturing uses configurable recipes:
+
+```text
+recipe_id
+input_assets
+output_assets
+production_duration
+```
+
+The factory consumes resources when a production job starts.
+
+Outputs are placed in its local inventory when the job completes.
+
+Example initial recipe:
+
+```text
+Tank:
+    Iron: 100
+    Copper: 40
+    Gold: 20
+
+Production time: 4 game hours
+Output: 1 tank unit
+```
+
+### Barracks
+
+Enables:
+
+- Recruitment.
+- Military unit storage.
+- Army formation.
+- Deployment of units into armies.
+- Receiving manufactured military units.
+
+### Outpost
+
+Functions primarily as a forward military storage and deployment location.
+
+It allows players to establish military staging areas without requiring another capital.
+
+## 7.3 Building destruction
+
+For the MVP, only capitals can be destroyed through military combat.
+
+Other buildings cannot be damaged or destroyed by ordinary armies initially.
+
+All buildings remain tradeable assets.
+
+This is a deliberate simplification. It prevents the military system from immediately becoming a complex siege and asset-damage simulation.
+
+# 8. Production, inventory and resource collection
+
+## 8.1 Inventory architecture
+
+Use separate asset accounts for:
+
+- Each player.
+- Each building.
+- Each army.
+- Trade escrow.
+
+A building's inventory is independent of the player's central inventory.
+
+The player's central inventory represents their accessible assets, rather than a physical warehouse at a particular coordinate.
+
+## 8.2 Storage capacity
+
+Buildings have a maximum inventory capacity.
+
+The default capacity should equal approximately 12 hours of normal production.
+
+For example:
+
+```text
+Production: 10 iron/hour
+Storage capacity: 120 iron
+```
+
+When the building reaches capacity, further production is discarded.
+
+The building must be emptied before production can accumulate again.
+
+Capacity is configurable per building and asset type.
+
+## 8.3 Automatic collection
+
+A building is automatically collected when:
+
+- It belongs to the player.
+- It is within the collection radius of at least one active capital belonging to that player.
+
+Automatic collection moves assets from the building account to the player's central asset account.
+
+The worker should check eligible buildings periodically.
+
+## 8.4 Manual collection
+
+Buildings outside the capital radius retain their production locally.
+
+Players must manually collect resources.
+
+The collection operation transfers selected assets from the building inventory to the player's account.
+
+There should be a convenient option to collect all available inventory.
+
+## 8.5 Production calculations
+
+Production should use elapsed game time, not continuous updates.
+
+Example:
+
+```text
+Production rate: 10 iron/hour
+Last calculation: 10:00
+Current game time: 13:30
+
+Production accrued: 35 iron
+```
+
+The server calculates production when:
+
+- A player inspects a building.
+- A building inventory is collected.
+- A worker processes automatic collection.
+- A building changes ownership.
+- An administrative operation requires its current state.
+
+For buildings with capped storage, calculate:
+
+```text
+new_inventory =
+    min(storage_capacity,
+        previous_inventory + accrued_production)
+```
+
+Update the production timestamp in the same transaction.
+
+# 9. Asset and ownership system
+
+This is one of the most important parts of the project.
+
+The MVP should establish an asset model that can eventually accommodate abstract financial instruments.
+
+Avoid implementing separate, unrelated ownership systems for resources, buildings and military assets.
+
+## 9.1 Asset classification
+
+There are two primary asset categories.
+
+### Fungible assets
+
+Assets where individual units are interchangeable.
+
+Examples:
+
+- Iron.
+- Copper.
+- Gold.
+- Wood.
+- Infantry units.
+- Tank units.
+- Manufactured consumables.
+
+These are stored as quantities in asset accounts.
+
+### Non-fungible assets
+
+Assets with individual identities.
+
+Examples:
+
+- Buildings.
+- Unique equipment.
+- Special items.
+- Potentially individual vehicles.
+
+These have unique asset instances and identifiers.
+
+## 9.2 Generic asset definitions
+
+Every asset type should have a definition.
+
+Suggested fields:
+
+```text
+asset_definition_id
+code
+name
+category
+asset_class
+is_tradeable
+is_stackable
+properties
+```
+
+The properties field should support structured JSON data.
+
+For example, an iron resource definition does not require individual instances, whereas a capital does.
+
+## 9.3 Asset accounts
+
+Use a generic ownership/account abstraction.
+
+Suggested account types:
+
+```text
+PLAYER
+BUILDING
+ARMY
+ESCROW
+SYSTEM
+```
+
+Assets are associated with an account rather than directly with a player.
+
+This is particularly useful for building inventories and army compositions.
+
+A player can control multiple buildings, each of which has its own account.
+
+An army has its own account containing its unit composition.
+
+## 9.4 Ownership records
+
+Implement:
+
+- Fungible asset balances.
+- Unique asset instances.
+- Account ownership.
+- Historical asset transfers.
+
+For fungible assets, quantities should use appropriate fixed-precision numeric or integer representations, rather than floating-point arithmetic.
+
+## 9.5 Transaction ledger
+
+All economic transfers must be recorded.
+
+Suggested transaction structure:
+
+```text
+asset_transactions
+    id
+    transaction_type
+    reference_id
+    actor_player_id
+    description
+    created_at
+```
+
+And associated journal entries:
+
+```text
+asset_journal_entries
+    id
+    transaction_id
+    account_id
+    asset_definition_id
+    quantity_delta
+    unique_asset_instance_id
+```
+
+For fungible assets, each transfer should produce equal and opposite balance changes.
+
+For unique assets, ownership changes should be recorded as an auditable transfer.
+
+The ledger should be immutable during normal gameplay.
+
+If an administrative correction is necessary, record a new adjustment transaction rather than deleting history.
+
+## 9.6 Future financial instruments
+
+The generic asset definition must not assume every asset represents a physical resource.
+
+Future examples include:
+
+- Company shares.
+- Debt obligations.
+- Bonds.
+- Contracts.
+- Derivatives.
+- Ownership rights.
+- Financial claims against other players.
+
+Do not implement these instruments in the MVP.
+
+However, avoid hardcoding assumptions such as:
+
+- Every asset must be physically stored in a building.
+- Every asset must have a production rate.
+- Every asset must be a resource.
+- Every asset must have a simple quantity.
+
+The MVP only needs fungible and non-fungible asset handling. More sophisticated instrument-specific rules should be separate future modules.
+
+# 10. Trading and economic interaction
+
+## 10.1 MVP trading functionality
+
+Implement direct player-to-player trade offers.
+
+An offer should contain:
+
+```text
+seller
+requested assets
+offered assets
+expiry_time
+status
+```
+
+Players can request or offer any eligible tradeable asset.
+
+Barter is fully supported.
+
+Gold can be used as consideration, but is not mandatory.
+
+## 10.2 Trade execution
+
+Use escrow to avoid double-spending.
+
+When a trade offer is created:
+
+1. Validate the seller's offered assets.
+2. Transfer the offered assets into escrow.
+3. Create the trade offer.
+4. Publish a notification.
+
+When accepted:
+
+1. Lock the relevant accounts and offer.
+2. Validate the buyer's requested assets.
+3. Transfer requested assets into escrow.
+4. Transfer both sides' assets to their respective recipients.
+5. Record the transaction ledger entries.
+6. Mark the trade completed.
+
+All steps must occur in one database transaction.
+
+If any operation fails, the entire transaction rolls back.
+
+When an offer expires or is cancelled, the escrowed assets are returned.
+
+## 10.3 Trading restrictions
+
+For the MVP:
+
+- Each participating player must own an operational bank.
+- No public order book.
+- No anonymous market trading.
+- No automated pricing.
+- No currency creation through trading.
+- No credit or loans.
+
+Asset creation and destruction should only occur through valid game mechanics or administrative adjustments.
+
+## 10.4 Building transfers
+
+Buildings can be traded as unique assets.
+
+A building transfer changes its owner while retaining its location and physical state.
+
+Its local inventory remains associated with the building and transfers with it.
+
+A transfer of a capital also transfers its associated protection and automatic collection effects.
+
+# 11. Research and manufacturing
+
+## 11.1 Research
+
+Research is a player-level progression mechanic enabled by universities.
+
+Each research definition contains:
+
+```text
+research_id
+name
+description
+research_cost
+resource_cost
+duration
+prerequisites
+effects
+```
+
+Research progresses based on elapsed game time.
+
+Universities generate research points.
+
+The player selects a research project, and points are allocated towards completion.
+
+Initial research examples:
+
+| Research | Effect |
+|---|---|
+| Improved Mining | Increased mineral production |
+| Advanced Manufacturing | Unlocks additional factory recipes |
+| Military Logistics | Improved army movement efficiency |
+| Defensive Engineering | Increased capital defence bonus |
+
+For the MVP, research effects should be limited to simple numerical modifiers and unlocks.
+
+Avoid a complicated research tree.
+
+## 11.2 Manufacturing
+
+Factories execute recipes.
+
+Each recipe has:
+
+- Input asset definitions and quantities.
+- Output asset definitions and quantities.
+- Duration.
+- Optional research requirements.
+
+Manufacturing jobs persist independently of player sessions.
+
+On completion, the output is credited to the factory's asset account.
+
+The inputs are consumed atomically when production begins.
+
+Military equipment produced in factories must be transferred to a barracks or outpost before deployment.
+
+# 12. Military system
+
+This is the other major pillar of the MVP.
+
+The military system should be based on armies as independent entities with persistent compositions and movement parameters.
+
+## 12.1 Unit definitions
+
+Each unit type has a data-driven definition.
+
+Suggested fields:
+
+```text
+unit_type_id
+name
+asset_definition_id
+health
+attack
+defence
+mobility
+siege_power
+recruitment_cost
+recruitment_time
+```
+
+Initial unit types:
+
+| Unit | Characteristics |
+|---|---|
+| Infantry | General-purpose, moderate speed |
+| Cavalry | Fast, relatively mobile |
+| Tank | Heavy, slow, high attack and siege capability |
+
+These statistics are examples and should be configurable.
+
+Unit definitions are shared between the asset and combat systems.
+
+## 12.2 Recruitment and storage
+
+Units are recruited through barracks or manufactured through factories.
+
+Units are stored in the military building's asset account.
+
+A player may own as many military storage buildings as permitted by the physical world and available resources.
+
+There is no separate global troop inventory.
+
+## 12.3 Army formation
+
+Players select a military building and open its garrison interface.
+
+They choose unit types and quantities to deploy.
+
+The server:
+
+1. Validates available quantities.
+2. Creates a new unique army.
+3. Creates an army asset account.
+4. Transfers the selected units from the building account to the army account.
+5. Sets the army's initial position to the building's location.
+6. Records the deployment operation.
+
+Army composition can be changed through valid transfer operations when the army is in an appropriate state.
+
+## 12.4 Army movement
+
+Armies use continuous map coordinates.
+
+An army stores:
+
+```text
+army_id
+owner_id
+current_start_x
+current_start_y
+destination_x
+destination_y
+departure_game_time
+arrival_game_time
+movement_status
+```
+
+The server calculates the arrival time when movement is issued.
+
+The client calculates the current position using interpolation:
+
+```text
+progress =
+    (game_now - departure_time)
+    / (arrival_time - departure_time)
+
+x = start_x + (destination_x - start_x) * progress
+y = start_y + (destination_y - start_y) * progress
+```
+
+The resulting progress is clamped between zero and one.
+
+The server only needs to update an army when a significant event occurs, such as arrival, interception, retreat or battle formation.
+
+## 12.5 Army movement speed
+
+Movement speed is influenced by:
+
+- Total unit count.
+- Unit composition.
+- Mobility statistics of each unit type.
+
+Use a configurable formula.
+
+Suggested starting model:
+
+```text
+composition_mobility =
+    weighted average unit mobility
+
+size_modifier =
+    1 / (1 + size_coefficient * ln(1 + total_units))
+
+army_speed =
+    base_speed
+    * composition_mobility
+    * size_modifier
+```
+
+This provides two desired properties:
+
+- Larger armies travel more slowly.
+- Armies containing heavy units travel more slowly.
+
+It also creates an incentive to deploy several smaller groups and assemble them at a destination.
+
+All speed parameters should be exposed through game definitions.
+
+## 12.6 Army commands
+
+The MVP should support:
+
+- Move to position.
+- Cancel movement.
+- Redirect movement.
+- Inspect composition.
+- Join an existing battle.
+- Retreat from battle.
+- Pursue another army.
+
+A movement order is always server-authoritative.
+
+# 13. Battle formation and proximity detection
+
+## 13.1 General behaviour
+
+Battles form when hostile armies enter a defined proximity threshold.
+
+This does not require the armies to occupy the same tile.
+
+Use Euclidean distance:
+
+```text
+distance =
+    sqrt((army_a.x - army_b.x)^2
+       + (army_a.y - army_b.y)^2)
+```
+
+Example:
+
+```text
+Battle engagement radius: 2 world units
+```
+
+The threshold is configurable.
+
+## 13.2 Proximity scanning
+
+A background worker checks deployed armies periodically.
+
+Suggested default:
+
+```text
+Every 60 game seconds
+```
+
+For each army:
+
+1. Calculate its current position.
+2. Identify nearby armies.
+3. Ignore armies owned by the same player.
+4. Check whether either army already belongs to a battle.
+5. Create a new battle or update an existing engagement.
+6. Assign participating armies to the appropriate side.
+
+The implementation should also consider the movement segments between scans, so armies passing through each other's proximity cannot inadvertently miss an encounter.
+
+For the alpha, a simple pairwise scan is acceptable for a small world. Use coordinate bucketing or a spatial index if army numbers grow.
+
+## 13.3 Battle formation
+
+When a new encounter occurs:
+
+- Create a unique battle.
+- Set its location to the encounter position.
+- Create two opposing sides.
+- Assign the original armies to those sides.
+- Halt their movement and store their battle positions.
+- Schedule the first combat resolution.
+- Notify relevant players.
+
+All armies must belong to at most one active battle at a time.
+
+## 13.4 Multiple players per side
+
+A battle can contain multiple players and multiple armies on either side.
+
+There is no global alliance system in the MVP.
+
+Instead, support battle-specific participation.
+
+Rules:
+
+- Additional armies owned by an existing participant automatically join their owner's existing side.
+- A player can explicitly order an army to join either side of an existing battle.
+- An army approaching an existing battle without a join order is hostile by default and joins the opposing side of its nearest opposing participant.
+- A player can withdraw individual armies from their side without necessarily ending the battle.
+
+This supports temporary cooperation without introducing a full diplomacy system.
+
+# 14. Battle resolution
+
+## 14.1 Battle structure
+
+A battle contains:
+
+```text
+battle_id
+location_x
+location_y
+created_at_game_time
+next_resolution_game_time
+status
+```
+
+Associated records:
+
+```text
+battle_sides
+battle_participants
+battle_rounds
+battle_events
+```
+
+A battle participant is an army.
+
+The side is the grouping of armies and players fighting together.
+
+## 14.2 Resolution interval
+
+Default:
+
+```text
+5 game minutes
+```
+
+This is configurable globally or per battle.
+
+Each resolution round:
+
+1. Load all active armies.
+2. Aggregate unit compositions by side.
+3. Calculate effective attacking power.
+4. Calculate defensive modifiers.
+5. Calculate incoming damage.
+6. Calculate casualties.
+7. Apply casualties to the army asset accounts.
+8. Record the round.
+9. Determine whether either side has been eliminated.
+10. Schedule the next round if the battle continues.
+
+Calculations must use actual unit quantities.
+
+Avoid simulating each individual unit separately.
+
+## 14.3 Example combat calculation
+
+Use a simple configurable model.
+
+```text
+side_attack =
+    sum(unit_count * unit_attack)
+
+side_durability =
+    sum(unit_count * unit_health)
+
+defence_modifier =
+    function of unit defence,
+    terrain and capital bonuses
+
+incoming_damage =
+    opposing_attack
+    * battle_round_multiplier
+    * defence_modifier
+
+casualties =
+    incoming_damage
+    / weighted_average_unit_health
+```
+
+The actual formula should use deterministic rounding and distribute losses across unit types using a consistent allocation algorithm.
+
+For the initial implementation, use deterministic calculations.
+
+If a small random combat modifier is later introduced, it must be seeded and recorded so that battle resolution can be reproduced during debugging.
+
+The purpose of the initial formula is to provide tunable combat behaviour, not realistic military simulation.
+
+## 14.4 Casualty allocation
+
+Casualties are deducted from the participating armies.
+
+A proportional allocation across unit types is a suitable starting point.
+
+When allocating casualties across multiple armies:
+
+- Calculate side-level losses.
+- Allocate losses among participating armies proportionally to their contribution.
+- Apply a deterministic rounding rule.
+- Never produce negative unit quantities.
+
+The server must persist the resulting compositions.
+
+## 14.5 Battle reinforcement
+
+Players can reinforce a battle at any time.
+
+There are two ways:
+
+**Direct deployment**
+
+An army already positioned near a battle can be ordered to join one of its sides.
+
+**Moving reinforcement**
+
+An army moves towards an active battle. Upon entering its engagement radius, it joins the selected side.
+
+New arrivals become active participants and are included in the next applicable resolution round.
+
+This allows small, fast units to arrive before larger, slower formations.
+
+## 14.6 Battle victory
+
+A side loses when all of its armies are either:
+
+- Destroyed; or
+- Outside the engagement radius due to retreat.
+
+When a side is eliminated or successfully withdraws, the opposing side wins.
+
+The server records:
+
+- Winning side.
+- Losing side.
+- Participating players.
+- Participating armies.
+- Casualties.
+- Beginning and ending times.
+- Battle round history.
+
+A participant withdrawing does not immediately end the entire battle if other armies remain on that side.
+
+# 15. Retreat and pursuit
+
+## 15.1 Retreat behaviour
+
+Retreat is a repositioning order, not a teleportation or instant disengagement.
+
+A player selects a retreat destination outside the battle radius.
+
+The server:
+
+1. Calculates a retreat movement order.
+2. Calculates normal travel time using the army's movement speed.
+3. Applies the retreating state.
+4. Keeps the army vulnerable while it remains inside the engagement radius.
+5. Applies additional retreat casualties when it successfully exits the engagement radius.
+6. Removes the army from the battle.
+
+Starting retreat does not automatically award victory to the opposing side.
+
+Victory is awarded when all armies belonging to one side have left the engagement radius or been destroyed.
+
+Suggested initial retreat casualty penalty:
+
+```text
+5% of surviving units
+```
+
+This should be configurable.
+
+The penalty is applied once per army, not every time a proximity scan runs.
+
+## 15.2 Pursuit
+
+Players can order an army to pursue another army.
+
+A pursuit order tracks a target army.
+
+The pursuing army continually adjusts its movement destination towards the target's predicted position.
+
+The pursuit system should account for the target's movement speed.
+
+If the pursuer reaches the engagement threshold, a new battle can form.
+
+If the pursuer is slower, the target may successfully escape.
+
+No complex pathfinding is required.
+
+This mechanic should use the same movement calculations and proximity detection as ordinary movement.
+
+## 15.3 Avoiding infinite battle duplication
+
+When two armies disengage, close the original battle permanently.
+
+If a pursuing army catches the retreating army, create a new battle.
+
+Do not reopen completed battle records.
+
+This preserves historical records and makes pursuit behaviour auditable.
+
+# 16. Capital protection and military objectives
+
+## 16.1 Capital radius
+
+Each active capital provides:
+
+- A protected construction radius.
+- A defensive bonus to the owner's armies.
+- An automatic resource collection radius.
+
+The capital does not prevent hostile movement.
+
+It does not provide automatic control over surrounding tiles.
+
+It does not prevent other players from claiming surrounding territory.
+
+It only restricts new building placement.
+
+## 16.2 Defence bonus
+
+Armies owned by the capital's owner receive a configurable defensive modifier while within the radius.
+
+Suggested initial value:
+
+```text
++20% effective defence
+```
+
+The bonus is calculated using the army's actual interpolated position.
+
+If multiple friendly capitals overlap, only the strongest applicable bonus is used. Bonuses should not stack in the MVP.
+
+## 16.3 Capital destruction
+
+Capitals must be destructible to allow players to expand into previously protected areas.
+
+For the MVP, implement a basic siege mechanic.
+
+An enemy army can issue an attack-capital command when it reaches the capital's attack threshold.
+
+The siege progresses through battle rounds.
+
+- Defending armies within the capital's defence radius can join the defensive side.
+- Defenders receive the capital's defensive bonus.
+- If defenders are present, ordinary combat occurs.
+- Once defenders have been eliminated or withdrawn, the attackers can damage the capital.
+- Units with higher siege power contribute more damage.
+- The capital is destroyed when its health reaches zero.
+
+The capital then loses all protection, collection and defence effects.
+
+The capital asset is marked destroyed, with a permanent historical record.
+
+Other players can subsequently construct buildings in the previously protected area.
+
+A player may build another capital elsewhere.
+
+# 17. Client interface and presentation
+
+## 17.1 General layout
+
+The browser client should combine Phaser with React.
+
+Phaser owns the world canvas.
+
+React owns the management interfaces.
+
+Suggested layout:
+
+```text
+┌────────────────────────────────────────────┐
+│ Resource bar / Player information          │
+├──────────────┬─────────────────────────────┤
+│              │                             │
+│ Main menu    │                             │
+│              │         WORLD MAP           │
+│ Buildings    │                             │
+│ Military     │      Armies / Buildings     │
+│ Economy      │      Terrain / Battles      │
+│ Research     │                             │
+│ Trading      │                             │
+│              │                             │
+├──────────────┴─────────────────────────────┤
+│ Notifications / Event log                  │
+└────────────────────────────────────────────┘
+```
+
+## 17.2 Map functionality
+
+The initial map must support:
+
+- Zooming.
+- Panning.
+- Selecting tiles.
+- Selecting buildings.
+- Selecting armies.
+- Selecting battles.
+- Displaying capital radii.
+- Displaying territorial claims.
+- Displaying resource deposits.
+
+The camera should support multiple zoom levels.
+
+At high zoom, show terrain detail and individual structures.
+
+At low zoom, simplify visual representation.
+
+## 17.3 Army representation
+
+Armies are displayed as simple icons.
+
+Their visual size can scale logarithmically with total unit count.
+
+For example:
+
+```text
+icon_size =
+    minimum_size
+    + scale_factor * ln(1 + unit_count)
+```
+
+This prevents massive armies from consuming excessive screen space.
+
+Army icons should support:
+
+- Selection.
+- Composition inspection.
+- Movement destination indicators.
+- Movement trails or lines.
+- Current status indicators.
+- Owner identification.
+
+Clicking an army opens a composition panel.
+
+## 17.4 Battle representation
+
+A battle should have a single map representation.
+
+The icon can display:
+
+- Two opposing sides.
+- Approximate force size.
+- Player ownership.
+- Current battle status.
+
+Side indicators can scale based on aggregate unit quantities.
+
+Selecting the battle opens a detailed interface containing:
+
+- All participating players.
+- Armies on each side.
+- Unit compositions.
+- Casualties.
+- Battle history.
+- Next resolution time.
+- Available reinforcement actions.
+- Retreat controls.
+
+The client can animate battle indicators or provide simple graphical effects, but these visuals must not determine the actual outcome.
+
+## 17.5 Future graphical simulation
+
+The architecture should eventually allow battle presentation to be replaced with:
+
+- Individual sprite-based units.
+- Formations.
+- Non-deterministic graphical movement.
+- Animated projectiles.
+- Visual casualty representations.
+- Client-side battle scenes.
+
+These representations can be generated from authoritative battle state and combat events.
+
+They do not need to reproduce the underlying combat calculations exactly.
+
+The actual outcome remains server-determined.
+
+# 18. Database design
+
+The following is the recommended logical schema. It is not intended to be a complete SQL definition, but should be sufficiently specific to guide implementation.
+
+## 18.1 Player tables
+
+### players
+
+```text
+id
+username
+email
+password_hash
+created_at
+last_login_at
+status
+```
+
+### player_settings
+
+```text
+player_id
+display_name
+preferences
+```
+
+## 18.2 World tables
+
+### worlds
+
+```text
+id
+name
+width
+height
+configuration
+created_at
+```
+
+The MVP only needs one world.
+
+### world_tiles
+
+```text
+id
+world_id
+x
+y
+terrain_type
+```
+
+Unique constraint:
+
+```text
+UNIQUE(world_id, x, y)
+```
+
+### tile_resource_deposits
+
+```text
+id
+tile_id
+asset_definition_id
+abundance_grade
+remaining_quantity
+```
+
+Remaining quantity can initially be nullable or unused.
+
+### territory_claims
+
+```text
+id
+world_id
+player_id
+tile_id
+created_at
+```
+
+Multiple players can claim the same tile.
+
+## 18.3 Asset tables
+
+### asset_definitions
+
+```text
+id
+code
+name
+category
+asset_class
+is_tradeable
+is_stackable
+properties
+```
+
+### asset_accounts
+
+```text
+id
+account_type
+owner_reference
+created_at
+```
+
+### asset_balances
+
+```text
+id
+account_id
+asset_definition_id
+quantity
+```
+
+Unique constraint:
+
+```text
+UNIQUE(account_id, asset_definition_id)
+```
+
+### asset_instances
+
+```text
+id
+asset_definition_id
+account_id
+instance_properties
+status
+created_at
+```
+
+### asset_transactions
+
+```text
+id
+transaction_type
+actor_player_id
+reference_id
+description
+created_at
+```
+
+### asset_journal_entries
+
+```text
+id
+transaction_id
+account_id
+asset_definition_id
+quantity_delta
+unique_asset_instance_id
+```
+
+Use indexes on account IDs, asset definitions and transaction references.
+
+## 18.4 Building tables
+
+### buildings
+
+```text
+id
+asset_instance_id
+building_type
+owner_player_id
+inventory_account_id
+world_id
+tile_x
+tile_y
+health
+status
+construction_started_at
+construction_completes_at
+last_production_at
+created_at
+```
+
+Indexes:
+
+```text
+INDEX(world_id, tile_x, tile_y)
+INDEX(owner_player_id)
+INDEX(building_type)
+```
+
+### building_effects
+
+Can be introduced as a separate table or derived from definitions.
+
+This should support future building bonuses without hardcoding every interaction.
+
+## 18.5 Military tables
+
+### unit_definitions
+
+```text
+id
+asset_definition_id
+name
+health
+attack
+defence
+mobility
+siege_power
+properties
+```
+
+### armies
+
+```text
+id
+asset_instance_id
+owner_player_id
+inventory_account_id
+world_id
+start_x
+start_y
+destination_x
+destination_y
+departure_game_time
+arrival_game_time
+movement_status
+active_battle_id
+pursuit_target_army_id
+created_at
+```
+
+### military_building_data
+
+```text
+building_id
+garrison_account_id
+recruitment_settings
+```
+
+The unit quantities are maintained using the asset account balances.
+
+## 18.6 Battle tables
+
+### battles
+
+```text
+id
+world_id
+location_x
+location_y
+status
+created_at_game_time
+completed_at_game_time
+next_resolution_game_time
+winner_side_id
+```
+
+### battle_sides
+
+```text
+id
+battle_id
+side_number
+```
+
+### battle_participants
+
+```text
+id
+battle_id
+side_id
+army_id
+joined_at_game_time
+status
+retreat_ordered_at_game_time
+```
+
+### battle_rounds
+
+```text
+id
+battle_id
+round_number
+resolution_game_time
+summary
+```
+
+### battle_events
+
+```text
+id
+battle_id
+event_type
+event_data
+created_at_game_time
+```
+
+Battle event data should be structured and suitable for future client-side visualisation.
+
+## 18.7 Research and manufacturing tables
+
+### research_definitions
+
+```text
+id
+name
+requirements
+effects
+duration
+```
+
+### player_research
+
+```text
+id
+player_id
+research_id
+progress
+status
+started_at_game_time
+completed_at_game_time
+```
+
+### production_recipes
+
+```text
+id
+name
+inputs
+outputs
+duration
+requirements
+```
+
+### production_jobs
+
+```text
+id
+factory_building_id
+recipe_id
+status
+started_at_game_time
+completes_at_game_time
+```
+
+## 18.8 Trading tables
+
+### trade_offers
+
+```text
+id
+seller_player_id
+status
+created_at
+expires_at
+completed_at
+```
+
+### trade_offer_lines
+
+```text
+id
+trade_offer_id
+side
+asset_definition_id
+unique_asset_instance_id
+quantity
+```
+
+Suggested side values:
+
+```text
+OFFER
+REQUEST
+```
+
+### trade_escrow
+
+```text
+id
+trade_offer_id
+asset_account_id
+```
+
+Escrow should use the generic asset account system.
+
+## 18.9 Scheduled events
+
+### scheduled_events
+
+```text
+id
+event_type
+entity_type
+entity_id
+due_game_time
+status
+payload
+idempotency_key
+created_at
+processed_at
+```
+
+Suggested event types:
+
+```text
+BUILDING_CONSTRUCTION_COMPLETE
+MANUFACTURING_COMPLETE
+RESEARCH_COMPLETE
+ARMY_ARRIVAL
+BATTLE_RESOLUTION
+CAPITAL_SIEGE_RESOLUTION
+WORLD_PROXIMITY_SCAN
+```
+
+Useful indexes:
+
+```text
+INDEX(status, due_game_time)
+INDEX(entity_type, entity_id)
+UNIQUE(idempotency_key)
+```
+
+## 18.10 Administrative tables
+
+### admin_adjustments
+
+```text
+id
+admin_user_id
+target_player_id
+transaction_id
+adjustment_type
+reason
+created_at
+```
+
+All manual changes should create an auditable record.
+
+# 19. Background processing and event scheduler
+
+## 19.1 General approach
+
+Do not implement a continuously executing game loop.
+
+Instead, use a database-backed scheduler.
+
+The worker periodically identifies due events and processes them.
+
+For PostgreSQL, use transactions and row locking to ensure that multiple workers cannot process the same scheduled event concurrently.
+
+A single worker instance is sufficient initially.
+
+## 19.2 Scheduler processing
+
+Conceptually:
+
+```typescript
+async function processScheduledEvents() {
+    const gameNow = await gameClock.getCurrentTime();
+
+    const events = await claimDueEvents(gameNow);
+
+    for (const event of events) {
+        await processEventIdempotently(event);
+    }
+}
+```
+
+Each event processor should:
+
+- Validate the event.
+- Load the relevant game state.
+- Apply the game logic.
+- Persist results.
+- Mark the event processed.
+- Schedule any subsequent events.
+
+All state changes belonging to one event must be transactionally consistent.
+
+## 19.3 Periodic processing
+
+Some processes do not require individual scheduled events.
+
+For example:
+
+- Automatic building resource collection.
+- Proximity detection.
+- Maintenance tasks.
+
+These can be executed periodically by the worker.
+
+## 19.4 Recovery
+
+If the server stops running:
+
+- Scheduled events remain in the database.
+- Movement timestamps remain valid.
+- Production can be calculated from elapsed game time.
+- Battles retain their next resolution time.
+
+On restart, the worker processes overdue events.
+
+No event should silently disappear because the server was offline.
+
+A worker must also handle duplicate execution safely.
+
+# 20. API specification
+
+Use REST endpoints for player commands and data retrieval.
+
+Use Socket.IO for notifications and world updates.
+
+The API should accept commands rather than arbitrary database mutations.
+
+## 20.1 Authentication
+
+```text
+POST /api/auth/register
+POST /api/auth/login
+POST /api/auth/logout
+GET  /api/auth/me
+```
+
+Use secure password hashing and server-managed sessions.
+
+## 20.2 World
+
+```text
+GET /api/world
+GET /api/world/tiles
+GET /api/world/tiles/:x/:y
+GET /api/world/claims
+POST /api/world/claims
+DELETE /api/world/claims/:id
+```
+
+World requests should support bounding-box queries so the client can request only the currently visible map area.
+
+## 20.3 Buildings
+
+```text
+GET  /api/buildings
+GET  /api/buildings/:id
+POST /api/buildings
+POST /api/buildings/:id/collect
+POST /api/buildings/:id/destroy
+POST /api/buildings/:id/recruit
+GET  /api/buildings/:id/inventory
+```
+
+The destroy operation is initially available only for valid capital siege outcomes and administrative actions.
+
+## 20.4 Assets
+
+```text
+GET /api/assets
+GET /api/assets/accounts/:id
+GET /api/assets/transactions
+```
+
+Players should only be able to inspect accounts they own or are authorised to view.
+
+## 20.5 Trading
+
+```text
+GET    /api/trades
+POST   /api/trades
+GET    /api/trades/:id
+POST   /api/trades/:id/accept
+POST   /api/trades/:id/cancel
+```
+
+## 20.6 Military
+
+```text
+GET  /api/armies
+GET  /api/armies/:id
+POST /api/armies
+POST /api/armies/:id/move
+POST /api/armies/:id/cancel-movement
+POST /api/armies/:id/reinforce
+POST /api/armies/:id/retreat
+POST /api/armies/:id/pursue
+```
+
+## 20.7 Battles
+
+```text
+GET  /api/battles
+GET  /api/battles/:id
+POST /api/battles/:id/join
+POST /api/battles/:id/retreat
+GET  /api/battles/:id/history
+```
+
+## 20.8 Research
+
+```text
+GET  /api/research
+POST /api/research/start
+GET  /api/research/progress
+```
+
+## 20.9 Administration
+
+Administrative routes should be separate from ordinary player routes.
+
+```text
+GET  /api/admin/players
+GET  /api/admin/players/:id
+POST /api/admin/players/:id/assets
+POST /api/admin/players/:id/adjustments
+POST /api/admin/buildings
+POST /api/admin/armies
+POST /api/admin/battles
+POST /api/admin/world/modify
+POST /api/admin/game-clock
+POST /api/admin/configuration
+```
+
+Every administrative write operation must record the administrator and reason.
+
+# 21. Real-time communication
+
+Socket.IO will be used for events that players should receive without refreshing the application.
+
+Suggested event names:
+
+```text
+world.building.created
+world.building.updated
+world.building.completed
+
+army.created
+army.moved
+army.arrived
+army.encountered
+army.destroyed
+
+battle.created
+battle.updated
+battle.reinforced
+battle.round_resolved
+battle.retreat_started
+battle.completed
+
+trade.created
+trade.accepted
+trade.cancelled
+
+player.notification
+```
+
+Organise connections using server-controlled rooms:
+
+```text
+world:{world_id}
+player:{player_id}
+battle:{battle_id}
+```
+
+Players should only receive private inventory and account information belonging to them.
+
+WebSockets should primarily communicate state changes and notifications, rather than continuously stream army positions.
+
+Clients can animate movement locally using authoritative timestamps.
+
+# 22. Administration and debugging
+
+A usable administration interface is a requirement, not an optional convenience.
+
+The initial version can use AdminJS or a lightweight custom interface backed by the administration API.
+
+## 22.1 Player administration
+
+Administrators must be able to:
+
+- Search players.
+- Inspect player accounts.
+- View buildings.
+- View armies.
+- Inspect asset balances.
+- View transaction histories.
+- Suspend or restore player access.
+
+## 22.2 Asset administration
+
+Administrators must be able to:
+
+- Add fungible assets.
+- Remove fungible assets.
+- Transfer unique assets.
+- Modify building ownership.
+- Inspect account balances.
+- View and inspect ledger entries.
+- Record a correction with a mandatory reason.
+
+All changes must use the asset service and transaction ledger.
+
+Direct editing of balance rows should not be the normal administrative workflow.
+
+## 22.3 World administration
+
+Administrators must be able to:
+
+- Inspect tiles.
+- Change terrain.
+- Add resource deposits.
+- Modify abundance.
+- Spawn buildings.
+- Remove buildings.
+- Spawn armies.
+- Modify army compositions.
+- Start or end battles.
+- Modify capital health.
+
+## 22.4 Game configuration
+
+Game balance values should be configurable without database schema migrations.
+
+Examples:
+
+```text
+army_base_speed
+army_size_coefficient
+battle_resolution_interval
+battle_engagement_radius
+retreat_casualty_percentage
+capital_protection_radius
+capital_defence_bonus
+building_storage_hours
+game_speed_multiplier
+```
+
+Configuration changes should be audited.
+
+# 23. Data integrity, security and operational requirements
+
+## 23.1 Transaction safety
+
+The following actions must always be atomic:
+
+- Trades.
+- Asset transfers.
+- Army deployment.
+- Casualty application.
+- Building construction.
+- Capital destruction.
+- Resource collection.
+- Administrative asset adjustments.
+
+Use database transactions and appropriate row-level locking.
+
+## 23.2 Idempotency
+
+Commands that could be submitted more than once should support idempotency keys.
+
+For example, retrying a trade acceptance request must not execute the trade twice.
+
+Scheduled events must also be idempotent.
+
+## 23.3 Permissions
+
+A player may only modify their own assets.
+
+All ownership and permission checks must be performed server-side.
+
+The client should never be trusted to provide an authoritative owner ID.
+
+## 23.4 Database migrations
+
+Use Drizzle migrations.
+
+Maintain an ordered set of migrations:
+
+```text
+0001_initial_schema
+0002_world_and_tiles
+0003_asset_system
+0004_buildings
+0005_military
+0006_battles
+0007_trading
+0008_research
+```
+
+Do not modify existing production migrations once deployed.
+
+Create new migrations for subsequent changes.
+
+Game balance definitions should be separate from schema migrations.
+
+## 23.5 Backups
+
+Implement automatic PostgreSQL backups.
+
+For the alpha:
+
+- Daily full backup.
+- More frequent transaction-log or point-in-time recovery capability when practical.
+- Regular restore testing.
+
+The database is the authoritative world state, so losing it effectively destroys the game world.
+
+# 24. Testing requirements
+
+Testing should be particularly important because the game progresses while players are offline.
+
+## 24.1 Unit tests
+
+Test individual game rules:
+
+- Production calculations.
+- Storage capacity.
+- Army speed.
+- Movement interpolation.
+- Battle proximity.
+- Casualty calculations.
+- Retreat penalties.
+- Capital radius.
+- Trading calculations.
+
+## 24.2 Integration tests
+
+Test complete operations against a real PostgreSQL test database.
+
+Important scenarios:
+
+- Two players simultaneously constructing buildings.
+- Two players simultaneously collecting resources.
+- Multiple players trading the same assets.
+- A building completing while its owner is offline.
+- Multiple armies entering the same battle.
+- Reinforcements arriving during combat.
+- Several armies retreating independently.
+- A player destroying an enemy capital.
+- A server restart during an active battle.
+
+## 24.3 Invariant tests
+
+The following properties must always hold:
+
+1. No asset can be spent twice.
+2. No army can participate in two active battles simultaneously.
+3. Unit quantities cannot become negative.
+4. A completed trade cannot be reversed through normal player commands.
+5. Every asset transfer has a corresponding ledger record.
+6. A destroyed capital provides no further protection or collection effects.
+7. A battle cannot resolve after being completed.
+8. Completed scheduled events cannot execute again.
+9. No building can be placed inside another player's active capital radius.
+10. A player cannot alter another player's assets without explicit administrative permission.
+
+## 24.4 Performance testing
+
+Initial target:
+
+- 16 connected players.
+- 64 × 64 world.
+- Approximately 1,000 buildings.
+- Hundreds of deployed armies.
+- Several concurrent battles.
+- Frequent trading and inventory operations.
+
+These are initial engineering test targets, not imposed gameplay limits.
+
+Run load tests with synthetic players and armies.
+
+The objective is to identify database contention and inefficient queries before expanding the world.
+
+# 25. Deployment
+
+## 25.1 Initial hosting configuration
+
+Use one Linux VPS.
+
+Suggested starting resources:
+
+- 2 virtual CPU cores.
+- 4 GB RAM.
+- 40 GB SSD.
+
+This should be sufficient for initial testing, subject to actual workload measurements.
+
+## 25.2 Docker configuration
+
+The deployment should contain:
+
+```text
+docker-compose.yml
+
+services:
+    client:
+        static frontend
+
+    server:
+        node.js API
+
+    worker:
+        background processing
+
+    database:
+        PostgreSQL
+```
+
+A reverse proxy such as Caddy or Nginx provides HTTPS and routes requests to the application.
+
+PostgreSQL data must use persistent storage.
+
+## 25.3 Environments
+
+Maintain at least:
+
+- Development.
+- Test.
+- Alpha production.
+
+Development should support accelerated game time and easily resettable worlds.
+
+Production must have independent persistent storage and backups.
+
+# 26. Implementation roadmap
+
+Development should proceed in vertical slices, with a playable result at each major milestone.
+
+## Milestone 1: Project foundation
+
+Implement or initialise:
+
+- Monorepo, including git set up (readme, gitignore, etc)
+- TypeScript.
+- React and Phaser.
+- Fastify server.
+- PostgreSQL.
+- Drizzle.
+- Authentication.
+- Shared game definitions.
+
+Acceptance criteria:
+
+A player can register, log in and access a basic browser application connected to the server.
+
+## Milestone 2: World map
+
+Implement:
+
+- Tiled map import.
+- Grid-based world storage.
+- Terrain types.
+- Resource deposits.
+- Phaser rendering.
+- Panning and zooming.
+- Tile selection.
+- World snapshot API.
+
+Acceptance criteria:
+
+Players can explore the same persistent map and see the same terrain and resource information.
+
+## Milestone 3: Assets and buildings
+
+Implement:
+
+- Asset definitions.
+- Fungible and unique assets.
+- Asset accounts.
+- Asset transactions.
+- Building placement.
+- Construction timers.
+- Initial building definitions.
+- Building inventories.
+- Resource production.
+- Manual and automatic collection.
+
+Acceptance criteria:
+
+Players can construct mines and lumbermills, accumulate resources, collect resources and inspect their inventories.
+
+## Milestone 4: Research and manufacturing
+
+Implement:
+
+- Universities.
+- Research definitions.
+- Research progress.
+- Factories.
+- Manufacturing recipes.
+- Production jobs.
+- Barracks and outposts.
+
+Acceptance criteria:
+
+Players can unlock basic technologies, manufacture assets and recruit military units.
+
+## Milestone 5: Military movement
+
+Implement:
+
+- Unit definitions.
+- Garrison accounts.
+- Army formation.
+- Army deployment.
+- Continuous-coordinate movement.
+- Time interpolation.
+- Composition-based speed.
+- Movement commands.
+- Army selection interface.
+
+Acceptance criteria:
+
+Players can form different army compositions, deploy groups from military buildings and observe them moving around the world.
+
+## Milestone 6: Battles
+
+Implement:
+
+- Proximity scanner.
+- Battle generation.
+- Battle sides.
+- Multiple participating players.
+- Reinforcement.
+- Combat rounds.
+- Casualty calculation.
+- Retreat.
+- Pursuit.
+- Battle history.
+
+Acceptance criteria:
+
+Two or more players can fight a persistent battle, reinforce it, retreat and pursue opposing armies, with the results persisting through server restarts.
+
+## Milestone 7: Capitals and protection
+
+Implement:
+
+- Capital construction.
+- Multiple capitals per player.
+- Automatic collection radius.
+- Defensive bonuses.
+- Restricted building placement.
+- Capital sieges.
+- Capital destruction.
+
+Acceptance criteria:
+
+Players can establish multiple protected regions, fight over capitals and expand into areas whose protecting capitals have been destroyed.
+
+## Milestone 8: Trading
+
+Implement:
+
+- Bank functionality.
+- Trade offers.
+- Barter.
+- Gold-based trading.
+- Escrow.
+- Fungible asset transfers.
+- Building transfers.
+- Unique asset transfers.
+- Transaction history.
+
+Acceptance criteria:
+
+Players can securely trade resources, military assets and buildings without losing assets through concurrent or duplicated transactions.
+
+## Milestone 9: Administration and alpha polish
+
+Implement:
+
+- Player administration.
+- Inventory adjustments.
+- World editing.
+- Asset spawning.
+- Battle inspection.
+- Game clock controls.
+- Configuration management.
+- Backup and restore procedures.
+- Logging and error reporting.
+
+Acceptance criteria:
+
+The administrator can independently inspect and correct the state of the world without directly modifying database records.
+
+# 27. Future architectural extensions
+
+The following features are deliberately outside the MVP but should fit within the architecture.
+
+## 27.1 Persistent local simulations
+
+Introduce individual simulation modules for active battles or other localised systems.
+
+The global world can remain event-driven.
+
+For example:
+
+```text
+Global World
+    |
+    ├── Economy: Event driven
+    ├── Construction: Event driven
+    ├── Trading: Transactional
+    ├── Army movement: Timestamp based
+    |
+    └── Active Battle
+            |
+            └── Persistent local simulation
+```
+
+When a battle begins, its state can be loaded into a battle simulation.
+
+When it finishes, the results are committed to the authoritative database.
+
+## 27.2 Graphical combat
+
+Create detailed visual battle representations using Phaser.
+
+Individual graphical units can move, fight and react to one another.
+
+Their positioning and animation need only be approximately consistent with authoritative combat results.
+
+The client should be able to reconstruct battle visuals from battle state and recorded battle events.
+
+## 27.3 Logistics
+
+Future additions could include:
+
+- Roads.
+- Railways.
+- Trade caravans.
+- Transport capacity.
+- Shipping.
+- Supply networks.
+- Warehouses.
+- Inter-settlement resource transfers.
+
+This should be introduced as a distinct logistics subsystem.
+
+## 27.4 Financial instruments
+
+The existing asset system provides the foundation for:
+
+- Share issuance.
+- Debt.
+- Bonds.
+- Player-owned companies.
+- Derivatives.
+- Contracts.
+- Market orders.
+- Public exchanges.
+
+These should be implemented as instrument-specific modules on top of the generic ownership and ledger infrastructure.
+
+# 28. MVP definition of done
+
+The MVP is considered complete when:
+
+1. A shared world can host 16 registered players.
+2. All players see a consistent world state.
+3. Players can construct multiple buildings.
+4. Geographic resources influence production.
+5. Resources persist while players are offline.
+6. Remote production requires manual collection.
+7. Capital regions provide automatic collection and defensive bonuses.
+8. Players can claim territory without enforced exclusive ownership.
+9. Players can recruit and deploy multiple unit types.
+10. Armies move continuously across the map.
+11. Army speed depends on composition and size.
+12. Hostile armies automatically encounter one another.
+13. Battles can contain multiple armies and players on each side.
+14. Battles persist and resolve periodically.
+15. Reinforcements can join existing battles.
+16. Retreating armies incur additional casualties.
+17. Armies can pursue retreating enemies.
+18. Capitals can be attacked and destroyed.
+19. Players can manufacture and trade assets.
+20. Asset transfers are auditable.
+21. Administrators can inspect and modify the world.
+22. The game continues progressing when no players are online.
+23. Server restarts do not cause loss or duplication of game state.
+24. The world has no predefined victory condition or forced end state.
+
+---
+
+# 29. Final architectural guidance
+
+The most important implementation decision is to maintain a strong separation between **game state, game rules, scheduled events and graphical presentation**.
+
+For example:
+
+- An army is a persistent game entity.
+- Its composition is stored as assets.
+- Its position is derived from movement parameters.
+- Its encounter with another army is a game event.
+- A battle is a separate persistent game entity.
+- Its casualties are determined by the combat system.
+- Its graphical representation is a client-side presentation of authoritative data.
+
+This separation is what will make it possible to grow the game from the proposed event-driven prototype into a much more sophisticated persistent simulation.
+
+I would resist introducing abstractions for hypothetical future systems unless they help solve an actual current problem. The exception is the asset ownership model, which deserves careful initial design because it is fundamental to the economic identity of the game.
+
+The initial development should focus on making a small world economically and militarily interesting, rather than making a large number of systems.
+
+**The ultimate test of the MVP is whether a handful of players can create their own interesting economic and military situations using these relatively simple mechanics, without the game needing to tell them what to do.**

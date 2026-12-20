@@ -1,0 +1,23 @@
+{
+  "name": "@vanguard/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/bootstrap/api.ts",
+    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/bootstrap/worker.ts",
+    "start": "tsx src/bootstrap/api.ts",
+    "start:worker": "tsx src/bootstrap/worker.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@vanguard/db": "workspace:*",
+    "@vanguard/game-engine": "workspace:*",
+    "@vanguard/shared": "workspace:*",
+    "fastify": "5.12.10",
+    "pino-pretty": "13.2.0",
+    "socket.io": "4.8.4",
+    "zod": "4.6.7"
+  }
+}

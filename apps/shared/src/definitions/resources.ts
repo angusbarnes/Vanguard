@@ -1,0 +1,47 @@
+import type { AbundanceGradeDefinition, ResourceDefinition } from '../schemas/definitions';
+
+/**
+ * Geographic resource types (spec 6.3). In milestone 3 each of these becomes
+ * a fungible asset definition; the ids here are the stable keys.
+ */
+export const RESOURCE_DEFINITIONS = [
+  {
+    id: 'iron',
+    name: 'Iron',
+    description: 'Common ore used for tools, weapons and heavy industry.',
+    category: 'mineral',
+  },
+  {
+    id: 'copper',
+    name: 'Copper',
+    description: 'Conductive ore used in manufacturing.',
+    category: 'mineral',
+  },
+  {
+    id: 'gold',
+    name: 'Gold',
+    description: 'Rare precious metal; the basis of currency and trade.',
+    category: 'mineral',
+  },
+  {
+    id: 'wood',
+    name: 'Wood',
+    description: 'Timber harvested from forests, used in construction.',
+    category: 'organic',
+  },
+] as const satisfies readonly ResourceDefinition[];
+
+/**
+ * Static deposit quality grades (spec 6.3: "The MVP should use static
+ * abundance grades"). Multipliers are initial balance values and are expected
+ * to be tuned.
+ */
+export const ABUNDANCE_GRADE_DEFINITIONS = [
+  { id: 'poor', name: 'Poor', rank: 0, productionMultiplier: 0.5 },
+  { id: 'moderate', name: 'Moderate', rank: 1, productionMultiplier: 1.0 },
+  { id: 'rich', name: 'Rich', rank: 2, productionMultiplier: 1.5 },
+  { id: 'exceptional', name: 'Exceptional', rank: 3, productionMultiplier: 2.0 },
+] as const satisfies readonly AbundanceGradeDefinition[];
+
+export type ResourceId = (typeof RESOURCE_DEFINITIONS)[number]['id'];
+export type AbundanceGradeId = (typeof ABUNDANCE_GRADE_DEFINITIONS)[number]['id'];
