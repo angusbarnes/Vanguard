@@ -1,19 +1,25 @@
 import { EventEmitter } from 'node:events';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
-import type { Database } from '@vanguard/db';
+import type { DatabaseConnection } from '@vanguard/db';
 import { loadDefaultDefinitions } from '@vanguard/game-engine';
 import type { ServerConfig } from './config';
 import type { AppContext, ServerEvents } from './context';
 import { registerErrorHandling } from './api/errors';
 import { healthRoutes } from './api/health';
+import { adminRoutes } from './administration/routes';
+import { assetRoutes } from './assets/routes';
 import { authenticationRoutes } from './authentication/routes';
+import { buildingRoutes } from './buildings/routes';
+import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { worldRoutes } from './world/routes';
+import { prepareGameData } from './world/state';
 import { attachRealtime, type RealtimeServer } from './realtime/socket';
 
 export interface BuildAppOptions {
   config: ServerConfig;
-  db: Database;
+  connection: DatabaseConnection;
+  wallClock?: WallClock;
   logger?: FastifyServerOptions['logger'];
 }
 
@@ -36,11 +42,14 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
 
   const ctx: AppContext = {
     config: options.config,
-    db: options.db,
+    db: options.connection.db,
     // Validates all game definitions at start-up; throws on bad data.
     definitions: loadDefaultDefinitions(),
+    wallClock: options.wallClock ?? systemWallClock,
     events: new EventEmitter<ServerEvents>(),
   };
+
+  await prepareGameData(ctx, options.config);
 
   registerErrorHandling(app);
   await app.register(fastifyCookie);
@@ -50,8 +59,11 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await authenticationRoutes(app, ctx);
   await healthRoutes(app, ctx);
   await worldRoutes(app, ctx);
+  await assetRoutes(app, ctx);
+  await buildingRoutes(app, ctx);
+  await adminRoutes(app, ctx);
 
-  const io = attachRealtime(app, ctx);
+  const io = await attachRealtime(app, ctx, options.connection.listen);
 
   await app.ready();
   return { app, io, ctx };

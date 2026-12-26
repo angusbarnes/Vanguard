@@ -4,10 +4,8 @@
  * Each task runs on its own interval; a task never overlaps with itself, and a
  * failure is logged without stopping the worker. Intervals are wall-clock
  * scheduling of *infrastructure*; game rules executed by tasks must still use
- * game-clock time once the clock exists (milestone 2/3).
- *
- * The database-backed scheduled event processor (spec 19.2) will be added as
- * one of these tasks when the first scheduled game events arrive.
+ * game-clock time. Anything that happens at a moment in game time belongs in
+ * the event scheduler (spec 19.2), which itself runs as one of these tasks.
  */
 export interface PeriodicTask {
   name: string;

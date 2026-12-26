@@ -22,6 +22,7 @@
     "db:migrate": "pnpm --filter @vanguard/db migrate",
     "db:seed": "pnpm --filter @vanguard/server seed",
     "world:import": "pnpm --filter @vanguard/server world:import",
+    "ledger:verify": "pnpm --filter @vanguard/server ledger:verify",
     "db:studio": "pnpm --filter @vanguard/db studio"
   },
   "devDependencies": {

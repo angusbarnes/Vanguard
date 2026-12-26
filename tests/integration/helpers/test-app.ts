@@ -3,25 +3,46 @@ import type { LightMyRequestResponse } from 'fastify';
 import { createDatabase } from '@vanguard/db';
 import { SESSION_COOKIE_NAME } from '@vanguard/shared';
 import { buildApp, type App } from '../../../apps/server/src/app';
+import type { WallClock } from '../../../apps/server/src/clock/wall-clock';
 import { loadConfig } from '../../../apps/server/src/config';
 import { TEST_DATABASE_URL } from './database-url';
 
+/** Real time under the test's control, so hours of game time pass instantly. */
+export class ManualClock implements WallClock {
+  private static readonly START = Date.parse('2030-01-01T00:00:00Z');
+  private time = ManualClock.START;
+  now(): Date {
+    return new Date(this.time);
+  }
+  reset(): void {
+    this.time = ManualClock.START;
+  }
+  advanceHours(hours: number): void {
+    this.time += Math.round(hours * 3_600_000);
+  }
+}
+
 export interface TestApp extends App {
+  clock: ManualClock;
   close: () => Promise<void>;
-  /** Removes all rows from every table. Call in beforeEach. */
+  /** Resets the clock and removes all rows from every table except the static asset definitions. Call in beforeEach. */
   reset: () => Promise<void>;
 }
 
 export async function createTestApp(env: Record<string, string> = {}): Promise<TestApp> {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: TEST_DATABASE_URL, ...env });
   const connection = createDatabase(config.DATABASE_URL, { maxConnections: 5 });
-  const built = await buildApp({ config, db: connection.db });
+  const clock = new ManualClock();
+  const built = await buildApp({ config, connection, wallClock: clock });
 
   return {
     ...built,
+    clock,
     reset: async () => {
+      clock.reset();
       await connection.db.execute(
-        sql`truncate players, player_settings, sessions, worlds, world_tiles, tile_resource_deposits cascade`,
+        // Cascades to everything that references them: sessions, tiles, the ledger, buildings...
+        sql`truncate players, worlds cascade`,
       );
     },
     close: async () => {

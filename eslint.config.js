@@ -64,6 +64,22 @@ export default tseslint.config(
     },
   },
   {
+    // Server modules that apply game rules get real time from the injected
+    // WallClock and work in game time (spec 5).
+    files: ['apps/server/src/{assets,buildings,scheduler,clock,world}/**/*.ts'],
+    ignores: ['apps/server/src/clock/wall-clock.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.object.name='Date'][callee.property.name='now'], NewExpression[callee.name='Date'][arguments.length=0]",
+          message: 'Use getGameTime() for rules, or ctx.wallClock for real time.',
+        },
+      ],
+    },
+  },
+  {
     files: ['apps/client/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },

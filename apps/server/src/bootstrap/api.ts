@@ -5,8 +5,8 @@ import { loggerOptions } from './logger';
 
 /** Entry point for the API server process. */
 const config = loadConfig();
-const { db, close: closeDb } = createDatabase(config.DATABASE_URL);
-const { app } = await buildApp({ config, db, logger: loggerOptions(config) });
+const connection = createDatabase(config.DATABASE_URL);
+const { app } = await buildApp({ config, connection, logger: loggerOptions(config) });
 
 if (config.PASSWORD_SCHEME === 'plain') {
   app.log.warn(
@@ -17,7 +17,7 @@ if (config.PASSWORD_SCHEME === 'plain') {
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'Shutting down API server');
   await app.close();
-  await closeDb();
+  await connection.close();
   process.exit(0);
 };
 process.once('SIGINT', () => void shutdown('SIGINT'));

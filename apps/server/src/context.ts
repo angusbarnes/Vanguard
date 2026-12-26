@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import type { Database } from '@vanguard/db';
 import type { DefinitionRegistry } from '@vanguard/game-engine';
+import type { WallClock } from './clock/wall-clock';
 import type { ServerConfig } from './config';
 
 /**
@@ -12,10 +13,16 @@ export interface ServerEvents {
   'session.revoked': [sessionId: string];
 }
 
-/** Dependencies shared by every module of the API server. */
-export interface AppContext {
-  config: ServerConfig;
+/** What game logic needs. Shared by the API server and the background worker. */
+export interface GameContext {
   db: Database;
   definitions: DefinitionRegistry;
+  /** Source of real time; injected so tests can step it. */
+  wallClock: WallClock;
+}
+
+/** Dependencies shared by every module of the API server. */
+export interface AppContext extends GameContext {
+  config: ServerConfig;
   events: EventEmitter<ServerEvents>;
 }

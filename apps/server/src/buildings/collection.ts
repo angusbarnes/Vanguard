@@ -1,0 +1,248 @@
+import { and, eq, inArray } from 'drizzle-orm';
+import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
+import { isWithinRadius, transferEntries, type JournalEntry } from '@vanguard/game-engine';
+import type {
+  AssetAmounts,
+  AssetBalances,
+  CollectAllRequest,
+  CollectResponse,
+} from '@vanguard/shared';
+import { AppError } from '../api/errors';
+import {
+  ensurePlayerAccount,
+  findPlayerAccountId,
+  getBalances,
+  getBalancesByAccount,
+  getSystemAccountId,
+} from '../assets/accounts';
+import { postTransaction } from '../assets/ledger';
+import { getGameTime } from '../clock/service';
+import type { GameContext } from '../context';
+import { publishToPlayer } from '../realtime/publish';
+import type { DueEvent } from '../scheduler/handlers';
+import { buildingName, finishConstruction } from './construction';
+import { loadBuildings, productionAt, statusAt, type BuildingRecord } from './records';
+
+/** Resource collection (spec 8.3 - 8.5). */
+
+interface CollectInput {
+  worldId: string;
+  playerId: string;
+  playerAccountId: string;
+  /** Locked, finished or due to be finished, and all owned by the player. */
+  buildings: readonly BuildingRecord[];
+  /** Specific amounts to take; everything if omitted. */
+  amounts?: AssetAmounts | undefined;
+  automatic: boolean;
+  /** Game time, ms. */
+  now: number;
+}
+
+/**
+ * Brings production up to date and moves it to the player, as one ledger
+ * transaction. Writes nothing if there is nothing to collect.
+ */
+async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
+  const { now, playerAccountId } = input;
+  const inventories = await getBalancesByAccount(
+    tx,
+    input.buildings.map((b) => b.inventoryAccountId),
+  );
+  const productionAccountId = await getSystemAccountId(tx, input.worldId, 'production');
+
+  const entries: JournalEntry[] = [];
+  const collected: AssetBalances = {};
+  const sources: BuildingRecord[] = [];
+  for (const locked of input.buildings) {
+    const building = await finishConstruction(tx, locked, buildingName(ctx, locked));
+    const accountId = building.inventoryAccountId;
+    const available = { ...inventories.get(accountId) };
+
+    const production = productionAt(ctx.definitions, building, available, now);
+    if (production) {
+      const { assetId } = production.profile;
+      available[assetId] = production.stored + production.produced;
+      entries.push(
+        ...transferEntries(productionAccountId, accountId, { [assetId]: production.produced }),
+      );
+      if (production.lastProductionAt !== building.lastProductionAt?.getTime()) {
+        await tx
+          .update(buildings)
+          .set({ lastProductionAt: new Date(production.lastProductionAt) })
+          .where(eq(buildings.id, building.id));
+      }
+    }
+
+    const taken = input.amounts ?? available;
+    for (const [assetId, quantity] of Object.entries(taken)) {
+      if (quantity > (available[assetId] ?? 0)) {
+        throw new AppError(
+          409,
+          'INSUFFICIENT_ASSETS',
+          `This building only holds ${available[assetId] ?? 0} ${assetId}.`,
+        );
+      }
+      collected[assetId] = (collected[assetId] ?? 0) + quantity;
+    }
+    const moved = transferEntries(accountId, playerAccountId, taken);
+    if (moved.length > 0) sources.push(building);
+    entries.push(...moved);
+  }
+
+  if (entries.length > 0) {
+    const only = sources.length === 1 ? sources[0] : undefined;
+    const source = only
+      ? `${buildingName(ctx, only)} at (${only.tileX}, ${only.tileY})`
+      : `${sources.length} buildings`;
+    await postTransaction(tx, {
+      worldId: input.worldId,
+      type: 'COLLECTION',
+      actorPlayerId: input.automatic ? null : input.playerId,
+      ...(only && { reference: { type: 'building', id: only.id } }),
+      description: `${input.automatic ? 'Automatic collection' : 'Collected'} from ${source}`,
+      gameTime: now,
+      entries,
+    });
+  }
+  const balances = await getBalances(tx, playerAccountId);
+  if (entries.length > 0) {
+    await publishToPlayer(tx, input.playerId, 'player.assets.changed', { balances });
+  }
+  return {
+    collected: Object.fromEntries(Object.entries(collected).filter(([, n]) => n > 0)),
+    balances,
+  };
+}
+
+/** Collects from one building (spec 8.4). */
+export async function collectFromBuilding(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  buildingId: string,
+  amounts?: AssetAmounts,
+): Promise<CollectResponse> {
+  const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
+  return ctx.db.transaction(async (tx) => {
+    // The lock makes simultaneous collections take turns.
+    const [building] = await loadBuildings(
+      tx,
+      and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
+      { lock: true },
+    );
+    if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
+    const now = await getGameTime(ctx, tx, world.id);
+    if (statusAt(building, now) !== 'active') {
+      throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
+    }
+    return collect(ctx, tx, {
+      worldId: world.id,
+      playerId,
+      playerAccountId,
+      buildings: [building],
+      amounts,
+      automatic: false,
+      now,
+    });
+  });
+}
+
+/** Collects from all the player's buildings, or only those in range of one of their capitals. */
+export async function collectFromAllBuildings(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  request: CollectAllRequest,
+): Promise<CollectResponse> {
+  const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
+  return ctx.db.transaction(async (tx) => {
+    const owned = await loadBuildings(
+      tx,
+      and(eq(buildings.worldId, world.id), eq(buildings.ownerPlayerId, playerId)),
+      { lock: true },
+    );
+    const now = await getGameTime(ctx, tx, world.id);
+    let sources = owned.filter((b) => isCollectable(ctx, b, now));
+    if (request.capitalId) {
+      const capital = owned.find((b) => b.id === request.capitalId);
+      if (!capital || !collectionRadius(ctx, capital, now)) {
+        throw new AppError(404, 'CAPITAL_NOT_FOUND', 'You have no such active capital.');
+      }
+      sources = sources.filter((b) => isServedBy(ctx, b, [capital], now));
+    }
+    return collect(ctx, tx, {
+      worldId: world.id,
+      playerId,
+      playerAccountId,
+      buildings: sources,
+      automatic: false,
+      now,
+    });
+  });
+}
+
+/**
+ * Handler for AUTO_COLLECTION (spec 8.3): every building within the collection
+ * radius of one of its owner's active capitals is collected. Writes at most
+ * one ledger transaction per player per run.
+ */
+export async function runAutoCollection(
+  ctx: GameContext,
+  tx: Transaction,
+  event: DueEvent,
+): Promise<void> {
+  const now = event.dueGameTime;
+  const all = await loadBuildings(tx, eq(buildings.worldId, event.worldId));
+  const served = all.filter((b) => isCollectable(ctx, b, now) && isServedBy(ctx, b, all, now));
+  if (served.length === 0) return;
+
+  const locked = await loadBuildings(
+    tx,
+    inArray(
+      buildings.id,
+      served.map((b) => b.id),
+    ),
+    { lock: true },
+  );
+  const byOwner = Map.groupBy(
+    // Re-check after waiting for the locks: a building may have changed hands.
+    locked.filter((b) => isServedBy(ctx, b, all, now)),
+    (b) => b.ownerPlayerId,
+  );
+  for (const playerId of [...byOwner.keys()].sort()) {
+    const playerAccountId = await findPlayerAccountId(tx, event.worldId, playerId);
+    if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
+    await collect(ctx, tx, {
+      worldId: event.worldId,
+      playerId,
+      playerAccountId,
+      buildings: byOwner.get(playerId) ?? [],
+      automatic: true,
+      now,
+    });
+  }
+}
+
+const isCollectable = (ctx: GameContext, b: BuildingRecord, now: number) =>
+  statusAt(b, now) === 'active' &&
+  Boolean(ctx.definitions.buildings.get(b.buildingType)?.production);
+
+/** The building's own collection radius, if it is an active capital. */
+const collectionRadius = (ctx: GameContext, b: BuildingRecord, now: number) =>
+  statusAt(b, now) === 'active'
+    ? ctx.definitions.buildings.get(b.buildingType)?.effects?.collectionRadius
+    : undefined;
+
+/** Whether one of `candidates` is an active capital of the same owner with the building in range. */
+const isServedBy = (
+  ctx: GameContext,
+  b: BuildingRecord,
+  candidates: readonly BuildingRecord[],
+  now: number,
+) =>
+  candidates.some((c) => {
+    const radius = c.ownerPlayerId === b.ownerPlayerId && collectionRadius(ctx, c, now);
+    return radius
+      ? isWithinRadius({ x: c.tileX, y: c.tileY }, { x: b.tileX, y: b.tileY }, radius)
+      : false;
+  });

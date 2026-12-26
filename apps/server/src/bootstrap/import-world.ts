@@ -28,6 +28,7 @@ try {
     ...(values.file && { file: values.file }),
     ...(values.name && { name: values.name }),
     replace: values.replace,
+    initialGameSpeed: config.INITIAL_GAME_SPEED,
   });
   console.log(
     `Imported world "${values.key}": ${result?.tiles} tiles, ${result?.deposits} deposits.`,

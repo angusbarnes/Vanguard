@@ -2,10 +2,8 @@ import { eq, sql } from 'drizzle-orm';
 import { playerSettings, players, type Database } from '@vanguard/db';
 import type { CurrentPlayer, PlayerRole } from '@vanguard/shared';
 import { AppError } from '../api/errors';
+import { isUniqueViolation } from '../api/db-errors';
 import { encodePassword, verifyPassword, type PasswordScheme } from './passwords';
-
-/** Postgres error code for unique constraint violations. */
-const UNIQUE_VIOLATION = '23505';
 
 export interface RegisterPlayerInput {
   username: string;
@@ -92,12 +90,4 @@ export async function authenticatePlayer(
     displayName: row.displayName ?? row.username,
     role: row.role,
   };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  // Drizzle wraps driver errors; the postgres-js error is on `cause`.
-  for (let e: unknown = error; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: unknown }).code === UNIQUE_VIOLATION) return true;
-  }
-  return false;
 }

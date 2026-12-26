@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_DATABASE_URL } from '@vanguard/db';
+import { MAX_GAME_SPEED } from '@vanguard/shared';
 
 const booleanString = z
   .enum(['true', 'false', '1', '0'])
@@ -15,6 +16,10 @@ const configSchema = z.object({
   COOKIE_SECURE: booleanString.default(false),
   /** Key of the world this server hosts (spec 18.2: one world in the MVP). */
   WORLD_KEY: z.string().default('alpha-world'),
+  /** Game speed a world starts with when its clock is first created. Admins can change it later. */
+  INITIAL_GAME_SPEED: z.coerce.number().min(0.01).max(MAX_GAME_SPEED).default(1),
+  /** Real time between the worker's checks for due game events. */
+  EVENT_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(2000),
 });
 
 export type ServerConfig = z.infer<typeof configSchema>;

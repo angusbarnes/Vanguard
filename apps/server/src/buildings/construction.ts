@@ -1,0 +1,305 @@
+import { randomUUID } from 'node:crypto';
+import { and, between, eq, ne } from 'drizzle-orm';
+import {
+  assetJournalEntries,
+  assetTransactions,
+  buildings,
+  tileResourceDeposits,
+  worlds,
+  worldTiles,
+  type DbExecutor,
+  type Transaction,
+  type WorldRow,
+} from '@vanguard/db';
+import {
+  instanceTransferEntries,
+  MINUTE_MS,
+  transferEntries,
+  validatePlacement,
+  type CandidateDeposit,
+} from '@vanguard/game-engine';
+import type {
+  BuildingDefinition,
+  ConstructBuildingRequest,
+  ConstructBuildingResponse,
+} from '@vanguard/shared';
+import { isUniqueViolation } from '../api/db-errors';
+import { AppError } from '../api/errors';
+import {
+  createBuildingAccount,
+  ensurePlayerAccount,
+  getBalances,
+  getSystemAccountId,
+} from '../assets/accounts';
+import { createUniqueAsset, postTransaction } from '../assets/ledger';
+import { getGameTime } from '../clock/service';
+import type { GameContext } from '../context';
+import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { scheduleEvent } from '../scheduler/events';
+import type { DueEvent } from '../scheduler/handlers';
+import {
+  loadBuildings,
+  statusAt,
+  toOwnedBuilding,
+  toPublicBuilding,
+  type BuildingRecord,
+} from './records';
+
+/**
+ * Starts construction (spec 6.5, 7). Placement check, payment, the new asset,
+ * the building and its completion event are one database transaction.
+ */
+export async function constructBuilding(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  request: ConstructBuildingRequest,
+): Promise<ConstructBuildingResponse> {
+  const definition = ctx.definitions.buildings.get(request.buildingType);
+  if (!definition) {
+    throw new AppError(400, 'UNKNOWN_BUILDING_TYPE', `Unknown building "${request.buildingType}".`);
+  }
+  const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
+
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      // One construction at a time per world, so checks that look at the
+      // surroundings (capital radius, deposits) cannot race each other.
+      await tx
+        .select({ id: worlds.id })
+        .from(worlds)
+        .where(eq(worlds.id, world.id))
+        .for('no key update');
+
+      const now = await getGameTime(ctx, tx, world.id);
+      const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);
+
+      const free =
+        definition.construction.freeFirst &&
+        !(await hasFounded(tx, world.id, playerId, definition.id));
+      const completesAt = free ? now : now + definition.construction.durationMinutes * MINUTE_MS;
+
+      const buildingId = randomUUID();
+      const constructionAccountId = await getSystemAccountId(tx, world.id, 'construction');
+      const instanceId = await createUniqueAsset(tx, definition.id, constructionAccountId);
+      await postTransaction(tx, {
+        worldId: world.id,
+        type: free ? 'FOUNDING' : 'CONSTRUCTION',
+        actorPlayerId: playerId,
+        reference: { type: 'building', id: buildingId },
+        description: `${free ? 'Founded' : 'Built'} ${definition.name} at (${request.x}, ${request.y})`,
+        gameTime: now,
+        entries: [
+          ...(free
+            ? []
+            : transferEntries(
+                playerAccountId,
+                constructionAccountId,
+                definition.construction.cost,
+              )),
+          ...instanceTransferEntries(
+            constructionAccountId,
+            playerAccountId,
+            definition.id,
+            instanceId,
+          ),
+        ],
+      });
+
+      await tx.insert(buildings).values({
+        id: buildingId,
+        worldId: world.id,
+        buildingType: definition.id,
+        assetInstanceId: instanceId,
+        ownerPlayerId: playerId,
+        inventoryAccountId: await createBuildingAccount(tx, world.id),
+        tileX: request.x,
+        tileY: request.y,
+        depositId,
+        health: definition.health,
+        status: free ? 'active' : 'under_construction',
+        constructionStartedAt: new Date(now),
+        constructionCompletesAt: new Date(completesAt),
+        lastProductionAt: free ? new Date(now) : null,
+      });
+      if (!free) {
+        await scheduleEvent(tx, {
+          worldId: world.id,
+          type: 'BUILDING_CONSTRUCTION_COMPLETE',
+          entityType: 'building',
+          entityId: buildingId,
+          dueGameTime: completesAt,
+        });
+      }
+
+      const [record] = await loadBuildings(tx, eq(buildings.id, buildingId));
+      if (!record) throw new Error('New building could not be read back');
+      const balances = await getBalances(tx, playerAccountId);
+      await publishToWorld(tx, world.id, 'world.building.created', toPublicBuilding(record, now));
+      await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
+      return { building: toOwnedBuilding(ctx.definitions, record, {}, now), balances };
+    });
+  } catch (error) {
+    // Backstops; the world lock should make these unreachable.
+    if (isUniqueViolation(error, 'buildings_tile_unique')) {
+      throw new AppError(409, 'TILE_OCCUPIED', 'There is already a building here.');
+    }
+    if (isUniqueViolation(error, 'buildings_deposit_unique')) {
+      throw new AppError(409, 'DEPOSIT_IN_USE', 'Another building already works that deposit.');
+    }
+    throw error;
+  }
+}
+
+/** Applies the placement rules. Returns the id of the chosen deposit, if the building needs one. */
+async function checkPlacement(
+  ctx: GameContext,
+  tx: Transaction,
+  world: WorldRow,
+  playerId: string,
+  definition: BuildingDefinition,
+  request: ConstructBuildingRequest,
+  now: number,
+): Promise<number | null> {
+  const { x, y } = request;
+  const range = definition.placement.deposit?.range ?? 0;
+  const standing = await loadBuildings(tx, eq(buildings.worldId, world.id));
+  const [tile] = await tx
+    .select({ x: worldTiles.x, y: worldTiles.y, terrainId: worldTiles.terrainId })
+    .from(worldTiles)
+    .where(and(eq(worldTiles.worldId, world.id), eq(worldTiles.x, x), eq(worldTiles.y, y)));
+
+  const inUse = new Set(standing.map((b) => b.depositId));
+  const deposits: (CandidateDeposit & { id: number })[] = (
+    await tx
+      .select({
+        id: tileResourceDeposits.id,
+        x: worldTiles.x,
+        y: worldTiles.y,
+        resourceId: tileResourceDeposits.resourceId,
+        abundanceGradeId: tileResourceDeposits.abundanceGradeId,
+      })
+      .from(tileResourceDeposits)
+      .innerJoin(worldTiles, eq(worldTiles.id, tileResourceDeposits.tileId))
+      .where(
+        and(
+          eq(worldTiles.worldId, world.id),
+          between(worldTiles.x, x - range, x + range),
+          between(worldTiles.y, y - range, y + range),
+        ),
+      )
+  ).map((d) => ({ ...d, inUse: inUse.has(d.id) }));
+
+  const chosen = (definition.placement.deposit && request.deposit) || null;
+  const result = validatePlacement(
+    {
+      definition,
+      tile: tile ?? null,
+      tileOccupied: standing.some((b) => b.tileX === x && b.tileY === y),
+      chosenDeposit: chosen,
+      deposits,
+      rivalCapitals: standing.flatMap((b) => {
+        const effects = ctx.definitions.buildings.get(b.buildingType)?.effects;
+        return effects && b.ownerPlayerId !== playerId && statusAt(b, now) === 'active'
+          ? [{ x: b.tileX, y: b.tileY, protectionRadius: effects.protectionRadius }]
+          : [];
+      }),
+    },
+    ctx.definitions,
+  );
+  if (!result.ok) {
+    throw new AppError(result.code === 'TILE_NOT_FOUND' ? 404 : 409, result.code, result.message);
+  }
+  if (!chosen) return null;
+  return (
+    deposits.find((d) => d.x === chosen.x && d.y === chosen.y && d.resourceId === chosen.resourceId)
+      ?.id ?? null
+  );
+}
+
+/**
+ * Whether the player has already used the free first construction of a type.
+ * Read from the ledger, which never forgets, so losing or selling the
+ * building does not earn another one.
+ */
+async function hasFounded(
+  db: DbExecutor,
+  worldId: string,
+  playerId: string,
+  buildingType: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: assetTransactions.id })
+    .from(assetTransactions)
+    .innerJoin(assetJournalEntries, eq(assetJournalEntries.transactionId, assetTransactions.id))
+    .where(
+      and(
+        eq(assetTransactions.actorPlayerId, playerId),
+        eq(assetTransactions.transactionType, 'FOUNDING'),
+        eq(assetTransactions.worldId, worldId),
+        eq(assetJournalEntries.assetDefinitionId, buildingType),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+export async function listFreeConstructions(
+  ctx: GameContext,
+  worldId: string,
+  playerId: string,
+): Promise<string[]> {
+  const free: string[] = [];
+  for (const d of ctx.definitions.buildings.values()) {
+    if (d.construction.freeFirst && !(await hasFounded(ctx.db, worldId, playerId, d.id))) {
+      free.push(d.id);
+    }
+  }
+  return free;
+}
+
+/**
+ * Makes a finished construction permanent. Production starts from the
+ * scheduled completion time, so being processed late costs nothing. Does
+ * nothing if the building is already active. The row must be locked.
+ */
+export async function finishConstruction(
+  tx: Transaction,
+  building: BuildingRecord,
+  buildingName: string,
+): Promise<BuildingRecord> {
+  if (building.status !== 'under_construction') return building;
+  const change = {
+    status: 'active' as const,
+    lastProductionAt: building.constructionCompletesAt,
+  };
+  await tx
+    .update(buildings)
+    .set(change)
+    .where(and(eq(buildings.id, building.id), ne(buildings.status, 'destroyed')));
+  const finished = { ...building, ...change };
+  await publishToWorld(
+    tx,
+    building.worldId,
+    'world.building.completed',
+    toPublicBuilding(finished, building.constructionCompletesAt.getTime()),
+  );
+  await publishToPlayer(tx, building.ownerPlayerId, 'player.notification', {
+    message: `${buildingName} at (${building.tileX}, ${building.tileY}) is complete.`,
+  });
+  return finished;
+}
+
+/** Handler for BUILDING_CONSTRUCTION_COMPLETE. */
+export async function completeConstruction(
+  ctx: GameContext,
+  tx: Transaction,
+  event: DueEvent,
+): Promise<void> {
+  const [building] = await loadBuildings(tx, eq(buildings.id, event.entityId), { lock: true });
+  if (!building) return; // Destroyed in the meantime.
+  await finishConstruction(tx, building, buildingName(ctx, building));
+}
+
+export const buildingName = (ctx: GameContext, b: { buildingType: string }) =>
+  ctx.definitions.buildings.get(b.buildingType)?.name ?? b.buildingType;

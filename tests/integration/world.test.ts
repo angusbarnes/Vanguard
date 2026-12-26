@@ -101,6 +101,7 @@ describe('world API', () => {
   it('returns the world summary', async () => {
     const body = (await get('/api/world', await playerCookie())).json<WorldSummary>();
     expect(body).toMatchObject({ key: 'test-world', name: 'Test World', width: 20, height: 12 });
+    expect(body.clock).toMatchObject({ speedMultiplier: 1, paused: false });
   });
 
   it('returns the full map snapshot, matching the imported map', async () => {

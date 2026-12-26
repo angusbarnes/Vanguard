@@ -1,11 +1,19 @@
 import { eq } from 'drizzle-orm';
-import { tileResourceDeposits, worlds, worldTiles, type Database } from '@vanguard/db';
+import {
+  assetTransactions,
+  tileResourceDeposits,
+  worlds,
+  worldTiles,
+  type Database,
+} from '@vanguard/db';
 import {
   assertValidWorldMap,
   tileIndex,
   type DefinitionRegistry,
   type WorldMap,
 } from '@vanguard/game-engine';
+import { systemWallClock } from '../clock/wall-clock';
+import { initialiseWorldState } from './state';
 
 const INSERT_CHUNK = 1000;
 
@@ -16,17 +24,31 @@ export interface ImportWorldOptions {
   configuration?: Record<string, unknown>;
   /**
    * Replace an existing world with the same key. Deletes the old world and
-   * (by cascade) its tiles and deposits. Development tool only: once worlds
-   * hold player state (buildings, armies), replacing must be refused or
-   * migrated instead. See spec 6.6.
+   * (by cascade) its tiles and deposits. Refused once anyone has played in
+   * the world. See spec 6.6.
    */
   replace?: boolean;
+  /** Game speed the new world's clock starts with. */
+  initialGameSpeed?: number;
+  /** Real time at which the new world's clock starts. */
+  startedAt?: Date;
 }
 
 export class WorldExistsError extends Error {
   constructor(key: string) {
     super(`World "${key}" already exists. Use --replace to overwrite it (development only).`);
     this.name = 'WorldExistsError';
+  }
+}
+
+export class WorldInUseError extends Error {
+  constructor(key: string) {
+    super(
+      `World "${key}" contains player assets and cannot be replaced. ` +
+        'To start over in development, recreate the database: "docker compose down -v", ' +
+        '"docker compose up -d db", "pnpm db:migrate", "pnpm db:seed" (this deletes all accounts).',
+    );
+    this.name = 'WorldInUseError';
   }
 }
 
@@ -50,6 +72,12 @@ export async function importWorldMap(
       .for('update');
     if (existing) {
       if (!options.replace) throw new WorldExistsError(key);
+      const [played] = await tx
+        .select({ id: assetTransactions.id })
+        .from(assetTransactions)
+        .where(eq(assetTransactions.worldId, existing.id))
+        .limit(1);
+      if (played) throw new WorldInUseError(key);
       await tx.delete(worlds).where(eq(worlds.id, existing.id));
     }
 
@@ -89,6 +117,12 @@ export async function importWorldMap(
     for (let i = 0; i < depositRows.length; i += INSERT_CHUNK) {
       await tx.insert(tileResourceDeposits).values(depositRows.slice(i, i + INSERT_CHUNK));
     }
+
+    await initialiseWorldState(tx, registry, {
+      worldId: world.id,
+      realNow: options.startedAt ?? systemWallClock.now(),
+      gameSpeed: options.initialGameSpeed ?? 1,
+    });
 
     return { worldId: world.id, tiles: tileRows.length, deposits: depositRows.length };
   });

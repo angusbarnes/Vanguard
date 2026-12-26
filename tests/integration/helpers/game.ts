@@ -1,0 +1,121 @@
+import type { LightMyRequestResponse } from 'fastify';
+import type { WorldMap } from '@vanguard/game-engine';
+import type {
+  AssetBalances,
+  BuildingListResponse,
+  ConstructBuildingRequest,
+  ConstructBuildingResponse,
+  PlayerAssetsResponse,
+} from '@vanguard/shared';
+import { processDueEvents } from '../../../apps/server/src/scheduler/processor';
+import { importWorldMap } from '../../../apps/server/src/world/import';
+import { sessionCookie, type TestApp } from './test-app';
+
+/**
+ * A small, hand-made map so tests know exactly where everything is:
+ * grassland everywhere, except a row of hills at y=0, a mountain at (0,1),
+ * water at (1,1) and forest at (10..12, 10).
+ */
+export const GAME_MAP: WorldMap = (() => {
+  const width = 30;
+  const height = 20;
+  const terrain = new Array<string>(width * height).fill('grassland');
+  for (let x = 0; x < width; x++) terrain[x] = 'hills';
+  terrain[width] = 'mountains';
+  terrain[width + 1] = 'water';
+  for (const x of [10, 11, 12]) terrain[10 * width + x] = 'forest';
+  return {
+    width,
+    height,
+    terrain,
+    deposits: [
+      { x: 2, y: 0, resourceId: 'iron', abundanceGradeId: 'moderate' },
+      { x: 3, y: 0, resourceId: 'iron', abundanceGradeId: 'rich' },
+      { x: 3, y: 0, resourceId: 'copper', abundanceGradeId: 'moderate' },
+      { x: 25, y: 0, resourceId: 'iron', abundanceGradeId: 'moderate' },
+      { x: 0, y: 1, resourceId: 'gold', abundanceGradeId: 'moderate' },
+      { x: 11, y: 10, resourceId: 'wood', abundanceGradeId: 'moderate' },
+    ],
+  };
+})();
+
+export const GAME_WORLD_KEY = 'game-test';
+
+export interface TestPlayer {
+  id: string;
+  cookie: string;
+  request: (
+    method: 'GET' | 'POST' | 'PUT',
+    url: string,
+    payload?: object,
+  ) => Promise<LightMyRequestResponse>;
+  assets: () => Promise<PlayerAssetsResponse>;
+  balances: () => Promise<AssetBalances>;
+  buildings: () => Promise<BuildingListResponse>;
+  build: (request: ConstructBuildingRequest) => Promise<LightMyRequestResponse>;
+  /** Builds and expects success. */
+  mustBuild: (request: ConstructBuildingRequest) => Promise<ConstructBuildingResponse>;
+}
+
+export async function importGameWorld(t: TestApp): Promise<string> {
+  const { worldId } = await importWorldMap(t.ctx.db, t.ctx.definitions, {
+    key: GAME_WORLD_KEY,
+    name: 'Game Test',
+    map: GAME_MAP,
+    startedAt: t.clock.now(),
+  });
+  return worldId;
+}
+
+export async function addPlayer(t: TestApp, username: string): Promise<TestPlayer> {
+  const registered = await t.app.inject({
+    method: 'POST',
+    url: '/api/auth/register',
+    payload: { username, password: 'secret1' },
+  });
+  const cookie = sessionCookie(registered);
+  const request: TestPlayer['request'] = (method, url, payload) =>
+    t.app.inject({ method, url, headers: { cookie }, ...(payload && { payload }) });
+  const assets = async () => (await request('GET', '/api/assets')).json<PlayerAssetsResponse>();
+  const build: TestPlayer['build'] = (r) => request('POST', '/api/buildings', r);
+  return {
+    id: registered.json().player.id,
+    cookie,
+    request,
+    assets,
+    balances: async () => (await assets()).balances,
+    buildings: async () => (await request('GET', '/api/buildings')).json(),
+    build,
+    mustBuild: async (r) => {
+      const res = await build(r);
+      if (res.statusCode !== 201) throw new Error(`Build failed: ${res.body}`);
+      return res.json();
+    },
+  };
+}
+
+/** What the background worker does on each tick. */
+export const runWorker = (t: TestApp, worldId: string) =>
+  processDueEvents(t.ctx, worldId, {
+    onError: (error) => {
+      throw error;
+    },
+  });
+
+export const mineAt = (x: number, y: number, resourceId = 'iron'): ConstructBuildingRequest => ({
+  buildingType: 'mine',
+  x,
+  y,
+  deposit: { x, y, resourceId },
+});
+export const lumbermillAt = (x: number, y: number): ConstructBuildingRequest => ({
+  buildingType: 'lumbermill',
+  x,
+  y,
+  deposit: { x: 11, y: 10, resourceId: 'wood' },
+});
+export const capitalAt = (x: number, y: number): ConstructBuildingRequest => ({
+  buildingType: 'capital',
+  x,
+  y,
+});

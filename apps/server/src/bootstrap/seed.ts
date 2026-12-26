@@ -32,6 +32,7 @@ try {
   const imported = await importWorldFromFile(db, loadDefaultDefinitions(), {
     key: config.WORLD_KEY,
     onlyIfMissing: true,
+    initialGameSpeed: config.INITIAL_GAME_SPEED,
   });
   console.log(
     imported

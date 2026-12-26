@@ -2,6 +2,14 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
 import type { SessionReadyPayload } from '@vanguard/shared';
+import {
+  addPlayer,
+  capitalAt,
+  GAME_WORLD_KEY,
+  importGameWorld,
+  mineAt,
+  runWorker,
+} from './helpers/game';
 import { createTestApp, sessionCookie, type TestApp } from './helpers/test-app';
 
 let t: TestApp;
@@ -9,7 +17,7 @@ let baseUrl: string;
 const sockets: Socket[] = [];
 
 beforeAll(async () => {
-  t = await createTestApp();
+  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY });
   await t.app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = t.app.server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
@@ -50,7 +58,7 @@ describe('realtime connection', () => {
       socket.once('connect_error', reject);
     });
     expect(payload.player.username).toBe('Sockets');
-    expect(Number.isNaN(Date.parse(payload.serverTime))).toBe(false);
+    expect(payload.clock).toBeNull(); // No world imported in this test.
   });
 
   it('refuses connections without a session', async () => {
@@ -67,5 +75,45 @@ describe('realtime connection', () => {
     const disconnected = new Promise<string>((resolve) => socket.once('disconnect', resolve));
     await t.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie } });
     expect(await disconnected).toBe('io server disconnect');
+  });
+});
+
+describe('game events', () => {
+  it('tells everyone about buildings, but only the owner about their assets', async () => {
+    const worldId = await importGameWorld(t);
+    const alice = await addPlayer(t, 'Alice');
+    const bob = await addPlayer(t, 'Bob');
+
+    const log: Record<string, string[]> = { alice: [], bob: [] };
+    const received = (who: string, socket: Socket) =>
+      socket.onAny((event: string) => log[who]?.push(event));
+    const [aliceSocket, bobSocket] = [open(alice.cookie), open(bob.cookie)];
+    received('alice', aliceSocket);
+    received('bob', bobSocket);
+    const ready = await Promise.all(
+      [aliceSocket, bobSocket].map(
+        (s) => new Promise<SessionReadyPayload>((resolve) => s.once('session.ready', resolve)),
+      ),
+    );
+    expect(ready[0]?.clock?.speedMultiplier).toBe(1);
+
+    // A failed command publishes nothing.
+    expect((await alice.build(mineAt(5, 5))).statusCode).toBe(409);
+
+    await alice.mustBuild(capitalAt(5, 3));
+    await alice.mustBuild(mineAt(2, 0));
+    const completed = new Promise((resolve) => bobSocket.once('world.building.completed', resolve));
+    t.clock.advanceHours(2);
+    await runWorker(t, worldId);
+    expect(await completed).toMatchObject({ buildingType: 'mine', status: 'active' });
+
+    const seen = (who: string) => log[who]?.filter((e) => e !== 'session.ready');
+    expect(seen('bob')).toEqual([
+      'world.building.created',
+      'world.building.created',
+      'world.building.completed',
+    ]);
+    expect(seen('alice')).toContain('player.assets.changed');
+    expect(seen('alice')).toContain('player.notification');
   });
 });

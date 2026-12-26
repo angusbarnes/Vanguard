@@ -1,0 +1,451 @@
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  assetBalances,
+  assetTransactions,
+  buildings,
+  players,
+  scheduledEvents,
+} from '@vanguard/db';
+import type { CollectResponse, TransactionsResponse } from '@vanguard/shared';
+import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
+import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { eventHandlers } from '../../apps/server/src/scheduler/handlers';
+import { MAX_ATTEMPTS, processDueEvents } from '../../apps/server/src/scheduler/processor';
+import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/import';
+import {
+  addPlayer,
+  capitalAt,
+  GAME_MAP,
+  GAME_WORLD_KEY,
+  importGameWorld,
+  lumbermillAt,
+  mineAt,
+  runWorker,
+  type TestPlayer,
+} from './helpers/game';
+import { createTestApp, type TestApp } from './helpers/test-app';
+
+let t: TestApp;
+let worldId: string;
+let alice: TestPlayer;
+let bob: TestPlayer;
+
+beforeAll(async () => {
+  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY });
+});
+afterAll(async () => {
+  await t.close();
+});
+beforeEach(async () => {
+  await t.reset();
+  worldId = await importGameWorld(t);
+  alice = await addPlayer(t, 'Alice');
+  bob = await addPlayer(t, 'Bob');
+});
+// Every scenario, whatever it did, must leave a consistent ledger (spec 24.3).
+afterEach(async () => {
+  expect(await verifyLedger(t.ctx.db)).toEqual([]);
+});
+
+const GRANT = { wood: 500, iron: 200, copper: 100, gold: 50 };
+const makeAdmin = (p: TestPlayer) =>
+  t.ctx.db.update(players).set({ role: 'admin' }).where(eq(players.id, p.id));
+const code = (res: { json: () => { error?: { code: string } } }) => res.json().error?.code;
+const collect = (p: TestPlayer, id: string, assets?: Record<string, number>) =>
+  p.request('POST', `/api/buildings/${id}/collect`, assets ? { assets } : {});
+const collectAll = async (p: TestPlayer, body = {}) =>
+  (await p.request('POST', '/api/buildings/collect-all', body)).json<CollectResponse>();
+
+describe('joining the world', () => {
+  it('pays the starting grant exactly once, even for simultaneous first requests', async () => {
+    const results = await Promise.all(Array.from({ length: 5 }, () => alice.balances()));
+    expect(results.every((b) => b.wood === 500)).toBe(true);
+    expect(await alice.balances()).toEqual(GRANT);
+    const grants = await t.ctx.db.select().from(assetTransactions);
+    expect(grants.map((g) => g.transactionType)).toEqual(['GRANT']);
+  });
+});
+
+describe('construction', () => {
+  it('charges the cost, then completes at the right game time while the owner is offline', async () => {
+    const { building, balances } = await alice.mustBuild(mineAt(2, 0));
+    expect(balances).toEqual({ ...GRANT, wood: 440, iron: 180 });
+    expect(building).toMatchObject({ status: 'under_construction', ownerName: 'Alice' });
+    expect((await alice.assets()).uniqueAssets.map((a) => a.assetId)).toEqual(['mine']);
+
+    t.clock.advanceHours(1.9);
+    await runWorker(t, worldId);
+    const row = async () => (await t.ctx.db.select().from(buildings))[0];
+    expect((await row())?.status).toBe('under_construction');
+
+    t.clock.advanceHours(3); // The worker only gets to it 2.9 hours late...
+    await runWorker(t, worldId);
+    expect((await row())?.status).toBe('active');
+    // ...but production counts from the scheduled time.
+    const [mine] = (await alice.buildings()).buildings;
+    expect(mine?.production).toMatchObject({ ratePerHour: 10, capacity: 120, available: 29 });
+  });
+
+  it('reports a due building as active before the worker has run', async () => {
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(4);
+    const res = await collect(alice, building.id);
+    expect(res.json<CollectResponse>().collected).toEqual({ iron: 20 });
+    // The late completion event then has nothing left to do.
+    await runWorker(t, worldId);
+    expect((await collect(alice, building.id)).json<CollectResponse>().collected).toEqual({});
+  });
+
+  it('enforces the placement rules', async () => {
+    expect(code(await alice.build(mineAt(5, 5)))).toBe('DEPOSIT_NOT_AVAILABLE');
+    expect(code(await alice.build({ buildingType: 'mine', x: 2, y: 0 }))).toBe('DEPOSIT_REQUIRED');
+    expect(code(await alice.build(capitalAt(0, 1)))).toBe('TERRAIN_NOT_ALLOWED'); // mountains
+    expect(code(await alice.build(capitalAt(1, 1)))).toBe('TERRAIN_NOT_ALLOWED'); // water
+    expect((await alice.build(capitalAt(99, 1))).statusCode).toBe(404);
+    expect(code(await alice.build({ buildingType: 'castle', x: 2, y: 0 }))).toBe(
+      'UNKNOWN_BUILDING_TYPE',
+    );
+    await alice.mustBuild(mineAt(0, 1, 'gold')); // mines may stand on mountains
+    await alice.mustBuild(lumbermillAt(10, 9)); // next to the wood
+    expect(code(await bob.build(lumbermillAt(12, 11)))).toBe('DEPOSIT_IN_USE');
+    expect(code(await bob.build(capitalAt(10, 9)))).toBe('TILE_OCCUPIED');
+    expect(await bob.balances()).toEqual(GRANT);
+  });
+
+  it('rejects a building the player cannot afford, leaving nothing behind', async () => {
+    await makeAdmin(bob);
+    await bob.request('POST', '/api/admin/assets/adjust', {
+      playerId: alice.id,
+      assets: { wood: -480 },
+      reason: 'test setup',
+    });
+    const res = await alice.build(mineAt(2, 0));
+    expect(res.statusCode).toBe(409);
+    expect(code(res)).toBe('INSUFFICIENT_ASSETS');
+    expect(await alice.balances()).toEqual({ ...GRANT, wood: 20 });
+    expect((await alice.assets()).uniqueAssets).toEqual([]);
+    expect(await t.ctx.db.select().from(buildings)).toEqual([]);
+  });
+
+  it('gives a contested tile to exactly one of two players', async () => {
+    await Promise.all([alice.balances(), bob.balances()]);
+    const results = await Promise.all([
+      alice.build(mineAt(3, 0)),
+      bob.build(mineAt(3, 0, 'copper')),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    expect(await t.ctx.db.select().from(buildings)).toHaveLength(1);
+  });
+
+  it('never spends the same resources twice', async () => {
+    await makeAdmin(bob);
+    await bob.request('POST', '/api/admin/assets/adjust', {
+      playerId: alice.id,
+      assets: { wood: -400 }, // leaves 100: enough for one mine, not two
+      reason: 'test setup',
+    });
+    const results = await Promise.all([alice.build(mineAt(2, 0)), alice.build(mineAt(3, 0))]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    expect((await alice.balances()).wood).toBe(40);
+  });
+});
+
+describe('collection', () => {
+  const activeMine = async (p: TestPlayer) => {
+    const { building } = await p.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(2);
+    await runWorker(t, worldId);
+    return building.id;
+  };
+
+  it('looking does not write; collecting moves everything and restarts a full store', async () => {
+    const id = await activeMine(alice);
+    t.clock.advanceHours(50); // far beyond the 12 hours of storage
+    const before = await t.ctx.db.select().from(assetTransactions);
+    const inventory = await alice.request('GET', `/api/buildings/${id}/inventory`);
+    expect(inventory.json().balances).toEqual({ iron: 120 });
+    expect(await t.ctx.db.select().from(assetTransactions)).toHaveLength(before.length);
+
+    const res = (await collect(alice, id)).json<CollectResponse>();
+    expect(res.collected).toEqual({ iron: 120 });
+    expect(res.balances.iron).toBe(300);
+    t.clock.advanceHours(1);
+    expect((await collect(alice, id)).json<CollectResponse>().collected).toEqual({ iron: 10 });
+  });
+
+  it('collects chosen amounts and keeps the rest', async () => {
+    const id = await activeMine(alice);
+    t.clock.advanceHours(5);
+    expect(code(await collect(alice, id, { iron: 51 }))).toBe('INSUFFICIENT_ASSETS');
+    expect((await collect(alice, id, { iron: 30 })).json().collected).toEqual({ iron: 30 });
+    const [mine] = (await alice.buildings()).buildings;
+    expect(mine?.production).toMatchObject({ stored: 20, available: 20 });
+  });
+
+  it('pays out once when collected several times at the same moment', async () => {
+    const id = await activeMine(alice);
+    t.clock.advanceHours(5);
+    const results = await Promise.all([
+      collect(alice, id),
+      collect(alice, id),
+      collectAll(alice).then(() => null),
+      collect(alice, id),
+    ]);
+    expect(results.every((r) => r === null || r.statusCode === 200)).toBe(true);
+    expect((await alice.balances()).iron).toBe(180 + 50);
+  });
+
+  it('refuses unfinished buildings and other players', async () => {
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    expect(code(await collect(alice, building.id))).toBe('BUILDING_NOT_READY');
+    t.clock.advanceHours(5);
+    expect((await collect(bob, building.id)).statusCode).toBe(404);
+
+    const seenByBob = (await bob.request('GET', `/api/buildings/${building.id}`)).json();
+    expect(seenByBob.owned).toBe(false);
+    expect(seenByBob.building).not.toHaveProperty('production');
+    const inventory = await bob.request('GET', `/api/buildings/${building.id}/inventory`);
+    expect(inventory.statusCode).toBe(404);
+    for (const accountId of [building.inventoryAccountId, (await alice.assets()).accountId]) {
+      const url = `/api/assets/accounts/${accountId}`;
+      expect((await alice.request('GET', url)).statusCode).toBe(200);
+      expect((await bob.request('GET', url)).statusCode).toBe(404);
+    }
+  });
+});
+
+describe('capitals', () => {
+  it('founds the first capital free and instantly, and charges for the second', async () => {
+    expect((await alice.buildings()).freeConstructions).toEqual(['capital']);
+    const first = await alice.mustBuild(capitalAt(5, 3));
+    expect(first.building.status).toBe('active');
+    expect(first.balances).toEqual(GRANT);
+    expect((await alice.buildings()).freeConstructions).toEqual([]);
+
+    const second = await alice.mustBuild(capitalAt(20, 15));
+    expect(second.building.status).toBe('under_construction');
+    expect(second.balances).toEqual({ wood: 200, iron: 50, copper: 50, gold: 25 });
+  });
+
+  it('founds only one free capital when two are requested at once', async () => {
+    const results = await Promise.all([
+      alice.mustBuild(capitalAt(5, 3)),
+      alice.mustBuild(capitalAt(20, 15)),
+    ]);
+    expect(results.map((r) => r.building.status).sort()).toEqual(['active', 'under_construction']);
+  });
+
+  it("keeps rivals out of a capital's radius, but not its owner", async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    expect(code(await bob.build(mineAt(2, 0)))).toBe('PROTECTED_BY_CAPITAL');
+    expect((await alice.build(mineAt(2, 0))).statusCode).toBe(201);
+    expect((await bob.build(mineAt(25, 0))).statusCode).toBe(201);
+  });
+
+  it('collects automatically once per game hour, only within range', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    await alice.mustBuild(mineAt(2, 0)); // in range
+    await alice.mustBuild(mineAt(25, 0)); // far away
+    t.clock.advanceHours(2);
+    await runWorker(t, worldId);
+    const { iron: start = 0 } = await alice.balances();
+
+    t.clock.advanceHours(0.5);
+    await runWorker(t, worldId);
+    expect((await alice.balances()).iron).toBe(start);
+
+    t.clock.advanceHours(0.5);
+    await runWorker(t, worldId);
+    expect((await alice.balances()).iron).toBe(start + 10);
+
+    // A worker that was down for a day catches up without losing production,
+    // even though storage only holds 12 hours.
+    t.clock.advanceHours(24);
+    await runWorker(t, worldId);
+    expect((await alice.balances()).iron).toBe(start + 250);
+    const remote = (await alice.buildings()).buildings.find((b) => b.x === 25);
+    expect(remote?.production?.available).toBe(120);
+  });
+
+  it('collect-all takes everything, or only what one capital can reach', async () => {
+    const { building: capital } = await alice.mustBuild(capitalAt(5, 3));
+    await alice.mustBuild(mineAt(2, 0));
+    await alice.mustBuild(mineAt(25, 0));
+    t.clock.advanceHours(5);
+    expect((await collectAll(alice, { capitalId: capital.id })).collected).toEqual({ iron: 30 });
+    expect((await collectAll(alice)).collected).toEqual({ iron: 30 });
+    expect((await collectAll(alice)).collected).toEqual({});
+
+    const notMine = await bob.request('POST', '/api/buildings/collect-all', {
+      capitalId: capital.id,
+    });
+    expect(notMine.statusCode).toBe(404);
+  });
+});
+
+describe('scheduled events', () => {
+  it('never processes an event twice, even with several workers', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    await alice.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(10);
+    await Promise.all([runWorker(t, worldId), runWorker(t, worldId), runWorker(t, worldId)]);
+    expect((await alice.balances()).iron).toBe(180 + 80);
+    expect(await runWorker(t, worldId)).toBe(0);
+  });
+
+  it('rolls back and retries a failing event, then parks it without stopping the rest', async () => {
+    await alice.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(2);
+    const failing = {
+      ...eventHandlers,
+      BUILDING_CONSTRUCTION_COMPLETE: {
+        handle: async (...args: Parameters<typeof eventHandlers.AUTO_COLLECTION.handle>) => {
+          await eventHandlers.BUILDING_CONSTRUCTION_COMPLETE.handle(...args);
+          throw new Error('crash after writing');
+        },
+      },
+    };
+    await processDueEvents(t.ctx, worldId, { handlers: failing });
+    const event = async () =>
+      (
+        await t.ctx.db
+          .select()
+          .from(scheduledEvents)
+          .where(eq(scheduledEvents.eventType, 'BUILDING_CONSTRUCTION_COMPLETE'))
+      )[0];
+    expect(await event()).toMatchObject({ status: 'pending', attempts: 1 });
+    expect((await t.ctx.db.select().from(buildings))[0]?.status).toBe('under_construction');
+
+    for (let i = 1; i < MAX_ATTEMPTS; i++) {
+      t.clock.advanceHours(0.1);
+      await processDueEvents(t.ctx, worldId, { handlers: failing });
+    }
+    expect(await event()).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
+    expect((await event())?.lastError).toContain('crash after writing');
+
+    // Auto-collection carried on regardless.
+    const pending = await t.ctx.db
+      .select()
+      .from(scheduledEvents)
+      .where(eq(scheduledEvents.status, 'pending'));
+    expect(pending.map((e) => e.eventType)).toEqual(['AUTO_COLLECTION']);
+  });
+});
+
+describe('game clock administration', () => {
+  it('speeds construction up without rescheduling, and pauses the world', async () => {
+    await makeAdmin(bob);
+    const { building } = await alice.mustBuild(mineAt(2, 0)); // 2 game hours
+    t.clock.advanceHours(1);
+    const res = await bob.request('PUT', '/api/admin/clock', { speedMultiplier: 60 });
+    expect(res.json().gameTime).toBe('2030-01-01T01:00:00.000Z');
+    t.clock.advanceHours(1 / 60);
+    await runWorker(t, worldId);
+    const status = async () =>
+      (await alice.request('GET', `/api/buildings/${building.id}`)).json().building.status;
+    expect(await status()).toBe('active');
+
+    await bob.request('PUT', '/api/admin/clock', { paused: true });
+    t.clock.advanceHours(100);
+    expect((await collect(alice, building.id)).json().collected).toEqual({});
+  });
+
+  it('is for administrators only, and validates input', async () => {
+    expect((await alice.request('GET', '/api/admin/clock')).statusCode).toBe(403);
+    expect((await alice.request('PUT', '/api/admin/clock', { paused: true })).statusCode).toBe(403);
+    const adjust = { playerId: alice.id, assets: { gold: 1000 }, reason: 'please' };
+    expect((await alice.request('POST', '/api/admin/assets/adjust', adjust)).statusCode).toBe(403);
+
+    await makeAdmin(bob);
+    expect((await bob.request('PUT', '/api/admin/clock', {})).statusCode).toBe(400);
+    expect((await bob.request('PUT', '/api/admin/clock', { speedMultiplier: 0 })).statusCode).toBe(
+      400,
+    );
+    const noReason = { ...adjust, reason: '' };
+    expect((await bob.request('POST', '/api/admin/assets/adjust', noReason)).statusCode).toBe(400);
+    const unique = { ...adjust, assets: { mine: 1 } };
+    expect(code(await bob.request('POST', '/api/admin/assets/adjust', unique))).toBe(
+      'UNKNOWN_ASSET',
+    );
+  });
+});
+
+describe('ledger', () => {
+  it('lists the player history newest first, in pages', async () => {
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(4);
+    await collect(alice, building.id);
+    const page = async (query: string) =>
+      (await alice.request('GET', `/api/assets/transactions${query}`)).json<TransactionsResponse>();
+    const first = await page('?limit=2');
+    expect(first.transactions.map((x) => [x.type, x.changes])).toEqual([
+      ['COLLECTION', { iron: 20 }],
+      ['CONSTRUCTION', { wood: -60, iron: -20, mine: 1 }],
+    ]);
+    const second = await page(`?limit=2&cursor=${first.nextCursor}`);
+    expect(second.transactions.map((x) => x.type)).toEqual(['GRANT']);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('is append-only and cannot go negative, even with direct SQL', async () => {
+    await alice.balances();
+    const { db } = t.ctx;
+    const rejected = async (query: PromiseLike<unknown>, message: RegExp) => {
+      const error = await Promise.resolve(query).then(
+        () => null,
+        (e: Error) => e,
+      );
+      expect(String(error?.cause ?? error)).toMatch(message);
+    };
+    await rejected(db.execute(sql`delete from asset_journal_entries`), /append-only/);
+    await rejected(
+      db.execute(sql`update asset_transactions set description = 'edited'`),
+      /append-only/,
+    );
+    await rejected(db.update(assetBalances).set({ quantity: -1 }), /asset_balances_not_negative/);
+  });
+
+  it('the audit notices tampering', async () => {
+    const accountId = await ensurePlayerAccount(t.ctx, { id: worldId }, alice.id);
+    const set = (quantity: number) =>
+      t.ctx.db
+        .update(assetBalances)
+        .set({ quantity })
+        .where(
+          sql`${assetBalances.accountId} = ${accountId} and ${assetBalances.assetDefinitionId} = 'gold'`,
+        );
+    await set(9999);
+    expect(await verifyLedger(t.ctx.db)).toEqual([
+      expect.stringMatching(/holds 9999 gold but its journal says 50/),
+    ]);
+    await set(50);
+  });
+
+  it('prevents replacing a world people have played in', async () => {
+    await alice.balances();
+    await expect(
+      importWorldMap(t.ctx.db, t.ctx.definitions, {
+        key: GAME_WORLD_KEY,
+        name: 'Again',
+        map: GAME_MAP,
+        replace: true,
+      }),
+    ).rejects.toBeInstanceOf(WorldInUseError);
+  });
+});
+
+describe('shared view of the world', () => {
+  it('shows every player the same buildings, on the map and on the tile', async () => {
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    const list = async (p: TestPlayer, query = '') =>
+      (await p.request('GET', `/api/world/buildings${query}`)).json().buildings;
+    expect(await list(bob)).toEqual(await list(alice));
+    expect(await list(bob)).toEqual([
+      expect.objectContaining({ id: building.id, ownerName: 'Alice', x: 2, y: 0 }),
+    ]);
+    expect(await list(bob, '?x=10&y=10&width=5&height=5')).toEqual([]);
+    expect((await bob.request('GET', '/api/world/tiles/2/0')).json().building.id).toBe(building.id);
+    expect((await bob.request('GET', '/api/world/tiles/9/9')).json().building).toBeNull();
+  });
+});

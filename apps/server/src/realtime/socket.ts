@@ -8,6 +8,10 @@ import {
 } from '@vanguard/shared';
 import { resolveSession, type AuthenticatedSession } from '../authentication/sessions';
 import type { AppContext } from '../context';
+import type { DatabaseConnection } from '@vanguard/db';
+import { getClockState } from '../clock/service';
+import { findWorldByKey } from '../world/service';
+import { REALTIME_CHANNEL, type RealtimeMessage } from './publish';
 
 interface SocketData {
   auth: AuthenticatedSession;
@@ -22,7 +26,11 @@ const sessionRoom = (sessionId: string) => `session:${sessionId}`;
  * session cookie as the REST API, and each socket is placed in server-chosen
  * rooms; clients cannot join rooms themselves.
  */
-export function attachRealtime(app: FastifyInstance, ctx: AppContext): RealtimeServer {
+export async function attachRealtime(
+  app: FastifyInstance,
+  ctx: AppContext,
+  listen: DatabaseConnection['listen'],
+): Promise<RealtimeServer> {
   const io: RealtimeServer = new Server(app.server, {
     path: '/socket.io',
     serveClient: false,
@@ -44,10 +52,28 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): RealtimeS
 
   io.on('connection', (socket) => {
     const { player, sessionId } = socket.data.auth;
-    void socket.join([socketRooms.player(player.id), sessionRoom(sessionId)]);
     app.log.debug({ playerId: player.id, socketId: socket.id }, 'Socket connected');
 
-    socket.emit('session.ready', { player, serverTime: new Date().toISOString() });
+    const greet = async () => {
+      await socket.join([socketRooms.player(player.id), sessionRoom(sessionId)]);
+      const world = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
+      if (world) await socket.join(socketRooms.world(world.id));
+      socket.emit('session.ready', {
+        player,
+        clock: world ? await getClockState(ctx, world.id) : null,
+      });
+    };
+    greet().catch((error: unknown) => {
+      app.log.error({ err: error }, 'Socket setup failed');
+      socket.disconnect(true);
+    });
+  });
+
+  // Game events arrive from this and other processes through Postgres (see publish.ts).
+  const unlisten = await listen(REALTIME_CHANNEL, (json) => {
+    const { room, event, payload } = JSON.parse(json) as RealtimeMessage;
+    // The publisher's types tie event and payload together; TypeScript cannot follow that here.
+    (io.to(room).emit as (event: string, payload: unknown) => boolean)(event, payload);
   });
 
   // Logging out disconnects that session's sockets immediately.
@@ -56,6 +82,7 @@ export function attachRealtime(app: FastifyInstance, ctx: AppContext): RealtimeS
   });
 
   app.addHook('onClose', async () => {
+    await unlisten();
     await io.close();
   });
 

@@ -1,0 +1,131 @@
+import { and, eq, gt, inArray } from 'drizzle-orm';
+import { assetAccounts, assetBalances, type DbExecutor, type Transaction } from '@vanguard/db';
+import { transferEntries } from '@vanguard/game-engine';
+import type { AssetBalances } from '@vanguard/shared';
+import { getGameTime } from '../clock/service';
+import type { GameContext } from '../context';
+import { postTransaction } from './ledger';
+
+/**
+ * SYSTEM accounts: where value enters and leaves the game.
+ * - production: source of everything buildings produce
+ * - construction: sink for construction costs, source of new buildings
+ * - grants: source of starting resources
+ * - admin: counterpart of administrative adjustments
+ */
+export const SYSTEM_ACCOUNT_KEYS = ['production', 'construction', 'grants', 'admin'] as const;
+export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
+
+export async function createSystemAccounts(tx: Transaction, worldId: string): Promise<void> {
+  await tx
+    .insert(assetAccounts)
+    .values(
+      SYSTEM_ACCOUNT_KEYS.map((systemKey) => ({
+        worldId,
+        accountType: 'SYSTEM' as const,
+        systemKey,
+      })),
+    )
+    .onConflictDoNothing();
+}
+
+export async function getSystemAccountId(
+  db: DbExecutor,
+  worldId: string,
+  key: SystemAccountKey,
+): Promise<string> {
+  const [account] = await db
+    .select({ id: assetAccounts.id })
+    .from(assetAccounts)
+    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.systemKey, key)));
+  if (!account) throw new Error(`World ${worldId} has no "${key}" system account`);
+  return account.id;
+}
+
+export async function createBuildingAccount(tx: Transaction, worldId: string): Promise<string> {
+  const [account] = await tx
+    .insert(assetAccounts)
+    .values({ worldId, accountType: 'BUILDING' })
+    .returning({ id: assetAccounts.id });
+  if (!account) throw new Error('Account insert returned no row');
+  return account.id;
+}
+
+export async function findPlayerAccountId(
+  db: DbExecutor,
+  worldId: string,
+  playerId: string,
+): Promise<string | undefined> {
+  const [account] = await db
+    .select({ id: assetAccounts.id })
+    .from(assetAccounts)
+    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.ownerPlayerId, playerId)));
+  return account?.id;
+}
+
+/**
+ * The player's central account in a world. The first call is the moment a
+ * player joins the world: it opens the account and pays the starting grant.
+ *
+ * Joining lazily, rather than at registration, covers accounts created before
+ * the world was imported. The unique index on (world, player) guarantees that
+ * only one of several simultaneous first requests pays the grant.
+ */
+export async function ensurePlayerAccount(
+  ctx: GameContext,
+  world: { id: string },
+  playerId: string,
+): Promise<string> {
+  const existing = await findPlayerAccountId(ctx.db, world.id, playerId);
+  if (existing) return existing;
+
+  return ctx.db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(assetAccounts)
+      .values({ worldId: world.id, accountType: 'PLAYER', ownerPlayerId: playerId })
+      .onConflictDoNothing()
+      .returning({ id: assetAccounts.id });
+    if (!created) {
+      const winner = await findPlayerAccountId(tx, world.id, playerId);
+      if (!winner) throw new Error('Player account was neither created nor found');
+      return winner;
+    }
+
+    await postTransaction(tx, {
+      worldId: world.id,
+      type: 'GRANT',
+      actorPlayerId: null,
+      reference: { type: 'player', id: playerId },
+      description: 'Starting resources',
+      gameTime: await getGameTime(ctx, tx, world.id),
+      entries: transferEntries(
+        await getSystemAccountId(tx, world.id, 'grants'),
+        created.id,
+        ctx.definitions.config.startingGrant,
+      ),
+    });
+    return created.id;
+  });
+}
+
+/** Non-zero balances of several accounts, keyed by account id. */
+export async function getBalancesByAccount(
+  db: DbExecutor,
+  accountIds: readonly string[],
+): Promise<Map<string, AssetBalances>> {
+  const result = new Map<string, AssetBalances>(accountIds.map((id) => [id, {}]));
+  if (accountIds.length === 0) return result;
+  const rows = await db
+    .select()
+    .from(assetBalances)
+    .where(and(inArray(assetBalances.accountId, [...accountIds]), gt(assetBalances.quantity, 0)));
+  for (const row of rows) {
+    const balances = result.get(row.accountId);
+    if (balances) balances[row.assetDefinitionId] = row.quantity;
+  }
+  return result;
+}
+
+export async function getBalances(db: DbExecutor, accountId: string): Promise<AssetBalances> {
+  return (await getBalancesByAccount(db, [accountId])).get(accountId) ?? {};
+}

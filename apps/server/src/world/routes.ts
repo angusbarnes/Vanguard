@@ -2,12 +2,15 @@ import type { FastifyInstance } from 'fastify';
 import {
   tileBoundsQuerySchema,
   tileCoordinateParamsSchema,
+  type PublicBuildingListResponse,
   type TileDetail,
   type WorldSummary,
   type WorldTilesResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
+import { listPublicBuildings } from '../buildings/service';
+import { getClockState } from '../clock/service';
 import type { AppContext } from '../context';
 import { getTileDetail, getWorldByKey, getWorldTiles, resolveBounds } from './service';
 
@@ -27,7 +30,7 @@ export async function worldRoutes(app: FastifyInstance, ctx: AppContext): Promis
       name: world.name,
       width: world.width,
       height: world.height,
-      serverTime: new Date().toISOString(),
+      clock: await getClockState(ctx, world.id),
     };
     return body;
   });
@@ -40,11 +43,23 @@ export async function worldRoutes(app: FastifyInstance, ctx: AppContext): Promis
     return body;
   });
 
+  app.get('/api/world/buildings', async (request) => {
+    requireAuth(request);
+    const query = parseInput(tileBoundsQuerySchema, request.query);
+    const world = await getWorldByKey(db, config.WORLD_KEY);
+    const body: PublicBuildingListResponse = {
+      buildings: await listPublicBuildings(ctx, world.id, resolveBounds(world, query)),
+    };
+    return body;
+  });
+
   app.get('/api/world/tiles/:x/:y', async (request) => {
     requireAuth(request);
     const { x, y } = parseInput(tileCoordinateParamsSchema, request.params);
     const world = await getWorldByKey(db, config.WORLD_KEY);
-    const body: TileDetail = await getTileDetail(db, world, x, y);
+    const tile = await getTileDetail(db, world, x, y);
+    const [building] = await listPublicBuildings(ctx, world.id, { x, y, width: 1, height: 1 });
+    const body: TileDetail = { ...tile, building: building ?? null };
     return body;
   });
 }

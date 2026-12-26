@@ -1,0 +1,78 @@
+import { eq } from 'drizzle-orm';
+import { gameClocks, type DbExecutor, type GameClockRow } from '@vanguard/db';
+import { adjustClock, gameTimeAt, type GameClock } from '@vanguard/game-engine';
+import type { ClockState, UpdateClockRequest } from '@vanguard/shared';
+import type { GameContext } from '../context';
+import { publishToWorld } from '../realtime/publish';
+
+/**
+ * Game clock service (spec 5). The clock row is read inside each command's
+ * transaction rather than cached, so a speed change takes effect everywhere
+ * at once.
+ */
+
+const toEngineClock = (row: GameClockRow): GameClock => ({
+  anchorRealTime: row.anchorRealTime.getTime(),
+  anchorGameTime: row.anchorGameTime.getTime(),
+  speedMultiplier: row.speedMultiplier,
+  paused: row.paused,
+});
+
+async function loadClock(db: DbExecutor, worldId: string): Promise<GameClock> {
+  const [row] = await db.select().from(gameClocks).where(eq(gameClocks.worldId, worldId));
+  if (!row) throw new Error(`World ${worldId} has no game clock`);
+  return toEngineClock(row);
+}
+
+/** Current game time in milliseconds. */
+export async function getGameTime(
+  ctx: Pick<GameContext, 'wallClock'>,
+  db: DbExecutor,
+  worldId: string,
+): Promise<number> {
+  return gameTimeAt(await loadClock(db, worldId), ctx.wallClock.now().getTime());
+}
+
+const describeClock = (clock: GameClock, realNow: Date): ClockState => ({
+  gameTime: new Date(gameTimeAt(clock, realNow.getTime())).toISOString(),
+  speedMultiplier: clock.speedMultiplier,
+  paused: clock.paused,
+  serverRealTime: realNow.toISOString(),
+});
+
+export async function getClockState(ctx: GameContext, worldId: string): Promise<ClockState> {
+  return describeClock(await loadClock(ctx.db, worldId), ctx.wallClock.now());
+}
+
+/** Changes speed and/or pause without game time jumping (spec 5.1). */
+export async function updateClock(
+  ctx: GameContext,
+  worldId: string,
+  change: UpdateClockRequest,
+): Promise<ClockState> {
+  return ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(gameClocks)
+      .where(eq(gameClocks.worldId, worldId))
+      .for('update');
+    if (!row) throw new Error(`World ${worldId} has no game clock`);
+
+    const realNow = ctx.wallClock.now();
+    const clock = adjustClock(toEngineClock(row), realNow.getTime(), change);
+    await tx
+      .update(gameClocks)
+      .set({
+        anchorRealTime: new Date(clock.anchorRealTime),
+        anchorGameTime: new Date(clock.anchorGameTime),
+        speedMultiplier: clock.speedMultiplier,
+        paused: clock.paused,
+        updatedAt: realNow,
+      })
+      .where(eq(gameClocks.worldId, worldId));
+
+    const state = describeClock(clock, realNow);
+    await publishToWorld(tx, worldId, 'world.clock.changed', state);
+    return state;
+  });
+}

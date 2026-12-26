@@ -26,6 +26,7 @@ export async function importWorldFromFile(
     name?: string;
     replace?: boolean;
     onlyIfMissing?: boolean;
+    initialGameSpeed?: number;
   },
 ) {
   if (options.onlyIfMissing) {
@@ -43,5 +44,6 @@ export async function importWorldFromFile(
     map,
     configuration: { sourceFile: file.replace(/\\/g, '/').split('/maps/').pop() },
     replace: options.replace ?? false,
+    ...(options.initialGameSpeed && { initialGameSpeed: options.initialGameSpeed }),
   });
 }

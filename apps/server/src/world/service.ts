@@ -14,9 +14,14 @@ import {
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 
+export async function findWorldByKey(db: DbExecutor, key: string): Promise<WorldRow | undefined> {
+  const [world] = await db.select().from(worlds).where(eq(worlds.key, key)).limit(1);
+  return world;
+}
+
 /** Loads the world the server is configured to host (spec 18.2: one world in the MVP). */
 export async function getWorldByKey(db: DbExecutor, key: string): Promise<WorldRow> {
-  const [world] = await db.select().from(worlds).where(eq(worlds.key, key)).limit(1);
+  const world = await findWorldByKey(db, key);
   if (!world) {
     throw new AppError(
       503,
@@ -102,7 +107,7 @@ export async function getTileDetail(
   world: WorldRow,
   x: number,
   y: number,
-): Promise<TileDetail> {
+): Promise<Omit<TileDetail, 'building'>> {
   if (x < 0 || y < 0 || x >= world.width || y >= world.height) {
     throw new AppError(404, 'TILE_NOT_FOUND', `There is no tile at (${x}, ${y}).`);
   }
