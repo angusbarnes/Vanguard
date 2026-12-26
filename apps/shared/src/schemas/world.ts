@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { publicBuildingSchema } from './buildings';
+import { clockStateSchema } from './clock';
 
 /**
  * World API contracts (spec 20.2).
@@ -14,8 +16,8 @@ export const worldSummarySchema = z.object({
   name: z.string(),
   width: z.number().int(),
   height: z.number().int(),
-  /** Server wall-clock time (ISO 8601); becomes game time once the game clock exists (spec 5.3). */
-  serverTime: z.string(),
+  /** Current game time, for client synchronisation (spec 5.3). */
+  clock: clockStateSchema,
 });
 
 export const tileBoundsSchema = z.object({
@@ -57,6 +59,7 @@ export const tileDetailSchema = z.object({
   y: z.number().int(),
   terrainId: z.string(),
   deposits: z.array(depositSchema),
+  building: publicBuildingSchema.nullable(),
 });
 
 export const tileCoordinateParamsSchema = z.object({

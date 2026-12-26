@@ -1,0 +1,73 @@
+import type { BuildingDefinition } from '@vanguard/shared';
+import type { DefinitionRegistry } from '../definitions/registry';
+
+/** Rates are handled as integer thousandths of a unit per hour, to avoid float drift. */
+const MILLI_UNIT_HOURS = 3_600_000_000n;
+
+export interface ProductionProfile {
+  assetId: string;
+  ratePerHour: number;
+  capacity: number;
+}
+
+/**
+ * Rate and storage of a building working a given deposit (spec 7.2, 8.2):
+ * base rate x deposit abundance x building efficiency.
+ */
+export function productionProfile(
+  registry: DefinitionRegistry,
+  definition: BuildingDefinition,
+  deposit: { resourceId: string; abundanceGradeId: string } | null,
+  efficiency = 1,
+): ProductionProfile | null {
+  if (!definition.production || !deposit) return null;
+  const baseRate = definition.production.baseRatePerHour[deposit.resourceId];
+  const grade = registry.abundanceGrades.get(deposit.abundanceGradeId);
+  if (baseRate === undefined || !grade) return null;
+  const ratePerHour = Math.round(baseRate * grade.productionMultiplier * efficiency * 1000) / 1000;
+  return {
+    assetId: deposit.resourceId,
+    ratePerHour,
+    capacity: Math.round(ratePerHour * definition.production.storageHours),
+  };
+}
+
+export interface AccrualInput {
+  ratePerHour: number;
+  capacity: number;
+  /** Units in storage at `lastProductionAt`. */
+  stored: number;
+  /** Game time (ms) up to which production has been accounted for. */
+  lastProductionAt: number;
+  /** Current game time (ms). */
+  now: number;
+}
+
+export interface Accrual {
+  /** Whole units produced since `lastProductionAt`, limited by free storage. */
+  produced: number;
+  lastProductionAt: number;
+}
+
+/**
+ * Production from elapsed game time (spec 8.5).
+ *
+ * Only whole units are produced. The unfinished unit is carried forward as
+ * time: `lastProductionAt` advances by exactly the time the produced units
+ * took, rounded up so that repeated calculation can never create extra output.
+ * Once storage is full, further production is discarded, so the clock moves to
+ * `now` and output restarts from the moment storage is emptied.
+ */
+export function accrueProduction(input: AccrualInput): Accrual {
+  const { now, lastProductionAt } = input;
+  const rate = BigInt(Math.round(input.ratePerHour * 1000));
+  const elapsed = now - lastProductionAt;
+  if (elapsed <= 0 || rate <= 0n) return { produced: 0, lastProductionAt };
+
+  const units = (rate * BigInt(elapsed)) / MILLI_UNIT_HOURS;
+  const space = BigInt(Math.max(0, input.capacity - input.stored));
+  if (units >= space) return { produced: Number(space), lastProductionAt: now };
+
+  const timeUsed = (units * MILLI_UNIT_HOURS + rate - 1n) / rate;
+  return { produced: Number(units), lastProductionAt: lastProductionAt + Number(timeUsed) };
+}

@@ -51,6 +51,63 @@ export const abundanceGradeDefinitionSchema = z.object({
   productionMultiplier: z.number().positive(),
 });
 
+/** Positive whole quantities keyed by asset definition id, e.g. `{ wood: 60, iron: 20 }`. */
+export const assetAmountsSchema = z.record(definitionIdSchema, z.number().int().positive());
+
+export const buildingDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+  placement: z.object({
+    /** Every terrain this building may stand on, including `restricted` ones. */
+    terrain: z.array(definitionIdSchema).min(1),
+    /**
+     * Set when the building works a resource deposit. The player picks one
+     * deposit of a listed resource within `range` tiles (0 = own tile only,
+     * 1 = also the 8 neighbours). A deposit serves one building at a time.
+     */
+    deposit: z
+      .object({
+        resources: z.array(definitionIdSchema).min(1),
+        range: z.number().int().min(0).max(5),
+      })
+      .nullable(),
+  }),
+  construction: z.object({
+    cost: assetAmountsSchema,
+    /** Game minutes. */
+    durationMinutes: z.number().int().nonnegative(),
+    /** The first one each player builds costs nothing and completes instantly. */
+    freeFirst: z.boolean(),
+  }),
+  production: z
+    .object({
+      /** Units per game hour by resource, before abundance and efficiency multipliers. */
+      baseRatePerHour: z.record(definitionIdSchema, z.number().positive()),
+      /** Storage capacity, expressed as hours of production (spec 8.2). */
+      storageHours: z.number().positive(),
+    })
+    .nullable(),
+  /** Area effects while the building is active, in tiles from its centre. */
+  effects: z
+    .object({
+      /** The owner's buildings within this distance are collected automatically. */
+      collectionRadius: z.number().positive(),
+      /** Other players cannot build within this distance. */
+      protectionRadius: z.number().positive(),
+    })
+    .nullable(),
+  health: z.number().int().positive(),
+});
+
+export const gameConfigSchema = z.object({
+  startingGrant: assetAmountsSchema,
+  autoCollectionIntervalMinutes: z.number().int().positive(),
+});
+
+export type AssetAmounts = z.infer<typeof assetAmountsSchema>;
+export type BuildingDefinition = z.infer<typeof buildingDefinitionSchema>;
+export type GameConfig = z.infer<typeof gameConfigSchema>;
 export type ConstructionPolicy = z.infer<typeof constructionPolicySchema>;
 export type TerrainDefinition = z.infer<typeof terrainDefinitionSchema>;
 export type ResourceCategory = z.infer<typeof resourceCategorySchema>;

@@ -6,11 +6,16 @@
  * plain data (including the current game time) and return plain data.
  *
  * Planned modules, added milestone by milestone:
- * clock, events, economy, assets, buildings, research, manufacturing,
- * military, combat, territory, world.
+ * research, manufacturing, military, combat.
  */
 export * from './definitions/registry';
 export * from './definitions/defaults';
+export * from './clock/game-clock';
+export * from './assets/definitions';
+export * from './assets/journal';
+export * from './economy/production';
+export * from './buildings/placement';
+export * from './buildings/range';
 export * from './world/map';
 export * from './world/random';
 export * from './world/generation';

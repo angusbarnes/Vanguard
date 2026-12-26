@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  BUILDING_DEFINITIONS,
+  GAME_CONFIG,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
+  type BuildingDefinition,
 } from '@vanguard/shared';
 import { createDefinitionRegistry, DefinitionValidationError } from './registry';
 import { loadDefaultDefinitions } from './defaults';
@@ -11,6 +14,8 @@ const base = {
   terrain: TERRAIN_DEFINITIONS,
   resources: RESOURCE_DEFINITIONS,
   abundanceGrades: ABUNDANCE_GRADE_DEFINITIONS,
+  buildings: BUILDING_DEFINITIONS,
+  config: GAME_CONFIG,
 };
 
 describe('definition registry', () => {
@@ -55,6 +60,24 @@ describe('definition registry', () => {
     expect(() =>
       createDefinitionRegistry({ ...base, resources: [...RESOURCE_DEFINITIONS, badResource] }),
     ).toThrow(/resource #4 is invalid/);
+  });
+
+  it('rejects inconsistent building definitions', () => {
+    const mine: BuildingDefinition = BUILDING_DEFINITIONS[1];
+    const withMine = (change: Partial<BuildingDefinition>) => () =>
+      createDefinitionRegistry({ ...base, buildings: [{ ...mine, ...change }] });
+
+    expect(withMine({})).not.toThrow();
+    expect(withMine({ id: 'iron' })).toThrow(/same id as a resource/);
+    expect(withMine({ placement: { ...mine.placement, terrain: ['water'] } })).toThrow(
+      /nothing can be built/,
+    );
+    expect(withMine({ construction: { ...mine.construction, cost: { unobtainium: 1 } } })).toThrow(
+      /unknown resource "unobtainium"/,
+    );
+    expect(withMine({ production: { baseRatePerHour: { iron: 10 }, storageHours: 12 } })).toThrow(
+      /exactly the resources it extracts/,
+    );
   });
 
   it('rejects duplicate abundance ranks', () => {

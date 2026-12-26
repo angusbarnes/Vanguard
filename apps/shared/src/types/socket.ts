@@ -1,20 +1,33 @@
+import type { AssetBalances } from '../schemas/assets';
 import type { CurrentPlayer } from '../schemas/auth';
+import type { PublicBuilding } from '../schemas/buildings';
+import type { ClockState } from '../schemas/clock';
 
 /** Payload of the `session.ready` socket event. */
 export interface SessionReadyPayload {
   player: CurrentPlayer;
-  /** Server wall-clock time (ISO 8601). Replaced by authoritative game time once the game clock exists. */
-  serverTime: string;
+  /** Current game time; null if no world has been imported yet. */
+  clock: ClockState | null;
 }
 
 export interface PlayerNotificationPayload {
   message: string;
 }
 
+export interface PlayerAssetsChangedPayload {
+  balances: AssetBalances;
+}
+
 /** Typed Socket.IO event maps shared by client and server. */
 export interface ServerToClientEvents {
   'session.ready': (payload: SessionReadyPayload) => void;
   'player.notification': (payload: PlayerNotificationPayload) => void;
+  /** Private: the player's balances after any change to them. */
+  'player.assets.changed': (payload: PlayerAssetsChangedPayload) => void;
+  /** An administrator changed the game speed or paused the game. */
+  'world.clock.changed': (payload: ClockState) => void;
+  'world.building.created': (payload: PublicBuilding) => void;
+  'world.building.completed': (payload: PublicBuilding) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet

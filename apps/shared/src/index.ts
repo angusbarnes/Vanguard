@@ -1,11 +1,16 @@
 // Definitions (data-driven game content)
 export * from './definitions/terrain';
 export * from './definitions/resources';
+export * from './definitions/buildings';
+export * from './definitions/game-config';
 
 // Schemas (Zod) and their inferred types
 export * from './schemas/definitions';
 export * from './schemas/auth';
 export * from './schemas/api';
+export * from './schemas/clock';
+export * from './schemas/assets';
+export * from './schemas/buildings';
 export * from './schemas/world';
 
 // Types

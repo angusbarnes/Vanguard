@@ -1,0 +1,73 @@
+import { z } from 'zod';
+import { definitionIdSchema } from './definitions';
+
+/** Asset API contracts (spec 20.4). */
+
+export const assetClassSchema = z.enum(['fungible', 'unique']);
+export const accountTypeSchema = z.enum(['PLAYER', 'BUILDING', 'ARMY', 'ESCROW', 'SYSTEM']);
+
+/** Quantity held per fungible asset id. Assets that were never held may be missing. */
+export const assetBalancesSchema = z.record(z.string(), z.number().int().nonnegative());
+
+export const uniqueAssetSchema = z.object({
+  instanceId: z.string().uuid(),
+  assetId: z.string(),
+});
+
+export const playerAssetsResponseSchema = z.object({
+  accountId: z.string().uuid(),
+  balances: assetBalancesSchema,
+  uniqueAssets: z.array(uniqueAssetSchema),
+});
+
+export const accountResponseSchema = z.object({
+  id: z.string().uuid(),
+  type: accountTypeSchema,
+  balances: assetBalancesSchema,
+});
+
+/** One ledger transaction as it affected the player's own account. */
+export const ledgerTransactionSchema = z.object({
+  id: z.number().int(),
+  type: z.string(),
+  description: z.string(),
+  gameTime: z.string(),
+  /** Signed net change per asset id; unique assets count as +1 / -1. */
+  changes: z.record(z.string(), z.number().int()),
+});
+
+export const transactionsQuerySchema = z.object({
+  /** Return transactions older than this id. */
+  cursor: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const transactionsResponseSchema = z.object({
+  transactions: z.array(ledgerTransactionSchema),
+  /** Pass as `cursor` to load the next page; null on the last page. */
+  nextCursor: z.number().int().nullable(),
+});
+
+export const adjustAssetsRequestSchema = z.object({
+  playerId: z.string().uuid(),
+  /** Signed quantity per asset id. */
+  assets: z
+    .record(
+      definitionIdSchema,
+      z
+        .number()
+        .int()
+        .refine((n) => n !== 0, 'Must not be zero'),
+    )
+    .refine((a) => Object.keys(a).length > 0, 'Provide at least one asset'),
+  reason: z.string().trim().min(3, 'A reason is required'),
+});
+
+export type AssetClass = z.infer<typeof assetClassSchema>;
+export type AccountType = z.infer<typeof accountTypeSchema>;
+export type AssetBalances = z.infer<typeof assetBalancesSchema>;
+export type PlayerAssetsResponse = z.infer<typeof playerAssetsResponseSchema>;
+export type AccountResponse = z.infer<typeof accountResponseSchema>;
+export type LedgerTransaction = z.infer<typeof ledgerTransactionSchema>;
+export type TransactionsResponse = z.infer<typeof transactionsResponseSchema>;
+export type AdjustAssetsRequest = z.infer<typeof adjustAssetsRequestSchema>;

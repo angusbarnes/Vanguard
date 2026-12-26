@@ -1,5 +1,7 @@
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  BUILDING_DEFINITIONS,
+  GAME_CONFIG,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
 } from '@vanguard/shared';
@@ -11,5 +13,7 @@ export function loadDefaultDefinitions(): DefinitionRegistry {
     terrain: TERRAIN_DEFINITIONS,
     resources: RESOURCE_DEFINITIONS,
     abundanceGrades: ABUNDANCE_GRADE_DEFINITIONS,
+    buildings: BUILDING_DEFINITIONS,
+    config: GAME_CONFIG,
   });
 }

@@ -1,0 +1,9 @@
+import type { GameConfig } from '../schemas/definitions';
+
+/** World-wide balance settings that do not belong to a single definition (spec 22.4). */
+export const GAME_CONFIG = {
+  /** Granted once, when a player first enters the world. */
+  startingGrant: { wood: 500, iron: 200, copper: 100, gold: 50 },
+  /** Game time between automatic collections around capitals (spec 8.3). */
+  autoCollectionIntervalMinutes: 60,
+} as const satisfies GameConfig;
