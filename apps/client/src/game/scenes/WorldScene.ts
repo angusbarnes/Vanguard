@@ -169,7 +169,6 @@ export class WorldScene extends Phaser.Scene {
 
   private drawBuildings(manifest: AssetManifest): void {
     this.buildingLayer.removeAll(true);
-    const t = this.tileSize;
     for (const b of this.buildings) {
       const frame =
         manifest.buildings.frames[b.underConstruction ? CONSTRUCTION_FRAME : b.buildingType];
