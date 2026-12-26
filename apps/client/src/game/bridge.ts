@@ -1,3 +1,5 @@
+import type { GameClock } from '@vanguard/game-engine';
+
 /**
  * Typed event channel between React (UI) and Phaser (map).
  *
@@ -11,6 +13,19 @@ export interface TileCoordinate {
   y: number;
 }
 
+/** What the map needs to draw a building. */
+export interface MapBuilding extends TileCoordinate {
+  id: string;
+  buildingType: string;
+  own: boolean;
+  underConstruction: boolean;
+  /** Game time, ms. */
+  startedAt: number;
+  completesAt: number;
+  /** Region outline in tiles, for active capitals. */
+  radius: number | null;
+}
+
 export interface BridgeEvents {
   /** Phaser -> React */
   'tile.hovered': TileCoordinate | null;
@@ -18,6 +33,8 @@ export interface BridgeEvents {
   'camera.zoomed': number;
   /** React -> Phaser */
   'view.showResources': boolean;
+  'view.buildings': readonly MapBuilding[];
+  'view.clock': GameClock;
   'view.zoomStep': 1 | -1;
   'view.reset': undefined;
   'view.select': TileCoordinate | null;
@@ -25,8 +42,20 @@ export interface BridgeEvents {
 
 type Listener<T> = (payload: T) => void;
 
+/**
+ * Events that describe current state rather than an action. The latest value is
+ * replayed to new listeners, so it does not matter whether React or the map
+ * is ready first.
+ */
+const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
+  'view.showResources',
+  'view.buildings',
+  'view.clock',
+]);
+
 export class GameBridge {
   private listeners = new Map<keyof BridgeEvents, Set<Listener<never>>>();
+  private latest = new Map<keyof BridgeEvents, unknown>();
 
   on<K extends keyof BridgeEvents>(event: K, listener: Listener<BridgeEvents[K]>): () => void {
     let set = this.listeners.get(event);
@@ -35,10 +64,12 @@ export class GameBridge {
       this.listeners.set(event, set);
     }
     set.add(listener as Listener<never>);
+    if (this.latest.has(event)) listener(this.latest.get(event) as BridgeEvents[K]);
     return () => set.delete(listener as Listener<never>);
   }
 
   emit<K extends keyof BridgeEvents>(event: K, payload: BridgeEvents[K]): void {
+    if (STATE_EVENTS.has(event)) this.latest.set(event, payload);
     this.listeners
       .get(event)
       ?.forEach((listener) => (listener as Listener<BridgeEvents[K]>)(payload));

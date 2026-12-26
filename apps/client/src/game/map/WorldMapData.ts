@@ -1,4 +1,9 @@
-import type { Deposit, WorldSummary, WorldTilesResponse } from '@vanguard/shared';
+import type {
+  Deposit,
+  PositionedDeposit,
+  WorldSummary,
+  WorldTilesResponse,
+} from '@vanguard/shared';
 
 /**
  * Client-side, read-only view of the world snapshot received from the server.
@@ -45,6 +50,18 @@ export class WorldMapData {
 
   depositsAt(x: number, y: number): readonly Deposit[] {
     return this.deposits.get(this.index(x, y)) ?? [];
+  }
+
+  /** Deposits on a tile and up to `range` tiles around it. */
+  depositsNear(x: number, y: number, range: number): PositionedDeposit[] {
+    const found: PositionedDeposit[] = [];
+    for (let ty = y - range; ty <= y + range; ty++) {
+      for (let tx = x - range; tx <= x + range; tx++) {
+        if (!this.inBounds(tx, ty)) continue;
+        for (const d of this.depositsAt(tx, ty)) found.push({ ...d, x: tx, y: ty });
+      }
+    }
+    return found;
   }
 
   /** Every tile that has at least one deposit. */

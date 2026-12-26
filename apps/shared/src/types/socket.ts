@@ -32,3 +32,11 @@ export interface ServerToClientEvents {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet
 export interface ClientToServerEvents {}
+
+/** Any server event as a `{ event, payload }` pair, for handling them in one switch. */
+export type RealtimeEvent = {
+  [E in keyof ServerToClientEvents]: {
+    event: E;
+    payload: Parameters<ServerToClientEvents[E]>[0];
+  };
+}[keyof ServerToClientEvents];

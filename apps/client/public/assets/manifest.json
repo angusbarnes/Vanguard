@@ -25,5 +25,16 @@
       "gold": 2,
       "wood": 3
     }
+  },
+  "buildings": {
+    "image": "buildings/buildings.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "capital": 0,
+      "mine": 1,
+      "lumbermill": 2,
+      "under_construction": 3
+    }
   }
 }

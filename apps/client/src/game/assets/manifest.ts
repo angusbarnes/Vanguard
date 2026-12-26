@@ -17,13 +17,19 @@ export const assetManifestSchema = z.object({
   tileSize: z.number().int().positive(),
   terrain: sheetSchema,
   resources: sheetSchema,
+  /** One frame per building type, plus CONSTRUCTION_FRAME. */
+  buildings: sheetSchema,
 });
 
 export type AssetManifest = z.infer<typeof assetManifestSchema>;
+
+/** Drawn instead of a building until it is finished. */
+export const CONSTRUCTION_FRAME = 'under_construction';
 
 export const ASSET_BASE = '/assets/';
 export const MANIFEST_KEY = 'asset-manifest';
 export const TEXTURES = {
   terrain: 'terrain-tiles',
   resources: 'resource-icons',
+  buildings: 'building-sprites',
 } as const;

@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
-import { MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
-import type { GameBridge, TileCoordinate } from '../bridge';
+import { gameTimeAt, type GameClock } from '@vanguard/game-engine';
+import { CONSTRUCTION_FRAME, MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
+import type { GameBridge, MapBuilding, TileCoordinate } from '../bridge';
 import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 
@@ -10,11 +11,25 @@ export const REGISTRY_BRIDGE = 'game-bridge';
 /** Below this zoom the map is simplified: resource icons are hidden (spec 17.2). */
 const RESOURCE_ICON_MIN_ZOOM = 0.5;
 
-const DEPTH = { terrain: 0, resources: 10, hover: 20, selection: 30 } as const;
+const DEPTH = {
+  terrain: 0,
+  resources: 10,
+  regions: 12,
+  buildings: 15,
+  flags: 16,
+  progress: 17,
+  hover: 20,
+  selection: 30,
+} as const;
+
+const OWN_COLOUR = 0xd9b45a;
+const RIVAL_COLOUR = 0xd0553f;
+const PROGRESS_REDRAW_MS = 500;
+const MIN_FLAG_PIXELS = 9;
 
 /**
- * The world map: terrain tilemap, resource deposit markers, hover and
- * selection highlights. Purely presentational: it renders the server's
+ * The world map: terrain tilemap, resource deposit markers, buildings, capital
+ * regions, hover and selection highlights. Purely presentational: it renders the server's
  * snapshot and reports what the player points at; it decides nothing.
  */
 export class WorldScene extends Phaser.Scene {
@@ -23,11 +38,18 @@ export class WorldScene extends Phaser.Scene {
   private tileSize = 32;
   private cameraController!: CameraController;
   private resourceLayer!: Phaser.GameObjects.Container;
+  private buildingLayer!: Phaser.GameObjects.Container;
+  private regionLines!: Phaser.GameObjects.Graphics;
+  private flags!: Phaser.GameObjects.Graphics;
+  private progressBars!: Phaser.GameObjects.Graphics;
   private hoverBox!: Phaser.GameObjects.Graphics;
   private selectionBox!: Phaser.GameObjects.Graphics;
   private hovered: TileCoordinate | null = null;
   private selected: TileCoordinate | null = null;
   private showResources = true;
+  private buildings: readonly MapBuilding[] = [];
+  private clock: GameClock | null = null;
+  private sinceProgressDrawn = 0;
   private unsubscribers: (() => void)[] = [];
 
   constructor() {
@@ -42,6 +64,10 @@ export class WorldScene extends Phaser.Scene {
 
     this.createTerrain(manifest);
     this.createResources(manifest);
+    this.regionLines = this.add.graphics().setDepth(DEPTH.regions);
+    this.buildingLayer = this.add.container(0, 0).setDepth(DEPTH.buildings);
+    this.flags = this.add.graphics().setDepth(DEPTH.flags);
+    this.progressBars = this.add.graphics().setDepth(DEPTH.progress);
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
 
@@ -69,6 +95,14 @@ export class WorldScene extends Phaser.Scene {
         this.showResources = show;
         this.updateResourceVisibility();
       }),
+      this.bridge.on('view.buildings', (buildings) => {
+        this.buildings = buildings;
+        this.drawBuildings(manifest);
+      }),
+      this.bridge.on('view.clock', (clock) => {
+        this.clock = clock;
+        this.drawProgress();
+      }),
       this.bridge.on('view.zoomStep', (direction) => this.cameraController.zoomStep(direction)),
       this.bridge.on('view.reset', () => this.cameraController.reset()),
       this.bridge.on('view.select', (tile) => {
@@ -86,6 +120,8 @@ export class WorldScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
+    this.sinceProgressDrawn += delta;
+    if (this.sinceProgressDrawn >= PROGRESS_REDRAW_MS) this.drawProgress();
   }
 
   private createTerrain(manifest: AssetManifest): void {
@@ -128,6 +164,68 @@ export class WorldScene extends Phaser.Scene {
         if (!single) icon.setScale(0.8);
         this.resourceLayer.add(icon);
       });
+    }
+  }
+
+  private drawBuildings(manifest: AssetManifest): void {
+    this.buildingLayer.removeAll(true);
+    const t = this.tileSize;
+    for (const b of this.buildings) {
+      const frame =
+        manifest.buildings.frames[b.underConstruction ? CONSTRUCTION_FRAME : b.buildingType];
+      const { x, y } = this.tileCentre(b);
+      if (frame !== undefined) {
+        this.buildingLayer.add(this.add.image(x, y, TEXTURES.buildings, frame));
+      }
+    }
+    this.drawRegions();
+    this.drawFlags();
+    this.drawProgress();
+  }
+
+  /**
+   * Owner flag in each building's corner. It never gets smaller than
+   * MIN_FLAG_PIXELS on screen, so buildings stay visible on the zoomed-out map,
+   * and it also marks buildings that have no art yet.
+   */
+  private drawFlags(): void {
+    const g = this.flags.clear();
+    const zoom = this.cameras.main.zoom;
+    const size = Math.max(7, MIN_FLAG_PIXELS / zoom);
+    const border = 1 / Math.min(1, zoom);
+    for (const b of this.buildings) {
+      const right = (b.x + 1) * this.tileSize - 1;
+      const top = b.y * this.tileSize + 1;
+      g.fillStyle(0x1b1a12, 1).fillRect(right - size, top, size, size);
+      g.fillStyle(b.own ? OWN_COLOUR : RIVAL_COLOUR, 1);
+      g.fillRect(right - size + border, top + border, size - 2 * border, size - 2 * border);
+    }
+  }
+
+  private drawRegions(): void {
+    const g = this.regionLines.clear();
+    for (const b of this.buildings) {
+      if (b.radius === null) continue;
+      const { x, y } = this.tileCentre(b);
+      const colour = b.own ? OWN_COLOUR : RIVAL_COLOUR;
+      g.fillStyle(colour, 0.08).fillCircle(x, y, b.radius * this.tileSize);
+      g.lineStyle(1.5 / this.cameras.main.zoom, colour, 0.7);
+      g.strokeCircle(x, y, b.radius * this.tileSize);
+    }
+  }
+
+  private drawProgress(): void {
+    this.sinceProgressDrawn = 0;
+    const g = this.progressBars.clear();
+    if (!this.clock) return;
+    const now = gameTimeAt(this.clock, performance.now());
+    const t = this.tileSize;
+    for (const b of this.buildings) {
+      if (!b.underConstruction) continue;
+      const total = Math.max(1, b.completesAt - b.startedAt);
+      const done = Phaser.Math.Clamp((now - b.startedAt) / total, 0, 1);
+      g.fillStyle(0x1b1a12, 0.9).fillRect(b.x * t + 3, b.y * t + t - 6, t - 6, 4);
+      g.fillStyle(0x7fc47a, 1).fillRect(b.x * t + 4, b.y * t + t - 5, (t - 8) * done, 2);
     }
   }
 
@@ -179,6 +277,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawBox(this.hoverBox, this.hovered, 0xffffff, 0.6, 1);
     this.drawBox(this.selectionBox, this.selected, 0xd9b45a, 1, 2);
     this.updateResourceVisibility();
+    this.drawRegions();
+    this.drawFlags();
     this.bridge.emit('camera.zoomed', zoom);
   }
 

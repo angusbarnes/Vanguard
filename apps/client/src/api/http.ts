@@ -18,7 +18,7 @@ export class ApiRequestError extends Error {
  * development), so the httpOnly session cookie is sent automatically.
  */
 export async function apiRequest<T>(
-  method: 'GET' | 'POST' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<T> {

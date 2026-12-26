@@ -1,4 +1,9 @@
-import type { TileBounds, TileDetail, WorldSummary, WorldTilesResponse } from '@vanguard/shared';
+import type {
+  PublicBuildingListResponse,
+  TileBounds,
+  WorldSummary,
+  WorldTilesResponse,
+} from '@vanguard/shared';
 import { apiRequest } from './http';
 
 export function fetchWorld(): Promise<WorldSummary> {
@@ -17,6 +22,6 @@ export function fetchWorldTiles(bounds?: TileBounds): Promise<WorldTilesResponse
   return apiRequest<WorldTilesResponse>('GET', `/api/world/tiles${query}`);
 }
 
-export function fetchTileDetail(x: number, y: number): Promise<TileDetail> {
-  return apiRequest<TileDetail>('GET', `/api/world/tiles/${x}/${y}`);
+export function fetchWorldBuildings(): Promise<PublicBuildingListResponse> {
+  return apiRequest<PublicBuildingListResponse>('GET', '/api/world/buildings');
 }

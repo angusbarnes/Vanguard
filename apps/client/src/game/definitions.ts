@@ -1,26 +1,26 @@
-import {
-  ABUNDANCE_GRADE_DEFINITIONS,
-  RESOURCE_DEFINITIONS,
-  TERRAIN_DEFINITIONS,
-  type AbundanceGradeDefinition,
-  type ResourceDefinition,
-  type TerrainDefinition,
-} from '@vanguard/shared';
+import { loadDefaultDefinitions } from '@vanguard/game-engine';
+import type { TerrainDefinition } from '@vanguard/shared';
 
-/** Display lookups for definition ids. Falls back to the raw id for unknown data. */
-const terrainById = new Map<string, TerrainDefinition>(TERRAIN_DEFINITIONS.map((d) => [d.id, d]));
-const resourceById = new Map<string, ResourceDefinition>(
-  RESOURCE_DEFINITIONS.map((d) => [d.id, d]),
-);
-const gradeById = new Map<string, AbundanceGradeDefinition>(
-  ABUNDANCE_GRADE_DEFINITIONS.map((d) => [d.id, d]),
-);
+/**
+ * The same definitions the server uses, for display and for previewing rules
+ * (is this placement valid, how much has been produced). The server's answer
+ * is always the one that counts.
+ */
+export const definitions = loadDefaultDefinitions();
 
-export const terrainDefinition = (id: string) => terrainById.get(id);
-export const terrainName = (id: string) => terrainById.get(id)?.name ?? id;
-export const resourceName = (id: string) => resourceById.get(id)?.name ?? id;
-export const gradeDefinition = (id: string) => gradeById.get(id);
-export const gradeName = (id: string) => gradeById.get(id)?.name ?? id;
+/** Display lookups. Fall back to the raw id for data this client does not know. */
+export const terrainDefinition = (id: string) => definitions.terrain.get(id);
+export const terrainName = (id: string) => definitions.terrain.get(id)?.name ?? id;
+export const resourceName = (id: string) => definitions.resources.get(id)?.name ?? id;
+export const gradeDefinition = (id: string) => definitions.abundanceGrades.get(id);
+export const gradeName = (id: string) => definitions.abundanceGrades.get(id)?.name ?? id;
+export const buildingDefinition = (id: string) => definitions.buildings.get(id);
+export const buildingName = (id: string) => definitions.buildings.get(id)?.name ?? id;
+/** Name of any asset, whether a resource or a building. */
+export const assetName = (id: string) =>
+  definitions.resources.get(id)?.name ?? definitions.buildings.get(id)?.name ?? id;
+
+export const RESOURCE_IDS = [...definitions.resources.keys()];
 
 export const CONSTRUCTION_POLICY_LABEL: Record<TerrainDefinition['constructionPolicy'], string> = {
   general: 'Most buildings can be built here',

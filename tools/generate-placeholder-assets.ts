@@ -6,6 +6,7 @@
  * Outputs (overwritten):
  *   apps/client/public/assets/tiles/terrain.png     one 32x32 tile per terrain
  *   apps/client/public/assets/icons/resources.png   one 16x16 icon per resource
+ *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
@@ -15,7 +16,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RESOURCE_DEFINITIONS, TERRAIN_DEFINITIONS } from '@vanguard/shared';
+import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, TERRAIN_DEFINITIONS } from '@vanguard/shared';
 import { createRandom } from '@vanguard/game-engine';
 import { hex, PixelCanvas, type Rgba } from './png';
 
@@ -131,6 +132,58 @@ RESOURCE_DEFINITIONS.forEach((resource, i) => {
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/icons/resources.png'), iconSheet);
 
+// --- Building sprites (transparent background, drawn over terrain) ---
+const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
+  capital: (c, ox) => {
+    c.fillRect(ox + 3, 12, 26, 17, hex('#2b2620'));
+    c.fillRect(ox + 4, 13, 24, 15, hex('#c9bfa8'));
+    for (const x of [3, 12, 21]) {
+      c.fillRect(ox + x, 5, 8, 23, hex('#2b2620'));
+      c.fillRect(ox + x + 1, 8, 6, 19, hex('#ded5bf'));
+      c.fillTriangle(ox + x, 8, ox + x + 4, 1, ox + x + 8, 8, hex('#8c3b3b'));
+    }
+    c.fillRect(ox + 13, 20, 6, 8, hex('#4a3424'));
+  },
+  mine: (c, ox) => {
+    c.fillTriangle(ox + 2, 28, ox + 16, 5, ox + 30, 28, hex('#2b2620'));
+    c.fillTriangle(ox + 4, 27, ox + 16, 7, ox + 28, 27, hex('#77706a'));
+    c.fillRect(ox + 10, 16, 12, 12, hex('#6b4a2b'));
+    c.fillRect(ox + 12, 18, 8, 10, hex('#15120f'));
+    c.fillRect(ox + 9, 14, 14, 2, hex('#8b5a2b'));
+  },
+  lumbermill: (c, ox) => {
+    c.fillRect(ox + 4, 14, 19, 14, hex('#2b2620'));
+    c.fillRect(ox + 5, 15, 17, 12, hex('#a8733f'));
+    c.fillTriangle(ox + 2, 15, ox + 13, 5, ox + 25, 15, hex('#5a3620'));
+    c.fillRect(ox + 10, 19, 6, 8, hex('#4a2f1a'));
+    for (const [x, y] of [
+      [25, 25],
+      [28, 25],
+      [26, 21],
+    ] as const) {
+      c.fillCircle(ox + x, y, 3, hex('#3b2513'));
+      c.fillCircle(ox + x, y, 2, hex('#c8955a'));
+    }
+  },
+};
+const CONSTRUCTION_FRAME = 'under_construction';
+const buildingSheet = new PixelCanvas(TILE * (BUILDING_DEFINITIONS.length + 1), TILE);
+const buildingFrames: Record<string, number> = {};
+BUILDING_DEFINITIONS.forEach((building, i) => {
+  const paint = buildingPainters[building.id];
+  if (!paint) throw new Error(`No placeholder painter for building "${building.id}"`);
+  paint(buildingSheet, i * TILE);
+  buildingFrames[building.id] = i;
+});
+{
+  const ox = BUILDING_DEFINITIONS.length * TILE;
+  buildingSheet.fillRect(ox + 4, 26, 24, 3, hex('#6b4a2b'));
+  for (const x of [5, 15, 25]) buildingSheet.fillRect(ox + x, 6, 2, 22, hex('#c8955a'));
+  for (const y of [8, 17]) buildingSheet.fillRect(ox + 4, y, 24, 2, hex('#a8733f'));
+  buildingFrames[CONSTRUCTION_FRAME] = BUILDING_DEFINITIONS.length;
+}
+writePng(resolve(ROOT, 'apps/client/public/assets/buildings/buildings.png'), buildingSheet);
+
 // --- Manifest (client) ---
 writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
   $comment:
@@ -148,6 +201,12 @@ writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
     frameWidth: ICON,
     frameHeight: ICON,
     frames: resourceFrames,
+  },
+  buildings: {
+    image: 'buildings/buildings.png',
+    frameWidth: TILE,
+    frameHeight: TILE,
+    frames: buildingFrames,
   },
 });
 

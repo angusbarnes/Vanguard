@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'react';
-import type { TileDetail } from '@vanguard/shared';
-import { fetchTileDetail } from '../api/world';
 import type { TileCoordinate } from '../game/bridge';
 import {
   CONSTRUCTION_POLICY_LABEL,
@@ -10,37 +7,31 @@ import {
   terrainDefinition,
   terrainName,
 } from '../game/definitions';
+import type { WorldMapData } from '../game/map/WorldMapData';
+import type { GameState } from '../state/useGame';
+import { ResourceDot } from './Assets';
+import { BuildingDetails } from './BuildingDetails';
+import { BuildMenu } from './BuildMenu';
 
 interface TilePanelProps {
   tile: TileCoordinate;
+  world: WorldMapData;
+  game: GameState;
+  playerId: string;
   onClose: () => void;
 }
 
-type State =
-  | { status: 'loading' }
-  | { status: 'loaded'; detail: TileDetail }
-  | { status: 'error'; message: string };
-
-/**
- * Inspector for the selected tile. Details come from the server, the authority
- * on world state. Render with `key` set to the tile so each tile starts fresh.
- */
-export function TilePanel({ tile, onClose }: TilePanelProps) {
-  const [state, setState] = useState<State>({ status: 'loading' });
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchTileDetail(tile.x, tile.y)
-      .then((detail) => !cancelled && setState({ status: 'loaded', detail }))
-      .catch((error: Error) => !cancelled && setState({ status: 'error', message: error.message }));
-    return () => {
-      cancelled = true;
-    };
-  }, [tile.x, tile.y]);
+/** Inspector for the selected tile. */
+export function TilePanel({ tile, world, game, playerId, onClose }: TilePanelProps) {
+  const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
+  const terrain = terrainDefinition(terrainId);
+  const deposits = world.depositsAt(tile.x, tile.y);
+  const building = game.worldBuildings.find((b) => b.x === tile.x && b.y === tile.y);
+  const owned = building && game.ownBuildings.find((b) => b.id === building.id);
 
   return (
     <aside className="inspector" aria-label="Selected tile">
-      <header className="inspector-header">
+      <header className="panel-header">
         <h2>
           Tile ({tile.x}, {tile.y})
         </h2>
@@ -49,49 +40,45 @@ export function TilePanel({ tile, onClose }: TilePanelProps) {
         </button>
       </header>
 
-      {state.status === 'loading' && <p className="muted">Loading…</p>}
-      {state.status === 'error' && <p className="form-error">{state.message}</p>}
-      {state.status === 'loaded' && <TileDetails detail={state.detail} />}
-    </aside>
-  );
-}
+      {building && (
+        <section>
+          <h3>Building</h3>
+          <BuildingDetails building={building} owned={owned} game={game} />
+        </section>
+      )}
 
-function TileDetails({ detail }: { detail: TileDetail }) {
-  const terrain = terrainDefinition(detail.terrainId);
-  return (
-    <>
       <section>
         <h3>Terrain</h3>
-        <p className="terrain-name">{terrainName(detail.terrainId)}</p>
-        {terrain && <p className="muted">{terrain.description}</p>}
-        {terrain && <p className="note">{CONSTRUCTION_POLICY_LABEL[terrain.constructionPolicy]}</p>}
+        <p className="terrain-name">{terrainName(terrainId)}</p>
+        {terrain && !building && (
+          <p className="muted">{CONSTRUCTION_POLICY_LABEL[terrain.constructionPolicy]}</p>
+        )}
       </section>
 
-      <section>
-        <h3>Resource deposits</h3>
-        {detail.deposits.length === 0 ? (
-          <p className="muted">None</p>
-        ) : (
+      {deposits.length > 0 && (
+        <section>
+          <h3>Resource deposits</h3>
           <ul className="deposit-list">
-            {detail.deposits.map((d) => (
+            {deposits.map((d) => (
               <li key={d.resourceId}>
-                <span className={`resource-dot resource-${d.resourceId}`} />
+                <ResourceDot id={d.resourceId} />
                 <span className="deposit-name">{resourceName(d.resourceId)}</span>
                 <span className={`grade grade-${d.abundanceGradeId}`}>
-                  {gradeName(d.abundanceGradeId)}
-                  {gradeDefinition(d.abundanceGradeId) &&
-                    ` ×${gradeDefinition(d.abundanceGradeId)?.productionMultiplier}`}
+                  {gradeName(d.abundanceGradeId)} ×
+                  {gradeDefinition(d.abundanceGradeId)?.productionMultiplier}
                 </span>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section>
-        <h3>Buildings</h3>
-        <p className="muted">Construction arrives in Milestone 3.</p>
-      </section>
-    </>
+      {!building && terrain?.constructionPolicy !== 'none' && (
+        <section>
+          <h3>Build</h3>
+          <BuildMenu tile={tile} world={world} game={game} playerId={playerId} />
+        </section>
+      )}
+    </aside>
   );
 }

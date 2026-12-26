@@ -26,14 +26,10 @@ export class BootScene extends Phaser.Scene {
     const manifest = parsed.data;
     this.registry.set(MANIFEST_KEY, manifest);
 
-    this.load.spritesheet(TEXTURES.terrain, manifest.terrain.image, {
-      frameWidth: manifest.terrain.frameWidth,
-      frameHeight: manifest.terrain.frameHeight,
-    });
-    this.load.spritesheet(TEXTURES.resources, manifest.resources.image, {
-      frameWidth: manifest.resources.frameWidth,
-      frameHeight: manifest.resources.frameHeight,
-    });
+    for (const sheet of ['terrain', 'resources', 'buildings'] as const) {
+      const { image, frameWidth, frameHeight } = manifest[sheet];
+      this.load.spritesheet(TEXTURES[sheet], image, { frameWidth, frameHeight });
+    }
     this.load.once(Phaser.Loader.Events.COMPLETE, () => this.scene.start('world'));
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) =>
       this.showError(`Could not load ${file.src}`),

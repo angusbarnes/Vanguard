@@ -1,25 +1,44 @@
-/**
- * Main menu (spec 17.1). Sections are placeholders until their milestones land.
- */
-const SECTIONS = [
-  { label: 'Buildings', milestone: 3 },
-  { label: 'Economy', milestone: 3 },
+export type NavSection = 'map' | 'buildings' | 'economy';
+
+const SECTIONS: readonly { id: NavSection; label: string }[] = [
+  { id: 'map', label: 'World map' },
+  { id: 'buildings', label: 'Buildings' },
+  { id: 'economy', label: 'Economy' },
+];
+
+/** Placeholders until their milestones land. */
+const UPCOMING = [
   { label: 'Research', milestone: 4 },
   { label: 'Military', milestone: 5 },
   { label: 'Trading', milestone: 8 },
 ] as const;
 
-export function SideNav() {
+/** Main menu (spec 17.1). */
+export function SideNav({
+  active,
+  onSelect,
+}: {
+  active: NavSection;
+  onSelect: (section: NavSection) => void;
+}) {
   return (
     <nav className="side-nav" aria-label="Main menu">
-      <button type="button" className="nav-item active" aria-current="page">
-        World map
-      </button>
       {SECTIONS.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className={s.id === active ? 'nav-item active' : 'nav-item'}
+          aria-current={s.id === active ? 'page' : undefined}
+          onClick={() => onSelect(s.id)}
+        >
+          {s.label}
+        </button>
+      ))}
+      {UPCOMING.map((s) => (
         <button
           key={s.label}
           type="button"
-          className="nav-item"
+          className="nav-item upcoming"
           disabled
           title={`Arrives in Milestone ${s.milestone}`}
         >

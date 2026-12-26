@@ -1,11 +1,18 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { CurrentPlayer } from '@vanguard/shared';
+import { ResourceBar } from '../components/Assets';
+import { BuildingsPanel } from '../components/BuildingsPanel';
+import { EconomyPanel } from '../components/EconomyPanel';
+import { GameClockDisplay } from '../components/GameClockDisplay';
 import { MapStatusBar } from '../components/MapStatusBar';
-import { SideNav } from '../components/SideNav';
+import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
+import { buildingDefinition } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
-import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
+import type { ConnectionStatus } from '../sockets/useRealtime';
 import { useAuth } from '../state/auth';
+import { useGame, type GameState } from '../state/useGame';
 import { useWorld } from '../state/useWorld';
 
 // Phaser is large (~1 MB); load it only once the player is logged in.
@@ -19,18 +26,23 @@ const STATUS_LABEL: Record<ConnectionStatus, string> = {
   disconnected: 'Disconnected',
 };
 
+export function GameScreen() {
+  const { player } = useAuth();
+  // Keyed so that switching accounts never shows the previous player's state.
+  return player && <GameShell key={player.id} player={player} />;
+}
+
 /**
  * Main application shell for a logged-in player (spec 17.1): player bar on
- * top, main menu on the left, world map in the centre, inspector on the right
+ * top, main menu on the left, world map in the centre with floating panels,
  * and a status bar underneath.
  */
-export function GameScreen() {
-  const { player, logout, retry } = useAuth();
-  const realtime = useRealtime(Boolean(player), retry);
+function GameShell({ player }: { player: CurrentPlayer }) {
+  const { logout, retry } = useAuth();
   const world = useWorld();
+  const game = useGame(player.id, retry);
+  const [section, setSection] = useState<NavSection>('map');
   const [loggingOut, setLoggingOut] = useState(false);
-
-  if (!player) return null;
 
   const onLogout = async () => {
     setLoggingOut(true);
@@ -46,13 +58,15 @@ export function GameScreen() {
       <header className="hud">
         <span className="brand small">Vanguard</span>
         {world.status === 'ready' && <span className="world-name">{world.world.summary.name}</span>}
+        <ResourceBar balances={game.balances} />
         <span className="hud-spacer" />
+        {game.clock && <GameClockDisplay clock={game.clock} isAdmin={player.role === 'admin'} />}
         <span
-          className={`connection ${realtime.status}`}
+          className={`connection ${game.connection}`}
           title="Real-time connection to the server"
         >
           <span className="dot" />
-          {STATUS_LABEL[realtime.status]}
+          {STATUS_LABEL[game.connection]}
         </span>
         <span className="player-name">
           {player.displayName}
@@ -64,7 +78,7 @@ export function GameScreen() {
       </header>
 
       <div className="game-body">
-        <SideNav />
+        <SideNav active={section} onSelect={setSection} />
         {world.status === 'loading' && <div className="map-area splash">Loading world…</div>}
         {world.status === 'error' && (
           <div className="map-area splash">
@@ -74,19 +88,44 @@ export function GameScreen() {
             </button>
           </div>
         )}
-        {world.status === 'ready' && <WorldView world={world.world} />}
+        {world.status === 'ready' && (
+          <WorldView
+            world={world.world}
+            game={game}
+            playerId={player.id}
+            section={section}
+            onClosePanel={() => setSection('map')}
+          />
+        )}
+      </div>
+
+      <div className="toasts" role="status">
+        {game.toasts.map((t) => (
+          <div key={t.id} className="toast">
+            {t.message}
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-/** Map, inspector and status bar, wired together through the GameBridge. */
-function WorldView({ world }: { world: WorldMapData }) {
+interface WorldViewProps {
+  world: WorldMapData;
+  game: GameState;
+  playerId: string;
+  section: NavSection;
+  onClosePanel: () => void;
+}
+
+/** Map, panels and status bar, wired together through the GameBridge. */
+function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewProps) {
   const bridge = useMemo(() => new GameBridge(), []);
   const [hovered, setHovered] = useState<TileCoordinate | null>(null);
   const [selected, setSelected] = useState<TileCoordinate | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
+  const { worldBuildings, clock } = game;
 
   useEffect(() => {
     const offs = [
@@ -101,9 +140,33 @@ function WorldView({ world }: { world: WorldMapData }) {
     bridge.emit('view.showResources', showResources);
   }, [bridge, showResources]);
 
-  const clearSelection = () => {
-    setSelected(null);
-    bridge.emit('view.select', null);
+  useEffect(() => {
+    bridge.emit(
+      'view.buildings',
+      worldBuildings.map((b) => ({
+        id: b.id,
+        buildingType: b.buildingType,
+        x: b.x,
+        y: b.y,
+        own: b.ownerId === playerId,
+        underConstruction: b.status === 'under_construction',
+        startedAt: Date.parse(b.constructionStartedAt),
+        completesAt: Date.parse(b.constructionCompletesAt),
+        radius:
+          (b.status === 'active' &&
+            buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||
+          null,
+      })),
+    );
+  }, [bridge, worldBuildings, playerId]);
+
+  useEffect(() => {
+    if (clock) bridge.emit('view.clock', clock);
+  }, [bridge, clock]);
+
+  const selectTile = (tile: TileCoordinate | null) => {
+    setSelected(tile);
+    bridge.emit('view.select', tile);
   };
 
   return (
@@ -122,8 +185,19 @@ function WorldView({ world }: { world: WorldMapData }) {
           onReset={() => bridge.emit('view.reset', undefined)}
         />
       </div>
+      {section === 'buildings' && (
+        <BuildingsPanel game={game} onShowTile={selectTile} onClose={onClosePanel} />
+      )}
+      {section === 'economy' && <EconomyPanel balances={game.balances} onClose={onClosePanel} />}
       {selected && (
-        <TilePanel key={`${selected.x},${selected.y}`} tile={selected} onClose={clearSelection} />
+        <TilePanel
+          key={`${selected.x},${selected.y}`}
+          tile={selected}
+          world={world}
+          game={game}
+          playerId={playerId}
+          onClose={() => selectTile(null)}
+        />
       )}
     </div>
   );

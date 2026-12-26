@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@vanguard/game-engine": "workspace:*",
     "@vanguard/shared": "workspace:*",
     "phaser": "4.3.0",
     "react": "19.3.1",
