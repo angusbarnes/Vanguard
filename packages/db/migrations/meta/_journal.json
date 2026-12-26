@@ -15,6 +15,20 @@
       "when": 1797769368846,
       "tag": "0001_world_and_tiles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798282203324,
+      "tag": "0002_game_clock_and_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798282203928,
+      "tag": "0003_buildings_and_events",
+      "breakpoints": true
     }
   ]
 }

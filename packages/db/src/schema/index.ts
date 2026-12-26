@@ -2,3 +2,7 @@
 // (spec 18) together with a new migration (spec 23.4).
 export * from './players';
 export * from './world';
+export * from './clock';
+export * from './assets';
+export * from './buildings';
+export * from './events';

@@ -12,6 +12,8 @@ export type DbExecutor = Database | Transaction;
 
 export interface DatabaseConnection {
   db: Database;
+  /** Subscribes to a Postgres NOTIFY channel; reconnects automatically. Returns an unsubscribe function. */
+  listen: (channel: string, onMessage: (payload: string) => void) => Promise<() => Promise<void>>;
   /** Closes the underlying connection pool. */
   close: () => Promise<void>;
 }
@@ -30,6 +32,7 @@ export function createDatabase(
   const db = drizzle(client, { schema, casing: 'snake_case' });
   return {
     db,
+    listen: async (channel, onMessage) => (await client.listen(channel, onMessage)).unlisten,
     close: () => client.end({ timeout: 5 }),
   };
 }
