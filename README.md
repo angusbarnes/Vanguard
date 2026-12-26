@@ -6,6 +6,8 @@ Players share one persistent world where they build an economy on geographic res
 
 The full design is in [docs/specification.md](docs/specification.md). It is also the record of key design decisions; see its section 30 (edit log).
 
+**New to the code?** Start with the [developer guide](docs/developer-guide.md): architecture, database, APIs, and step-by-step tutorials.
+
 ## Stack
 
 TypeScript throughout · React + Phaser 4 + Vite (client) · Fastify 5 + Socket.IO (server) · PostgreSQL 18 + Drizzle ORM · Zod · Vitest · pnpm workspaces · Docker Compose.
@@ -25,7 +27,7 @@ maps/
 tools/           Placeholder-art and map generation scripts
 tests/
   integration/   Tests against a real PostgreSQL test database
-docs/            Specification / design manual
+docs/            Specification / design manual, developer guide, milestone notes
 ```
 
 ## Getting started

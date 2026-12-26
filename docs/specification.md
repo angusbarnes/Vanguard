@@ -2554,7 +2554,7 @@ GET  /api/buildings/:id/inventory
 
 The destroy operation is initially available only for valid capital siege outcomes and administrative actions.
 
-**Implementation (Milestone 3).** Players only ever see their own buildings here; anyone else's id is a 404.
+**Implementation (Milestone 3).** `GET /api/buildings` lists only the player's own buildings. `GET /api/buildings/:id` on another player's building returns `{ owned: false, building }` with the public fields only. Its inventory and collect routes answer 404.
 
 | Route | Purpose |
 |---|---|
@@ -3285,6 +3285,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-26 | Docs | 20.3 | Corrected: another player's building id returns its public fields, not a 404. Behaviour is unchanged. |
 | 2026-12-26 | M3 | 3.3 | Client may use game-engine for display only; wall-clock ban extended to the server's rule modules. |
 | 2026-12-26 | M3 | 5.4 | New section: game clock implementation, timestamp convention, speed limits, client synchronisation. |
 | 2026-12-26 | M3 | 6.5, 6.6 | Placement rules in detail (one building per deposit, circular protection, serialised construction); `world:import --replace` refused once a world is in use. |
