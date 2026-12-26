@@ -3128,36 +3128,36 @@ I would resist introducing abstractions for hypothetical future systems unless t
 The initial development should focus on making a small world economically and militarily interesting, rather than making a large number of systems.
 
 **The ultimate test of the MVP is whether a handful of players can create their own interesting economic and military situations using these relatively simple mechanics, without the game needing to tell them what to do.**
-
----
-
-# 30. Edit log
-
-Changes to this specification, newest first. Each entry notes the sections affected. Design decisions are written into the relevant sections themselves; this log is the index.
-
-| Date | Milestone | Sections | Change |
-|---|---|---|---|
+
+---
+
+# 30. Edit log
+
+Changes to this specification, newest first. Each entry notes the sections affected. Design decisions are written into the relevant sections themselves; this log is the index.
+
+| Date | Milestone | Sections | Change |
+|---|---|---|---|
 | 2026-12-20 | M2 | 6.6 | New section: map source of truth, procedural generator algorithm, Tiled conventions, validation and import workflow. |
 | 2026-12-20 | M2 | 17.6, 17.7 | New sections: provisional art conventions and asset manifest; map client implementation (layout, GameBridge, camera, selection, low-zoom simplification). |
 | 2026-12-20 | M2 | 18.2 | World table implementation notes: world `key`, text definition keys, `resource_id` in place of `asset_definition_id`, claims deferred. |
 | 2026-12-20 | M2 | 20.2 | World API implementation, snapshot encoding, bounding-box rules and errors. |
 | 2026-12-20 | M2 | 26 | Milestone 2 marked complete. |
-| 2026-12-20 | M1 | 3.1 | Recorded adopted versions; TypeScript 6.0 instead of 7 (typescript-eslint compatibility); internal packages consumed as TypeScript source, no build step. |
-| 2026-12-20 | M1 | 3.3 | Documented the implemented package layout and dependency rules; database code in `packages/db`; seeds in the server; lint-enforced game-engine isolation and `Date.now()` ban. |
-| 2026-12-20 | M1 | 6.2, 6.3 | Defined the terrain definition format (`constructionPolicy`, `naturalResources`), abundance grades with production multipliers, and start-up validation of all definitions. |
-| 2026-12-20 | M1 | 18.1 | Documented the implemented player tables: case-insensitive unique usernames, `role` and `status` enums, self-describing `password_hash`, new `sessions` table. |
-| 2026-12-20 | M1 | 19.3 | Worker periodic task runner and session purge task. |
-| 2026-12-20 | M1 | 20, 20.1 | API error envelope and conventions; health endpoint; session design; development-only plain-text password storage with a ready scrypt path; admin seed. |
-| 2026-12-20 | M1 | 21 | Socket.IO cookie authentication, session rooms, `session.ready` event, shared typed event maps, dev proxy topology. |
-| 2026-12-20 | M1 | 23.4 | Drizzle Kit's `0000_` migration numbering. |
-| 2026-12-20 | M1 | 25.3 | Development database on port 5433, test database, environment configuration, `API_HOST`/`API_PORT`. |
-| 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
-
-## 30.1 Open questions
-
-- **Automatic collection before capitals (M3 vs M7).** Milestone 3 includes automatic collection, but section 8.3 ties it to a capital's radius, and capitals arrive in Milestone 7. Before Milestone 3, decide whether to bring a minimal capital forward, or to ship M3 with manual collection only plus a temporary rule.
-- **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
+| 2026-12-20 | M1 | 3.1 | Recorded adopted versions; TypeScript 6.0 instead of 7 (typescript-eslint compatibility); internal packages consumed as TypeScript source, no build step. |
+| 2026-12-20 | M1 | 3.3 | Documented the implemented package layout and dependency rules; database code in `packages/db`; seeds in the server; lint-enforced game-engine isolation and `Date.now()` ban. |
+| 2026-12-20 | M1 | 6.2, 6.3 | Defined the terrain definition format (`constructionPolicy`, `naturalResources`), abundance grades with production multipliers, and start-up validation of all definitions. |
+| 2026-12-20 | M1 | 18.1 | Documented the implemented player tables: case-insensitive unique usernames, `role` and `status` enums, self-describing `password_hash`, new `sessions` table. |
+| 2026-12-20 | M1 | 19.3 | Worker periodic task runner and session purge task. |
+| 2026-12-20 | M1 | 20, 20.1 | API error envelope and conventions; health endpoint; session design; development-only plain-text password storage with a ready scrypt path; admin seed. |
+| 2026-12-20 | M1 | 21 | Socket.IO cookie authentication, session rooms, `session.ready` event, shared typed event maps, dev proxy topology. |
+| 2026-12-20 | M1 | 23.4 | Drizzle Kit's `0000_` migration numbering. |
+| 2026-12-20 | M1 | 25.3 | Development database on port 5433, test database, environment configuration, `API_HOST`/`API_PORT`. |
+| 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
+
+## 30.1 Open questions
+
+- **Automatic collection before capitals (M3 vs M7).** Milestone 3 includes automatic collection, but section 8.3 ties it to a capital's radius, and capitals arrive in Milestone 7. Before Milestone 3, decide whether to bring a minimal capital forward, or to ship M3 with manual collection only plus a temporary rule.
+- **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
 - **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside capitals in Milestone 7, or as a small add-on to Milestone 3. Not built in Milestone 2.
 - **Starting positions.** Nothing yet decides where a new player starts, or guarantees fair access to resources for 16 players. Needs a rule before buildings exist (see the Milestone 3 plan).
-- **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.
+- **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.
