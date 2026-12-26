@@ -1,7 +1,10 @@
 # Milestone 3 proposal: assets and buildings
 
-Status: **proposal, awaiting owner review** (written 2026-12-20, after Milestone 2).
-Nothing in this document has been implemented yet.
+Status: **approved and implemented, 2026-12-26** (written 2026-12-20). Kept as a historical record;
+[specification.md](specification.md) describes what was actually built and is the document to maintain.
+
+The owner accepted all recommendations (Q1 to Q7) with one change: automatic collection runs **once per game hour**
+instead of every 5 minutes, alongside manual "collect all" buttons.
 
 Spec sections this builds on: 5 (game clock), 6.5 (placement), 7 (buildings), 8 (production, inventory and collection), 9 (assets and ledger), 18.3/18.4/18.9 (tables), 19 (scheduler), 20.3/20.4 (API), 21 (realtime), 23.1 (transaction safety) and 24 (tests).
 

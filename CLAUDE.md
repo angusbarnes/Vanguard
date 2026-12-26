@@ -27,6 +27,7 @@ duplication". No stress tests or idempotency hardening for the MVP.
 
 ## Commands
 pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:seed | docker compose up -d db
+- `pnpm ledger:verify` audits all balances and ownership against the journal.
 - New migration: `pnpm db:generate --name <change>` (never edit an applied migration).
 - World: `pnpm map:generate` (writes maps/alpha-world/*.tmj), `pnpm world:import [--replace]`; db:seed imports it if missing.
 - Postgres runs on host port 5433 (dev db `vanguard`, test db `vanguard_test`).
@@ -46,7 +47,8 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 `pnpm assets:placeholder` (overwrites!). Presentation data stays in the client, never in shared definitions.
 
 ## Current status
-Milestones 1 (foundation) and 2 (world map) complete, 2026-12-20. Next: Milestone 3 (assets and buildings);
-the proposal is docs/milestone-3-plan.md and awaits the owner's review before work starts.
+Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26.
+Next: Milestone 4 (research and manufacturing), not started; ask the owner first.
+Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
 Open questions are tracked in spec 30.1.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.

@@ -258,10 +258,12 @@ The workspace packages are:
 | `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
 | `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
 | `@vanguard/server` | `apps/server` | Fastify API, Socket.IO, background worker, seed scripts | shared, game-engine, db |
-| `@vanguard/client` | `apps/client` | React UI and Phaser rendering | shared |
+| `@vanguard/client` | `apps/client` | React UI and Phaser rendering | shared, game-engine (display only) |
 
 - **Database code lives in `packages/db`**, not a top-level `database/` folder. The API server and the worker both import it, and making it a workspace package gives it its own dependencies and typecheck. Seeding lives in `apps/server/src/bootstrap/seed.ts` because seeds should go through the same domain services as players (e.g. account registration), not raw inserts.
 - **The game engine never imports UI, HTTP or database code.** An ESLint `no-restricted-imports` rule enforces this, and a `no-restricted-properties` rule bans `Date.now()` in the engine (rules receive game time from the caller).
+- **The client may run engine rules, for display only (Milestone 3).** It uses them to preview placement and to count production up between server updates. Sharing the code means the preview and the server cannot drift apart. The server still validates every command from its own data, and its answer is the only one that counts.
+- **Rule modules in the server may not read the wall clock.** ESLint bans `Date.now()` and `new Date()` without arguments in the server's assets, buildings, scheduler, clock and world modules. Real time enters only through the injected `WallClock`, so tests can control time.
 - **Presentation data stays in the client.** For example, placeholder terrain colours live in `apps/client/src/game/rendering`, not in the shared definitions.
 - **Tests:** unit tests sit next to the source as `*.test.ts`. Integration tests are in `tests/integration` and run against a real PostgreSQL test database (section 24.2).
 
@@ -418,6 +420,15 @@ This avoids relying on individual players' computer clocks.
 
 The server remains authoritative.
 
+## 5.4 Implementation (Milestone 3)
+
+- **One clock row per world** (`game_clocks`), holding the anchors from 5.1. The formula is a pure engine function (`gameTimeAt`). The row is read inside each command's own transaction and never cached, so the API and the worker always agree.
+- **Changing speed or pausing re-anchors the clock first.** Game time therefore never jumps, and never runs backwards.
+- **Game time starts equal to real time** when a world is created. At 1× without pauses it stays equal to it. After a speed-up it runs ahead permanently; there is no way to rewind.
+- **Which timestamps are which.** `created_at`, `updated_at`, `processed_at` and `retry_at` are real time, for auditing. Every other timestamp on a game table is game time.
+- **Speed limits:** 0.01× to 3600× (one game hour per real second). `INITIAL_GAME_SPEED` sets the speed of a newly created world.
+- **Client synchronisation:** the clock state arrives with `session.ready` on every connection and with `world.clock.changed`. The client anchors it to `performance.now()`, a monotonic timer, so a wrong or changing computer clock has no effect.
+
 # 6. World map and geography
 
 ## 6.1 Map structure
@@ -570,6 +581,13 @@ Buildings may otherwise be placed anywhere.
 
 Multiple buildings belonging to one player do not need to form a connected settlement.
 
+**Implementation (Milestone 3).** The rules are the pure engine function `validatePlacement`, which reports the first rule broken with a code and a message. The server runs it on every request, and the client runs it to explain why something cannot be built. Details:
+
+- **One building per tile, and one building per deposit.** Two mines cannot work the same iron deposit. A tile with two deposits still holds only one building.
+- **Deposit choice.** Mines need a deposit on their own tile. Lumbermills need a wood deposit on their own tile or one of the eight neighbours. If there is a choice, the player makes it.
+- **Capital protection** is a circle: a tile is protected when the straight-line distance between tile centres is at most the radius. It applies only to *active* capitals of *other* players. The protected areas of two rival capitals may overlap, as long as neither capital tile is inside the other's circle. Existing buildings are unaffected when a rival capital appears.
+- **Concurrency.** Construction commands in a world run one at a time (a lock on the world row), because protection depends on buildings on other tiles, which unique indexes cannot check. Partial unique indexes on tile and deposit are a second line of defence.
+
 ## 6.6 Map authoring, generation and import (Milestone 2)
 
 **Source of truth.** A world starts as a **Tiled map file** in the repository, `maps/<key>/<key>.tmj`, which is imported into the database once. After import the **database is authoritative**, and the file is only the starting point. Later world changes (admin edits, captured territory and so on) happen in the database, not in the file.
@@ -607,7 +625,7 @@ Errors list every offending tile, so they can be fixed in Tiled.
 
 **Import.**
 - `pnpm world:import [--key k] [--file f] [--replace]` writes the map into `worlds`, `world_tiles` and `tile_resource_deposits` in **one transaction**, so a failed import leaves nothing behind.
-- An existing world is never overwritten unless `--replace` is given. `--replace` deletes the old world by cascade and is a development tool only. From Milestone 3 it must refuse when the world holds player state (buildings and so on).
+- An existing world is never overwritten unless `--replace` is given. `--replace` deletes the old world by cascade and is a development tool only. It is refused once the world has any ledger transactions, because replacing the map would destroy player assets. To start over in development, recreate the database (`docker compose down -v`, then `up -d db`, `db:migrate`, `db:seed`).
 - `pnpm db:seed` imports the configured world (`WORLD_KEY`, default `alpha-world`) if it is missing, so a fresh checkout needs only `db:migrate` + `db:seed`.
 
 # 7. Buildings
@@ -712,6 +730,24 @@ Generates wood.
 Must be constructed on or adjacent to suitable forest terrain.
 
 Production is based on the geographic resource grade.
+
+**Implemented (Milestone 3).** A lumbermill needs a wood *deposit* on its own tile or a neighbouring one, not just forest terrain, so that its output has a resource grade.
+
+### Definitions implemented in Milestone 3
+
+Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated at start-up. All numbers are provisional.
+
+| Building | Terrain | Cost | Build time | Output per hour (moderate deposit) | Health |
+|---|---|---|---|---|---|
+| Capital | grassland, forest, hills, desert | 300 wood, 150 iron, 50 copper, 25 gold | 6 h | none | 1000 |
+| Mine | hills, mountains, desert, grassland | 60 wood, 20 iron | 2 h | 10 iron, 8 copper or 3 gold | 100 |
+| Lumbermill | forest, grassland, hills, desert | 40 wood, 10 iron | 1 h | 12 wood | 100 |
+
+A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
+
+**Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The free capital is a one-off: losing or selling it does not earn another. Later capitals cost the normal price and time.
+
+**Capitals in Milestone 3** protect land and collect resources (8.3). Their defence bonus, sieges and destruction arrive in Milestone 7.
 
 ### University
 
@@ -840,6 +876,12 @@ Automatic collection moves assets from the building account to the player's cent
 
 The worker should check eligible buildings periodically.
 
+**Implementation (Milestone 3).** Every active capital triggers collection **once per game hour**, on the hour, from its owner's finished buildings within its radius (6 tiles, a circle). The interval is `autoCollectionIntervalMinutes` in `GAME_CONFIG`.
+
+- It is one repeating scheduled event per world (19.2), so it follows game speed and pausing.
+- Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
+- Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
+
 ## 8.4 Manual collection
 
 Buildings outside the capital radius retain their production locally.
@@ -849,6 +891,8 @@ Players must manually collect resources.
 The collection operation transfers selected assets from the building inventory to the player's account.
 
 There should be a convenient option to collect all available inventory.
+
+**Implementation (Milestone 3).** There are three manual options: one building (optionally only some of its contents), everything within range of one capital, and everything the player owns. Players can collect at any distance; there is no travel cost yet.
 
 ## 8.5 Production calculations
 
@@ -881,6 +925,14 @@ new_inventory =
 ```
 
 Update the production timestamp in the same transaction.
+
+**Implementation (Milestone 3).** `accrueProduction` in the engine is the only place production is calculated.
+
+- **Whole units only.** The fraction of a unit in progress is kept as *time*: `last_production_at` advances only by the time the whole units took. Collecting often therefore loses nothing and gains nothing.
+- **Exact arithmetic.** Rates are held in thousandths of a unit per hour and multiplied as big integers, never as floating-point numbers.
+- **Full storage discards** the excess and moves the timestamp to now, so a full building does not bank hidden production.
+- **Looking never writes.** Inspecting a building calculates its contents on the fly. Only collection writes to the ledger, so the journal records real movements rather than page views. This differs from the list above, where inspection also updates the stored state.
+- Production starts at the game time construction was *due* to finish, even if the worker processes it late.
 
 # 9. Asset and ownership system
 
@@ -1012,6 +1064,18 @@ For unique assets, ownership changes should be recorded as an auditable transfer
 The ledger should be immutable during normal gameplay.
 
 If an administrative correction is necessary, record a new adjustment transaction rather than deleting history.
+
+**Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that writes balances, ownership, transactions or journal entries.
+
+- **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
+- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources) and `admin` (corrections). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
+- **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
+- **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
+- **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`.
+- **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. The integration tests run the same check after every scenario.
+- **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources and buildings share one id space.
+- **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
 
 ## 9.6 Future financial instruments
 
@@ -1649,6 +1713,8 @@ Other players can subsequently construct buildings in the previously protected a
 
 A player may build another capital elsewhere.
 
+**Status.** Protection of land and automatic collection were implemented in Milestone 3 (6.5, 8.3). The defence bonus, sieges and destruction remain for Milestone 7. The `destroyed` status already exists, and all rules above ignore destroyed buildings.
+
 # 17. Client interface and presentation
 
 ## 17.1 General layout
@@ -1774,10 +1840,11 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `buildings/buildings.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
-- **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped.
+- **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
+- **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. Running it overwrites the PNGs, manifest and Tiled tileset, so do not run it after real art is in place.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
 
@@ -1804,9 +1871,21 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   The camera maths (screen ↔ world, zoom-at-point, clamping) is pure and unit-tested.
 - **Low-zoom simplification** (section 17.2): resource icons are hidden below 50% zoom. Tiles with several deposits show their icons in quadrants.
 - **Selection:**
-  - Clicking a tile outlines it in gold, and the inspector fetches `/api/world/tiles/:x/:y` from the server.
+  - Clicking a tile outlines it in gold and opens the inspector. Since Milestone 3 it reads the snapshot and live building list the client already has, so it opens instantly.
   - The inspector shows the terrain, its construction rule and the deposits with their grade multipliers.
   - Hovering shows a white outline and a status-bar readout taken from the local snapshot.
+
+## 17.8 Economy and building client (Milestone 3)
+
+- **Top bar:** the player's resources and the game clock. Speed and pause state are shown when not normal. Administrators get speed and pause controls here until the Milestone 9 interface.
+- **Tile inspector:**
+  - an empty tile lists every building with its cost, time and expected output, or the reason it cannot be built there;
+  - an own building shows construction progress, or its rate, contents and Collect; a capital adds "Collect all in range";
+  - another player's building shows only its type, owner and construction progress.
+- **Panels** open over the left of the map: *Buildings* (all own buildings, collection, click to find on the map) and *Economy* (balances and ledger history).
+- **Map:** building sprites, construction progress bars, capital circles and owner flags (gold for own, red for others). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
+- **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
+- **GameBridge** gained `view.buildings` and `view.clock`. State events are replayed to late listeners, so it does not matter whether React or the map is ready first.
 
 # 18. Database design
 
@@ -2000,6 +2079,15 @@ unique_asset_instance_id
 
 Use indexes on account IDs, asset definitions and transaction references.
 
+### Implementation notes (Milestone 3, migration `0002_game_clock_and_assets`)
+
+- `game_clocks`: one row per world (`world_id` is the key), see 5.4.
+- `asset_definitions.id` is the text code itself (`iron`, `mine`), so there is no separate `code`. It adds `source` and `retired_at`.
+- `asset_accounts` replaces `owner_reference` with `owner_player_id` (PLAYER accounts only) and `system_key` (SYSTEM accounts only), and adds `world_id`. A check constraint ties them to the account type.
+- `asset_balances` is keyed by (`account_id`, `asset_definition_id`) with `CHECK (quantity >= 0)`. Quantities are whole numbers (`bigint`).
+- `asset_transactions` adds `world_id`, `reference_type` and `game_time`.
+- `asset_transactions` and `asset_journal_entries` have triggers that reject updates and deletes.
+
 ## 18.4 Building tables
 
 ### buildings
@@ -2034,6 +2122,14 @@ INDEX(building_type)
 Can be introduced as a separate table or derived from definitions.
 
 This should support future building bonuses without hardcoding every interaction.
+
+### Implementation notes (Milestone 3, migration `0003_buildings_and_events`)
+
+- `buildings` adds `deposit_id`, the deposit a mine or lumbermill works.
+- `status` is `under_construction`, `active` or `destroyed`.
+- The tile index is **unique** among buildings that are not destroyed, and so is `deposit_id`.
+- `owner_player_id` is a copy of the asset instance's holder, for fast queries. The two must change in the same transaction; `ledger:verify` checks that they agree.
+- `building_effects` is not needed: effects come from the definitions.
 
 ## 18.5 Military tables
 
@@ -2263,6 +2359,8 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`.
+
 ## 18.10 Administrative tables
 
 ### admin_adjustments
@@ -2320,6 +2418,14 @@ Each event processor should:
 
 All state changes belonging to one event must be transactionally consistent.
 
+**Implementation (Milestone 3).** The worker task `process-scheduled-events` runs every 2 seconds of real time (`EVENT_POLL_INTERVAL_MS`) and works through due events, oldest first.
+
+- **One transaction per event** covers claiming it (`FOR UPDATE SKIP LOCKED`), its effects and marking it processed. A crash midway undoes all of it, and the event is simply picked up again. Several workers can run safely.
+- **The event's due time is its "now".** A building due at 14:00 completes at 14:00 game time even if the worker reaches it at 14:07 or was offline all night. Results never depend on worker lag.
+- **Failures** are retried with increasing delays (from 5 seconds). After 5 attempts the event is parked as `failed` with its last error, so one bad event cannot block the rest.
+- **Repeating events** schedule their next occurrence in the same transaction. They continue even if one occurrence fails permanently. After downtime every missed occurrence runs in order.
+- **Status is not blocked on the worker.** A building whose completion time has passed is treated as active at once, even in the seconds before its event is processed.
+
 ## 19.3 Periodic processing
 
 Some processes do not require individual scheduled events.
@@ -2339,7 +2445,7 @@ These can be executed periodically by the worker.
 - A failed run is logged and does not stop the worker.
 - On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
 
-The only task so far is `purge-expired-sessions` (hourly). The scheduled-event processor in section 19.2 will be added as a task when the first scheduled game events arrive. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still use game-clock time.
+Tasks so far: `purge-expired-sessions` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still use game-clock time.
 
 ## 19.4 Recovery
 
@@ -2425,9 +2531,10 @@ World requests should support bounding-box queries so the client can request onl
 
 | Route | Response |
 |---|---|
-| `GET /api/world` | `{ id, key, name, width, height, serverTime }`. `serverTime` becomes game time once the clock exists (5.3). |
+| `GET /api/world` | `{ id, key, name, width, height, clock }`, where `clock` is the game clock state (5.4). |
 | `GET /api/world/tiles?x&y&width&height` | A compact snapshot of a rectangle (default: the whole world). The box is clamped to the world; a box starting outside the world is a 400 `BOUNDS_OUTSIDE_WORLD`; at most 128×128 tiles per request. |
-| `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[] }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. Later milestones add buildings, claims and so on here. |
+| `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
+| `GET /api/world/buildings?x&y&width&height` | All standing buildings in the rectangle (default: the whole world), with public information only: type, owner, position, status and construction times. |
 
 The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). A full 64×64 world is about 10 KB.
 
@@ -2447,6 +2554,18 @@ GET  /api/buildings/:id/inventory
 
 The destroy operation is initially available only for valid capital siege outcomes and administrative actions.
 
+**Implementation (Milestone 3).** Players only ever see their own buildings here; anyone else's id is a 404.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/buildings` | Own buildings with production and contents, plus `freeConstructions` (types the player can still build free). |
+| `GET /api/buildings/:id`, `/:id/inventory` | One building; its contents right now. |
+| `POST /api/buildings` | `{ buildingType, x, y, deposit? }` → 201 with the building and new balances. |
+| `POST /api/buildings/:id/collect` | Collects everything, or only `{ assets }`. |
+| `POST /api/buildings/collect-all` | Collects everywhere, or within range of `{ capitalId }`. |
+
+A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `PROTECTED_BY_CAPITAL`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy and recruit routes arrive with their milestones.
+
 ## 20.4 Assets
 
 ```text
@@ -2456,6 +2575,8 @@ GET /api/assets/transactions
 ```
 
 Players should only be able to inspect accounts they own or are authorised to view.
+
+**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets. `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account.
 
 ## 20.5 Trading
 
@@ -2517,6 +2638,13 @@ POST /api/admin/configuration
 
 Every administrative write operation must record the administrator and reason.
 
+**Implementation (Milestone 3).** Only what is needed to test the economy; the rest follows in Milestone 9.
+
+- `GET` / `PUT /api/admin/clock`: read or change speed and pause.
+- `POST /api/admin/assets/adjust`: add or remove a player's resources, with a mandatory reason. It is recorded as an `ADMIN_ADJUSTMENT` transaction naming the administrator.
+
+Clock changes are written to the server log with the administrator's id, but not yet to an audit table.
+
 # 21. Real-time communication
 
 Socket.IO will be used for events that players should receive without refreshing the application.
@@ -2563,13 +2691,20 @@ Players should only receive private inventory and account information belonging 
 - The Socket.IO server is attached to the Fastify HTTP server at `/socket.io`.
 - **Authentication**: the handshake must carry the same `vanguard_session` cookie as the REST API, resolved through the same session service. Connections without a valid session are refused with `connect_error` message `UNAUTHENTICATED`. On that error the client stops reconnecting and re-checks its login state.
 - **Rooms**: on connection the server puts the socket in `player:{player_id}` and in an internal `session:{session_id}` room. Logging out a session disconnects every socket in its session room. Clients cannot join rooms themselves.
-- **Events so far**: `session.ready` (server → client, once per connection) carries the player and the server time. The server time becomes authoritative game time once the game clock is implemented (section 5.3).
+- **Events so far**: `session.ready` (server → client, once per connection) carries the player and the game clock state (5.4).
 - Event names and payload types live in `@vanguard/shared` (`ServerToClientEvents` / `ClientToServerEvents`), so both sides are type-checked against one definition.
 - **Development topology**: the Vite dev server (port 5173) proxies `/api` and `/socket.io` to the API (port 3000). The browser sees a single origin, so cookies work without CORS. Production will do the same with a reverse proxy (section 25).
 
 WebSockets should primarily communicate state changes and notifications, rather than continuously stream army positions.
 
 Clients can animate movement locally using authoritative timestamps.
+
+**Implementation (Milestone 3).**
+
+- New events: `world.building.created`, `world.building.completed`, `world.clock.changed`, `player.assets.changed` (new balances) and `player.notification`.
+- Sockets now also join `world:{world_id}`. World events carry only public building information; balances go only to `player:{player_id}`.
+- **Events travel through PostgreSQL** (`pg_notify`), because the worker is a separate process with no sockets of its own. They are sent inside the transaction that caused them, so they are delivered only if it commits. The API listens and relays them to Socket.IO rooms. No extra infrastructure such as Redis is needed.
+- Events are hints, not a reliable log: a client that was offline reloads its state when it reconnects.
 
 # 22. Administration and debugging
 
@@ -2902,6 +3037,17 @@ Acceptance criteria:
 
 Players can construct mines and lumbermills, accumulate resources, collect resources and inspect their inventories.
 
+**Status: complete (2026-12-26).** Delivered:
+- game clock with speed and pause (5.4);
+- double-entry asset ledger with an audit command (9.5);
+- data-driven capital, mine and lumbermill, with placement rules and construction timers (6.5, 7.2);
+- event scheduler in the worker (19.2);
+- production, manual collection and hourly automatic collection (8.3 to 8.5);
+- real-time building and balance updates (21);
+- building, inventory and economy interface (17.8).
+
+A minimal capital was brought forward from Milestone 7, because automatic collection depends on it.
+
 ## Milestone 4: Research and manufacturing
 
 Implement:
@@ -2970,6 +3116,8 @@ Implement:
 Acceptance criteria:
 
 Players can establish multiple protected regions, fight over capitals and expand into areas whose protecting capitals have been destroyed.
+
+**Already delivered in Milestone 3:** capital construction, multiple capitals, the automatic collection radius and restricted building placement. Remaining: defensive bonuses, sieges and destruction.
 
 ## Milestone 8: Trading
 
@@ -3137,6 +3285,18 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-26 | M3 | 3.3 | Client may use game-engine for display only; wall-clock ban extended to the server's rule modules. |
+| 2026-12-26 | M3 | 5.4 | New section: game clock implementation, timestamp convention, speed limits, client synchronisation. |
+| 2026-12-26 | M3 | 6.5, 6.6 | Placement rules in detail (one building per deposit, circular protection, serialised construction); `world:import --replace` refused once a world is in use. |
+| 2026-12-26 | M3 | 7.2, 16 | Implemented definitions for capital, mine and lumbermill; starting grant and free first capital; which capital features remain for M7. |
+| 2026-12-26 | M3 | 8.3, 8.4, 8.5 | Automatic collection once per game hour (owner's decision); collect-all options; whole-unit production arithmetic; inspection never writes. |
+| 2026-12-26 | M3 | 9.5 | Ledger implementation: balanced entries, system accounts, append-only triggers, `ledger:verify`. |
+| 2026-12-26 | M3 | 17.6, 17.7, 17.8 | Building spritesheet; new section on the economy and building client. |
+| 2026-12-26 | M3 | 18.3, 18.4, 18.9 | Implementation notes for the clock, asset, building and event tables. |
+| 2026-12-26 | M3 | 19.2, 19.3 | Event processing: one transaction per event, due time as "now", retries, repeating events. |
+| 2026-12-26 | M3 | 20.2, 20.3, 20.4, 20.9 | Building, asset and first admin routes with error codes. |
+| 2026-12-26 | M3 | 21 | Transactional event delivery through PostgreSQL notifications; new events and world rooms. |
+| 2026-12-26 | M3 | 26, 30.1 | Milestone 3 marked complete; Milestone 7 scope reduced; open questions updated. |
 | 2026-12-20 | M2 | 6.6 | New section: map source of truth, procedural generator algorithm, Tiled conventions, validation and import workflow. |
 | 2026-12-20 | M2 | 17.6, 17.7 | New sections: provisional art conventions and asset manifest; map client implementation (layout, GameBridge, camera, selection, low-zoom simplification). |
 | 2026-12-20 | M2 | 18.2 | World table implementation notes: world `key`, text definition keys, `resource_id` in place of `asset_definition_id`, claims deferred. |
@@ -3155,9 +3315,10 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 ## 30.1 Open questions
 
-- **Automatic collection before capitals (M3 vs M7).** Milestone 3 includes automatic collection, but section 8.3 ties it to a capital's radius, and capitals arrive in Milestone 7. Before Milestone 3, decide whether to bring a minimal capital forward, or to ship M3 with manual collection only plus a temporary rule.
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
-- **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside capitals in Milestone 7, or as a small add-on to Milestone 3. Not built in Milestone 2.
-- **Starting positions.** Nothing yet decides where a new player starts, or guarantees fair access to resources for 16 players. Needs a rule before buildings exist (see the Milestone 3 plan).
+- **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside the rest of the capital mechanics in Milestone 7. Not built yet.
+- **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
+- **Economy balance.** All costs, rates, times and the starting grant are first guesses. In particular, a player who spends everything without building a mine or lumbermill has no income and needs an admin adjustment.
+- **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). Planned for Milestone 9.
 - **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.
