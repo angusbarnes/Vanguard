@@ -34,6 +34,19 @@ export const BUILDING_DEFINITIONS = [
     health: 100,
   },
   {
+    id: 'rig',
+    name: 'Oil Rig',
+    description: 'Extracts one mineral from the deposit it is built on.',
+    placement: {
+      terrain: ['water'],
+      deposit: { resources: ['crude_oil'], range: 0 },
+    },
+    construction: { cost: { iron: 100 }, durationMinutes: 220, freeFirst: false },
+    production: { baseRatePerHour: { crude_oil: 50 }, storageHours: 12 },
+    effects: null,
+    health: 100,
+  },
+  {
     id: 'lumbermill',
     name: 'Lumbermill',
     description: 'Harvests wood from a deposit on its own tile or a neighbouring one.',

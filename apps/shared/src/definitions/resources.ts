@@ -29,6 +29,12 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Timber harvested from forests, used in construction.',
     category: 'organic',
   },
+  {
+    id: 'crude_oil',
+    name: 'Crude Oil',
+    description: 'Liquid gold. Texan Syrrup. The Ol\' Dinosaur Gravy.',
+    category: 'organic',
+  },
 ] as const satisfies readonly ResourceDefinition[];
 
 /**

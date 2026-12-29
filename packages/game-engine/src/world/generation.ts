@@ -68,6 +68,7 @@ export const DEFAULT_GENERATION_SETTINGS: Omit<GenerationSettings, 'width' | 'he
     hills: { iron: 0.12, copper: 0.09, gold: 0.025 },
     mountains: { iron: 0.25, copper: 0.16, gold: 0.06 },
     desert: { gold: 0.03 },
+    water: { crude_oil: 0.3 }
   },
   gradeWeights: { poor: 35, moderate: 40, rich: 20, exceptional: 5 },
   gradeWeightsByTerrain: {
