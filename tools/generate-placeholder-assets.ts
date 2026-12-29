@@ -13,7 +13,7 @@
  * To use real art, replace the PNGs and edit manifest.json; there is no need
  * to run this script again (it would overwrite them).
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, TERRAIN_DEFINITIONS } from '@vanguard/shared';
@@ -92,13 +92,30 @@ const resourceColours: Record<string, string> = {
   wood: '#8b5a2b',
 };
 
+function skipIfExists(path: string) {
+  if (existsSync(path)) {
+    console.error(`Skipping placeholder: asset already exists ${path}`);
+    return true;
+  }
+
+  return false;
+}
+
 function writeJson(path: string, value: unknown) {
   mkdirSync(dirname(path), { recursive: true });
+  if (skipIfExists(path)) {
+    return;
+  }
+
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function writePng(path: string, canvas: PixelCanvas) {
   mkdirSync(dirname(path), { recursive: true });
+  if (skipIfExists(path)) {
+    return;
+  }
+
   writeFileSync(path, canvas.toPng());
 }
 
