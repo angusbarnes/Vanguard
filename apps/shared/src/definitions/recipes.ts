@@ -22,7 +22,7 @@ export const RECIPE_DEFINITIONS = [
     inputs: { crude_oil: 20 },
     outputs: { fuel: 15 },
     durationMinutes: 20,
-    requiresResearch: null,
+    requiresResearch: 'petrochemicals',
   },
   {
     id: 'tank',
