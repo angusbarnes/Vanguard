@@ -9,7 +9,7 @@ export const BUILDING_DEFINITIONS = [
     id: 'capital',
     name: 'Capital',
     description:
-      'Anchors a region: collects from your nearby buildings every game hour and keeps rivals from building close by.',
+      'Anchors a region: collects from your nearby buildings every game hour, keeps rivals from building close by, and supplies a little wood and iron.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 300, iron: 150, copper: 50, gold: 25 },
@@ -18,6 +18,7 @@ export const BUILDING_DEFINITIONS = [
     },
     production: null,
     effects: { collectionRadius: 6, protectionRadius: 6 },
+    incomePerDay: { wood: 10, iron: 10 },
     health: 1000,
   },
   {

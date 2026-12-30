@@ -29,11 +29,30 @@ export interface TestApp extends App {
   reset: () => Promise<void>;
 }
 
-export async function createTestApp(env: Record<string, string> = {}): Promise<TestApp> {
+/**
+ * With `paidProducers`, only the first capital is free, as in the scenarios that
+ * are about paying and waiting for a mine or lumbermill.
+ */
+export async function createTestApp(
+  env: Record<string, string> = {},
+  options: { paidProducers?: boolean } = {},
+): Promise<TestApp> {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: TEST_DATABASE_URL, ...env });
   const connection = createDatabase(config.DATABASE_URL, { maxConnections: 5 });
   const clock = new ManualClock();
   const built = await buildApp({ config, connection, wallClock: clock });
+  if (options.paidProducers) {
+    const { definitions } = built.ctx;
+    built.ctx.definitions = {
+      ...definitions,
+      buildings: new Map(
+        [...definitions.buildings].map(([id, b]) => [
+          id,
+          { ...b, construction: { ...b.construction, freeFirst: id === 'capital' } },
+        ]),
+      ),
+    };
+  }
 
   return {
     ...built,

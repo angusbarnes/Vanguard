@@ -17,7 +17,7 @@ let baseUrl: string;
 const sockets: Socket[] = [];
 
 beforeAll(async () => {
-  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY });
+  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY }, { paidProducers: true });
   await t.app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = t.app.server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;

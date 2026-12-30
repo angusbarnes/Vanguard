@@ -34,7 +34,11 @@ export async function getPlayerAssets(
   const [balances, uniqueAssets] = await Promise.all([
     getBalances(ctx.db, accountId),
     ctx.db
-      .select({ instanceId: assetInstances.id, assetId: assetInstances.assetDefinitionId })
+      .select({
+        instanceId: assetInstances.id,
+        assetId: assetInstances.assetDefinitionId,
+        properties: assetInstances.instanceProperties,
+      })
       .from(assetInstances)
       .where(and(eq(assetInstances.accountId, accountId), eq(assetInstances.status, 'active')))
       .orderBy(assetInstances.createdAt),

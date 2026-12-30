@@ -1,7 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { armies, assetTransactions, battleParticipants, players } from '@vanguard/db';
-import type { Army, Battle, BattleDetailResponse, UnitHolder } from '@vanguard/shared';
+import {
+  trophyPropertiesSchema,
+  type Army,
+  type Battle,
+  type BattleDetailResponse,
+  type UnitHolder,
+} from '@vanguard/shared';
+import * as seeds from '../../apps/server/src/battles/seeds';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
 import {
@@ -14,6 +21,8 @@ import {
 import { createTestApp, type TestApp } from './helpers/test-app';
 
 /** Encounters, battles, retreat and pursuit (Milestone 6). The rules have unit tests. */
+
+const SEED = 2;
 
 let t: TestApp;
 let worldId: string;
@@ -36,6 +45,8 @@ afterEach(async () => {
 });
 
 async function setUp() {
+  // The same luck every time.
+  vi.spyOn(seeds, 'newBattleSeed').mockReturnValue(SEED);
   await t.reset();
   worldId = await importGameWorld(t);
   alice = await addPlayer(t, 'Alice');
@@ -134,10 +145,10 @@ describe('a battle', () => {
     expect(await find(b)).toBeUndefined();
 
     const messages = notify.mock.calls.map(([, , , payload]) => JSON.stringify(payload)).join();
-    expect(messages).toContain("Army 1 is fighting Bob's Army 1 at (14, 5).");
-    expect(messages).toContain('Army 1 was destroyed at (14, 5).');
-    expect(messages).toContain('You won the battle');
-    expect(messages).toContain('You lost the battle');
+    expect(messages).toContain(`Army 1 is fighting Bob's Army 1: ${battle.name} (14, 5).`);
+    expect(messages).toContain(`Army 1 was destroyed: ${battle.name} (14, 5).`);
+    expect(messages).toContain(`You won: ${battle.name} (14, 5).`);
+    expect(messages).toContain(`You lost: ${battle.name} (14, 5).`);
     const losses = await t.ctx.db
       .select()
       .from(assetTransactions)
@@ -149,7 +160,7 @@ describe('a battle', () => {
     const run = async (steps: number) => {
       await setUp();
       const started = now();
-      const b = await deploy(bob, 20);
+      const b = await deploy(bob, 35); // Nearly even, so that luck counts.
       const a = await deploy(alice, 40);
       await move(alice, a, 15.5, 5.5);
       for (let i = 0; i < steps; i++) {
@@ -237,8 +248,56 @@ describe('who sees what', () => {
 
     t.clock.advanceHours(12);
     await work();
-    expect(await listBattles(carol)).toEqual([]); // Not her history.
+    // The grave is there for everyone, still without compositions.
+    const [grave] = await listBattles(carol);
+    expect(grave).toMatchObject({ id: battle.id, winner: 2, location: battle.location });
+    expect(inBattle(grave!, a)).toMatchObject({ units: null, losses: null });
+    expect(JSON.stringify(grave)).not.toContain('seed');
     expect(await listBattles(bob)).toHaveLength(1);
+  });
+});
+
+describe('trophies', () => {
+  const trophies = async (p: TestPlayer) =>
+    (await p.assets()).uniqueAssets.filter((a) => t.ctx.definitions.trophies.has(a.assetId));
+
+  it('go to the victor, with the story of the battle', async () => {
+    const { battle } = await meet();
+    expect(battle.name).toMatch(/\w+ \w+/);
+    t.clock.advanceHours(12);
+    await work();
+    const { battle: over } = await detail(battle);
+    const [trophy, ...more] = await trophies(alice);
+    expect(more).toEqual([]);
+    const story = trophyPropertiesSchema.parse(trophy?.properties);
+    expect(story).toMatchObject({
+      battleId: battle.id,
+      battleName: battle.name,
+      location: battle.location,
+      wonAt: over.completedAt,
+    });
+    expect(story.summary).toMatch(
+      /^Alice defeated Bob in \d+ rounds, with 40 units against 20\. They lost \d+ and 20\.$/,
+    );
+    expect(await trophies(bob)).toEqual([]);
+    const posted = await t.ctx.db
+      .select()
+      .from(assetTransactions)
+      .where(eq(assetTransactions.transactionType, 'TROPHY'));
+    expect(posted.map((p) => p.referenceId)).toEqual([battle.id]);
+  });
+
+  it('go to every ally who was there at the end, one each', async () => {
+    const { battle } = await meet(40, 40);
+    await join(carol, await deploy(carol, 40), battle, 1);
+    t.clock.advanceHours(24);
+    await work();
+    expect((await detail(battle)).battle.winner).toBe(1);
+    const [his, hers] = [await trophies(bob), await trophies(carol)];
+    expect([his.length, hers.length]).toEqual([1, 1]);
+    expect(his[0]?.instanceId).not.toBe(hers[0]?.instanceId);
+    expect(his[0]?.properties).toEqual(hers[0]?.properties);
+    expect(await trophies(alice)).toEqual([]);
   });
 });
 

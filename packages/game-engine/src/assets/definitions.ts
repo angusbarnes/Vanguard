@@ -13,7 +13,7 @@ export interface AssetDefinition {
 
 /**
  * Everything the static definitions turn into an ownable asset: resources,
- * items and units are fungible, buildings are unique.
+ * items and units are fungible, buildings and trophies are unique.
  */
 export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinition[] {
   const fungible = (category: string, definitions: Iterable<{ id: string; name: string }>) =>
@@ -25,24 +25,33 @@ export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinit
       isTradeable: true,
       isStackable: true,
     }));
+  const unique = (category: string, definitions: Iterable<{ id: string; name: string }>) =>
+    [...definitions].map(({ id, name }) => ({
+      id,
+      name,
+      category,
+      assetClass: 'unique' as const,
+      isTradeable: true,
+      isStackable: false,
+    }));
   return [
     ...fungible('resource', registry.resources.values()),
     ...fungible('item', registry.items.values()),
     ...fungible('unit', registry.units.values()),
-    ...[...registry.buildings.values()].map((b) => ({
-      id: b.id,
-      name: b.name,
-      category: 'building',
-      assetClass: 'unique' as const,
-      isTradeable: true,
-      isStackable: false,
-    })),
+    ...unique('building', registry.buildings.values()),
+    ...unique('trophy', registry.trophies.values()),
   ];
 }
 
-/** Display name of anything fungible, for messages and ledger descriptions. */
+/** Display name of anything ownable, for messages and ledger descriptions. */
 export const assetName = (registry: DefinitionRegistry, id: string): string =>
-  (registry.resources.get(id) ?? registry.items.get(id) ?? registry.units.get(id))?.name ?? id;
+  (
+    registry.resources.get(id) ??
+    registry.items.get(id) ??
+    registry.units.get(id) ??
+    registry.buildings.get(id) ??
+    registry.trophies.get(id)
+  )?.name ?? id;
 
 /**
  * Splits a building's contents into goods, which a player may collect, and

@@ -6,6 +6,8 @@ export * from './definitions/units';
 export * from './definitions/buildings';
 export * from './definitions/recipes';
 export * from './definitions/research';
+export * from './definitions/trophies';
+export * from './definitions/battle-names';
 export * from './definitions/game-config';
 
 // Schemas (Zod) and their inferred types

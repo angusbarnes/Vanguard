@@ -35,6 +35,8 @@ export type TransactionType =
   | 'ARMY_DEPLOYED'
   | 'ARMY_UNITS_MOVED'
   | 'BATTLE_LOSSES'
+  | 'TROPHY'
+  | 'INCOME'
   | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerPosting {
@@ -163,10 +165,15 @@ export async function createUniqueAsset(
   tx: Transaction,
   assetId: string,
   systemAccountId: string,
+  properties: Record<string, unknown> = {},
 ): Promise<string> {
   const [instance] = await tx
     .insert(assetInstances)
-    .values({ assetDefinitionId: assetId, accountId: systemAccountId })
+    .values({
+      assetDefinitionId: assetId,
+      accountId: systemAccountId,
+      instanceProperties: properties,
+    })
     .returning({ id: assetInstances.id });
   if (!instance) throw new Error('Asset instance insert returned no row');
   return instance.id;

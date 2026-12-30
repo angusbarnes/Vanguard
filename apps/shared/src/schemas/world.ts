@@ -7,7 +7,8 @@ import { clockStateSchema } from './clock';
  *
  * The tile snapshot is deliberately compact: terrain is sent as indices into
  * a small palette of terrain ids, row-major within the requested bounds,
- * rather than one JSON object per tile. A full 64x64 map is ~10 KB.
+ * rather than one JSON object per tile. A full 128x128 map is ~210 KB
+ * before compression, most of it deposits.
  */
 
 export const worldSummarySchema = z.object({

@@ -25,6 +25,8 @@ export const battleArmySchema = z.object({
 
 export const battleSchema = z.object({
   id: z.string().uuid(),
+  /** Random, for example "War of Berries". Not necessarily unique. */
+  name: z.string(),
   location: mapPointSchema,
   startedAt: z.string(),
   completedAt: z.string().nullable(),
@@ -45,7 +47,7 @@ export const battleRoundSchema = z.object({
   left: z.tuple([z.number().int(), z.number().int()]),
 });
 
-/** Battles in progress, then the player's own finished ones, newest first. */
+/** Battles in progress, then finished ones, newest first: the latest of anyone and the player's own. */
 export const battleListResponseSchema = z.object({ battles: z.array(battleSchema) });
 
 export const battleDetailResponseSchema = z.object({

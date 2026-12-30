@@ -1,10 +1,12 @@
 import {
   index,
   jsonb,
+  bigint,
   pgEnum,
   pgTable,
   primaryKey,
   smallint,
+  text,
   integer,
   doublePrecision,
   timestamp,
@@ -39,6 +41,10 @@ export const battles = pgTable(
       .notNull()
       .references(() => worlds.id),
     status: battleStatusEnum('status').notNull(),
+    /** Random, for example "War of Berries". */
+    name: text('name').notNull(),
+    /** Decides everything random about the battle. Never leaves the server. */
+    seed: bigint('seed', { mode: 'number' }).notNull(),
     locationX: doublePrecision('location_x').notNull(),
     locationY: doublePrecision('location_y').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),

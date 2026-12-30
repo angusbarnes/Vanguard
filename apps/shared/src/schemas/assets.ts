@@ -12,6 +12,22 @@ export const assetBalancesSchema = z.record(z.string(), z.number().int().nonnega
 export const uniqueAssetSchema = z.object({
   instanceId: z.string().uuid(),
   assetId: z.string(),
+  /** What makes this one unique; its shape depends on the kind of asset. */
+  properties: z.record(z.string(), z.unknown()),
+});
+
+/**
+ * The story a trophy tells (spec 14.7). A copy rather than a reference, so that
+ * it stays true whoever owns the trophy and whatever becomes of the record.
+ */
+export const trophyPropertiesSchema = z.object({
+  battleId: z.string().uuid(),
+  battleName: z.string(),
+  /** In tiles. */
+  location: z.object({ x: z.number(), y: z.number() }),
+  /** Game time. */
+  wonAt: z.string(),
+  summary: z.string(),
 });
 
 export const playerAssetsResponseSchema = z.object({
@@ -66,6 +82,8 @@ export const adjustAssetsRequestSchema = z.object({
 export type AssetClass = z.infer<typeof assetClassSchema>;
 export type AccountType = z.infer<typeof accountTypeSchema>;
 export type AssetBalances = z.infer<typeof assetBalancesSchema>;
+export type UniqueAsset = z.infer<typeof uniqueAssetSchema>;
+export type TrophyProperties = z.infer<typeof trophyPropertiesSchema>;
 export type PlayerAssetsResponse = z.infer<typeof playerAssetsResponseSchema>;
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
 export type LedgerTransaction = z.infer<typeof ledgerTransactionSchema>;

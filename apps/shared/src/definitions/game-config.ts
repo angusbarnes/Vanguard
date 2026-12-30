@@ -19,5 +19,6 @@ export const GAME_CONFIG = {
     defenceScale: 10,
     retreatLossPercent: 5,
     truceMinutes: 30,
+    luck: { max: 1, vanishesAt: 0.5 },
   },
 } as const satisfies GameConfig;

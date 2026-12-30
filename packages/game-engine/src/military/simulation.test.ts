@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOUR_MS, MINUTE_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { resolveRound, retreatLosses, unitTotal } from './combat';
+import { luckBetween, resolveRound, retreatLosses, unitTotal } from './combat';
 import { distanceBetween, positionAt, standingAt, travelTime, type MapPoint } from './movement';
 import {
   advanceMilitary,
@@ -11,6 +11,7 @@ import {
   type ArmyState,
   type MilitaryOccurrence,
   type MilitaryState,
+  type SimulationContext,
 } from './simulation';
 
 const registry = loadDefaultDefinitions();
@@ -18,11 +19,13 @@ const { battle: config } = registry.config;
 
 let state: MilitaryState;
 let ids: number;
-let ctx: { registry: typeof registry; newId: () => string };
+let ctx: SimulationContext;
+/** Every blow has its average strength. */
+const AVERAGE = () => Math.sqrt(1 / 3);
 
 beforeEach(() => {
   ids = 0;
-  ctx = { registry, newId: () => `battle-${++ids}` };
+  ctx = { registry, newId: () => `battle-${++ids}`, newSeed: () => ids };
   state = {
     armies: new Map(),
     battles: new Map(),
@@ -73,7 +76,7 @@ describe('a round', () => {
   const one = (units: Record<string, number>, fighting = true) => [{ units, wounds: {}, fighting }];
 
   it('costs both sides units according to attack, health and defence', () => {
-    const [a, b] = resolveRound(registry, one({ infantry: 300 }), one({ tank: 10 }));
+    const [a, b] = resolveRound(registry, one({ infantry: 300 }), one({ tank: 10 }), AVERAGE);
     // 300 × 4 × 0.1 = 120 damage, × 10/35 against tanks: 34 of the 60 health of one tank.
     expect(b[0]).toEqual({ losses: {}, wounds: { tank: expect.closeTo(34.29, 1) } });
     // 10 × 30 × 0.1 = 30 damage, × 10/15 against infantry: two of 10 health.
@@ -88,19 +91,48 @@ describe('a round', () => {
         { units: { infantry: 300 }, wounds: {}, fighting: false },
       ],
       one({ infantry: 1500 }),
+      AVERAGE,
     );
     expect(a.map((r) => r.losses.infantry)).toEqual([10, 30]);
   });
 
   it('lets retreating armies take damage without dealing any', () => {
-    const [a, b] = resolveRound(registry, one({ infantry: 100 }, false), one({ infantry: 100 }));
+    const [a, b] = resolveRound(
+      registry,
+      one({ infantry: 100 }, false),
+      one({ infantry: 100 }),
+      AVERAGE,
+    );
     expect(unitTotal(a[0]!.losses)).toBeGreaterThan(0);
     expect(b[0]).toEqual({ losses: {}, wounds: { infantry: 0 } });
   });
 
   it('never kills more units than there are', () => {
-    const [a] = resolveRound(registry, one({ infantry: 1 }), one({ tank: 500 }));
+    const [a] = resolveRound(registry, one({ infantry: 1 }), one({ tank: 500 }), AVERAGE);
     expect(a[0]).toEqual({ losses: { infantry: 1 }, wounds: {} });
+  });
+
+  it('depends on luck between equals only', () => {
+    const luck = (a: number, b: number) =>
+      luckBetween(registry, one({ infantry: a }), one({ infantry: b }));
+    expect(luck(100, 100)).toBe(config.luck.max);
+    expect(luck(90, 100)).toBeCloseTo(0.8, 9);
+    expect(luck(100, 90)).toBeCloseTo(0.8, 9);
+    expect(luck(50, 100)).toBe(0);
+    expect(luck(10, 100)).toBe(0);
+    expect(luck(100, 0)).toBe(0);
+
+    const lost = (a: number, b: number, random: () => number) =>
+      resolveRound(registry, one({ infantry: a }), one({ infantry: b }), random)[0][0]!.losses;
+    expect(lost(900, 900, () => 0)).toEqual({});
+    expect(lost(900, 900, AVERAGE)).toEqual({ infantry: 24 });
+    expect(lost(900, 900, () => 1)).toEqual({ infantry: 72 });
+    expect(lost(1800, 900, () => 0)).toEqual(lost(1800, 900, () => 1));
+  });
+
+  it('weighs a few strong units against many weak ones', () => {
+    // By numbers alone this would be a hopeless mismatch.
+    expect(luckBetween(registry, one({ infantry: 100 }), one({ tank: 11 }))).toBeGreaterThan(0.5);
   });
 });
 
@@ -147,7 +179,27 @@ describe('battles', () => {
     expect(state.armies.get('a')!.units.infantry).toBeGreaterThan(25);
   });
 
+  it('can go either way between equals, but not when one side is much larger', () => {
+    const winners = (hers: number, his: number) =>
+      Array.from({ length: 60 }, (_, seed) => {
+        state.armies.clear();
+        state.battles.clear();
+        ctx.newSeed = () => seed;
+        army('a', 'alice', 0, 0, { infantry: hers });
+        army('b', 'bob', 1, 0, { infantry: his });
+        const end = advance(10 * DAY).at(-1);
+        return end?.type === 'battle_ended' ? end.winner : undefined;
+      });
+    const even = winners(20, 20);
+    expect(even.filter((w) => w === 1).length).toBeGreaterThan(15);
+    expect(even.filter((w) => w === 2).length).toBeGreaterThan(15);
+    expect(winners(20, 19)).toContain(2);
+    expect(new Set(winners(20, 14))).toEqual(new Set([1]));
+  });
+
   it('end without a winner when equals destroy each other', () => {
+    const battle = { ...config, luck: { ...config.luck, max: 0 } };
+    ctx.registry = { ...registry, config: { ...registry.config, battle } };
     army('a', 'alice', 0, 0, { infantry: 3 });
     army('b', 'bob', 1, 0, { infantry: 3 });
     expect(advance(10 * DAY).at(-1)).toMatchObject({ type: 'battle_ended', winner: null });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  BATTLE_NAMES,
   BUILDING_DEFINITIONS,
   GAME_CONFIG,
   ITEM_DEFINITIONS,
@@ -8,6 +9,7 @@ import {
   RESEARCH_DEFINITIONS,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
+  TROPHY_DEFINITIONS,
   UNIT_DEFINITIONS,
   type BuildingDefinition,
   type RecipeDefinition,
@@ -25,6 +27,8 @@ const base = {
   buildings: BUILDING_DEFINITIONS,
   recipes: RECIPE_DEFINITIONS,
   research: RESEARCH_DEFINITIONS,
+  trophies: TROPHY_DEFINITIONS,
+  battleNames: BATTLE_NAMES,
   config: GAME_CONFIG,
 };
 
@@ -36,6 +40,13 @@ describe('definition registry', () => {
     expect(registry.terrain.get('water')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('mountains')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('forest')?.naturalResources).toContain('wood');
+  });
+
+  it('rejects battle names that use unknown words', () => {
+    const battleNames = { ...BATTLE_NAMES, patterns: ['War of {fruit}'] };
+    expect(() => createDefinitionRegistry({ ...base, battleNames })).toThrow(
+      /uses unknown words "fruit"/,
+    );
   });
 
   it('rejects duplicate ids', () => {

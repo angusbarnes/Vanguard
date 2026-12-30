@@ -1,8 +1,9 @@
 import type { DefinitionRegistry } from '../definitions/registry';
 
 /**
- * One round of battle (spec 14.3, 14.4). Deterministic: no luck is involved,
- * and the same armies always give the same result.
+ * One round of battle (spec 14.3, 14.4). Luck plays a part between equals and
+ * none between unequal forces. It comes from outside, so the same armies with
+ * the same luck always give the same result.
  */
 
 export type UnitCounts = Readonly<Record<string, number>>;
@@ -39,26 +40,67 @@ export function addUnits(a: UnitCounts, b: UnitCounts): Record<string, number> {
   return sum;
 }
 
-/** Both sides strike at once, with the numbers they had before the round. */
+/** Both sides strike at once, with the numbers they had before the round. `random` is in [0, 1). */
 export function resolveRound(
   registry: DefinitionRegistry,
   sideA: readonly Combatant[],
   sideB: readonly Combatant[],
+  random: () => number,
 ): [RoundResult[], RoundResult[]] {
+  const { damageRate } = registry.config.battle;
+  const luck = luckBetween(registry, sideA, sideB);
+  // Three times a squared random number is 1 on average: many weak rounds, a few heavy blows.
+  const fortune = () => 1 + luck * (3 * random() ** 2 - 1);
+  const [fortuneA, fortuneB] = [fortune(), fortune()];
   return [
-    takeDamage(registry, sideA, damageBy(registry, sideB)),
-    takeDamage(registry, sideB, damageBy(registry, sideA)),
+    takeDamage(registry, sideA, attackOf(registry, sideB) * damageRate * fortuneB),
+    takeDamage(registry, sideB, attackOf(registry, sideA) * damageRate * fortuneA),
   ];
 }
 
-function damageBy(registry: DefinitionRegistry, side: readonly Combatant[]): number {
+/**
+ * How much luck matters, from `luck.max` between equals down to 0 where the
+ * weaker side has only `luck.vanishesAt` of the other's strength.
+ */
+export function luckBetween(
+  registry: DefinitionRegistry,
+  sideA: readonly Combatant[],
+  sideB: readonly Combatant[],
+): number {
+  const { max, vanishesAt } = registry.config.battle.luck;
+  const [weaker = 0, stronger = 0] = [
+    strengthOf(registry, sideA),
+    strengthOf(registry, sideB),
+  ].sort((a, b) => a - b);
+  if (stronger === 0) return 0;
+  return max * Math.max(0, (weaker / stronger - vanishesAt) / (1 - vanishesAt));
+}
+
+/**
+ * Fighting strength of a side: attack and staying power together. Between
+ * armies of the same unit type it is in proportion to their size; it also
+ * compares a few tanks with many infantry.
+ */
+function strengthOf(registry: DefinitionRegistry, side: readonly Combatant[]): number {
+  const { defenceScale } = registry.config.battle;
+  let endurance = 0;
+  for (const { units } of side) {
+    for (const [id, n] of Object.entries(units)) {
+      const unit = registry.units.get(id);
+      if (unit) endurance += (n * unit.health * (defenceScale + unit.defence)) / defenceScale;
+    }
+  }
+  return Math.sqrt(attackOf(registry, side) * endurance);
+}
+
+function attackOf(registry: DefinitionRegistry, side: readonly Combatant[]): number {
   let attack = 0;
   for (const { units, fighting } of side) {
     if (!fighting) continue;
     for (const [id, n] of Object.entries(units))
       attack += n * (registry.units.get(id)?.attack ?? 0);
   }
-  return attack * registry.config.battle.damageRate;
+  return attack;
 }
 
 /**

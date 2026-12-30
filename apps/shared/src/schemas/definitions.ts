@@ -97,6 +97,11 @@ export const buildingDefinitionSchema = z.object({
       protectionRadius: z.number().positive(),
     })
     .nullable(),
+  /**
+   * Paid straight into the owner's inventory while active, per game day. It
+   * does not depend on deposits, so nobody can end up without any income.
+   */
+  incomePerDay: assetAmountsSchema.optional(),
   /** Set for buildings that generate research points while active (spec 11.1). */
   research: z.object({ pointsPerHour: z.number().positive() }).optional(),
   /** Whether units can be stationed here (spec 12.2). */
@@ -109,6 +114,19 @@ export const itemDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
   description: z.string(),
+});
+
+/** A kind of trophy: a unique asset awarded for winning a battle. */
+export const trophyDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+});
+
+/** Patterns with {placeholders}, and the words that can take the place of each. */
+export const battleNamesSchema = z.object({
+  patterns: z.array(z.string().min(1)).min(1),
+  words: z.record(z.string(), z.array(z.string().min(1)).min(1)),
 });
 
 /** A military unit type. Units are fungible assets too (spec 12.1). */
@@ -187,12 +205,20 @@ export const gameConfigSchema = z.object({
     retreatLossPercent: z.number().min(0).max(100),
     /** How long an army that got away cannot be drawn into another battle. */
     truceMinutes: z.number().nonnegative(),
+    luck: z.object({
+      /** Between equals: at 1, a round deals anything from no damage to three times the usual. */
+      max: z.number().min(0).max(1),
+      /** Without effect once the weaker side has this part of the other's strength, or less. */
+      vanishesAt: z.number().min(0).lt(1),
+    }),
   }),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;
 export type BuildingDefinition = z.infer<typeof buildingDefinitionSchema>;
 export type ItemDefinition = z.infer<typeof itemDefinitionSchema>;
+export type TrophyDefinition = z.infer<typeof trophyDefinitionSchema>;
+export type BattleNames = z.infer<typeof battleNamesSchema>;
 export type UnitDefinition = z.infer<typeof unitDefinitionSchema>;
 export type RecipeDefinition = z.infer<typeof recipeDefinitionSchema>;
 export type ResearchDefinition = z.infer<typeof researchDefinitionSchema>;

@@ -1,5 +1,6 @@
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  BATTLE_NAMES,
   BUILDING_DEFINITIONS,
   GAME_CONFIG,
   ITEM_DEFINITIONS,
@@ -7,6 +8,7 @@ import {
   RESEARCH_DEFINITIONS,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
+  TROPHY_DEFINITIONS,
   UNIT_DEFINITIONS,
 } from '@vanguard/shared';
 import { createDefinitionRegistry, type DefinitionRegistry } from './registry';
@@ -22,6 +24,8 @@ export function loadDefaultDefinitions(): DefinitionRegistry {
     buildings: BUILDING_DEFINITIONS,
     recipes: RECIPE_DEFINITIONS,
     research: RESEARCH_DEFINITIONS,
+    trophies: TROPHY_DEFINITIONS,
+    battleNames: BATTLE_NAMES,
     config: GAME_CONFIG,
   });
 }

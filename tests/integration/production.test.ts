@@ -22,7 +22,7 @@ let alice: TestPlayer;
 let admin: TestPlayer;
 
 beforeAll(async () => {
-  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY });
+  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY }, { paidProducers: true });
 });
 afterAll(async () => {
   await t.close();

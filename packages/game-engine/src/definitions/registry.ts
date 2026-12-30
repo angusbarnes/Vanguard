@@ -1,5 +1,6 @@
 import {
   abundanceGradeDefinitionSchema,
+  battleNamesSchema,
   buildingDefinitionSchema,
   gameConfigSchema,
   itemDefinitionSchema,
@@ -7,8 +8,10 @@ import {
   researchDefinitionSchema,
   resourceDefinitionSchema,
   terrainDefinitionSchema,
+  trophyDefinitionSchema,
   unitDefinitionSchema,
   type AbundanceGradeDefinition,
+  type BattleNames,
   type BuildingDefinition,
   type GameConfig,
   type ItemDefinition,
@@ -16,6 +19,7 @@ import {
   type ResearchDefinition,
   type ResourceDefinition,
   type TerrainDefinition,
+  type TrophyDefinition,
   type UnitDefinition,
 } from '@vanguard/shared';
 
@@ -29,6 +33,8 @@ export interface DefinitionSet {
   buildings: readonly BuildingDefinition[];
   recipes: readonly RecipeDefinition[];
   research: readonly ResearchDefinition[];
+  trophies: readonly TrophyDefinition[];
+  battleNames: BattleNames;
   config: GameConfig;
 }
 
@@ -42,6 +48,8 @@ export interface DefinitionRegistry {
   buildings: ReadonlyMap<string, BuildingDefinition>;
   recipes: ReadonlyMap<string, RecipeDefinition>;
   research: ReadonlyMap<string, ResearchDefinition>;
+  trophies: ReadonlyMap<string, TrophyDefinition>;
+  battleNames: BattleNames;
   config: GameConfig;
 }
 
@@ -92,6 +100,9 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const buildings = indexById('building', set.buildings, buildingDefinitionSchema, issues);
   for (const b of buildings.values()) issues.push(...checkBuilding(b, terrain, resources));
 
+  const trophies = indexById('trophy', set.trophies, trophyDefinitionSchema, issues);
+  if (trophies.size === 0) issues.push('there must be at least one trophy');
+
   // Everything ownable is an asset, and assets share one id space.
   const kindOf = new Map<string, string>();
   for (const [kind, ids] of [
@@ -99,6 +110,7 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     ['item', items.keys()],
     ['unit', units.keys()],
     ['building', buildings.keys()],
+    ['trophy', trophies.keys()],
   ] as const) {
     for (const id of ids) {
       const other = kindOf.get(id);
@@ -131,6 +143,8 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     }
   }
 
+  issues.push(...checkBattleNames(set.battleNames));
+
   const config = gameConfigSchema.safeParse(set.config);
   if (!config.success) issues.push(`game config is invalid: ${config.error.message}`);
   for (const id of Object.keys(set.config.startingGrant)) {
@@ -150,8 +164,20 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     buildings,
     recipes,
     research,
+    trophies,
+    battleNames: set.battleNames,
     config: set.config,
   };
+}
+
+function checkBattleNames(names: BattleNames): string[] {
+  const parsed = battleNamesSchema.safeParse(names);
+  if (!parsed.success) return [`battle names are invalid: ${parsed.error.message}`];
+  return parsed.data.patterns.flatMap((pattern) =>
+    [...pattern.matchAll(/\{(\w+)\}/g)]
+      .filter(([, list]) => !parsed.data.words[list ?? ''])
+      .map(([, list]) => `battle name "${pattern}" uses unknown words "${list}"`),
+  );
 }
 
 function checkResearch(
@@ -199,7 +225,8 @@ function checkBuilding(
   }
   const worked = b.placement.deposit?.resources ?? [];
   const produced = Object.keys(b.production?.baseRatePerHour ?? {});
-  for (const id of new Set([...worked, ...produced, ...Object.keys(b.construction.cost)])) {
+  const amounts = [...Object.keys(b.construction.cost), ...Object.keys(b.incomePerDay ?? {})];
+  for (const id of new Set([...worked, ...produced, ...amounts])) {
     if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);
   }
   // Production output is whatever deposit the building works, so the lists must agree.

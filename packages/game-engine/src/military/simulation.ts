@@ -2,6 +2,7 @@ import { MINUTE_MS } from '../clock/game-clock';
 import type { DefinitionRegistry } from '../definitions/registry';
 import type { CompletedResearch } from '../research/research';
 import { addUnits, resolveRound, retreatLosses, subtractUnits, unitTotal } from './combat';
+import { nameBattle, roundLuck } from './fate';
 import { firstContact, interceptLeg, leavesCircleAt } from './encounters';
 import {
   armySpeed,
@@ -63,6 +64,9 @@ export interface ParticipantState {
 
 export interface BattleState {
   id: string;
+  name: string;
+  /** Decides everything random about it. Players must never see it. */
+  seed: number;
   location: MapPoint;
   startedAt: number;
   completedAt: number | null;
@@ -106,6 +110,8 @@ export interface SimulationContext {
   registry: DefinitionRegistry;
   /** Makes ids for new battles. */
   newId: () => string;
+  /** Makes their seeds: whole numbers from 0 up to 2^32. */
+  newSeed: () => number;
 }
 
 export const isInBattle = (p: ParticipantState): boolean =>
@@ -296,8 +302,11 @@ function startBattle(
       : [b, a];
   const p = positionAt(a.leg, at);
   const q = positionAt(b.leg, at);
+  const seed = ctx.newSeed();
   const battle: BattleState = {
     id: ctx.newId(),
+    name: nameBattle(ctx.registry.battleNames, seed),
+    seed,
     location: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 },
     startedAt: at,
     completedAt: null,
@@ -396,7 +405,12 @@ function fightRound(
     }));
   const sideSize = (side: Line) => side.reduce((n, { army }) => n + unitTotal(army.units), 0);
   const [one, two] = [line(1), line(2)];
-  const [resultsOne, resultsTwo] = resolveRound(ctx.registry, combatants(one), combatants(two));
+  const [resultsOne, resultsTwo] = resolveRound(
+    ctx.registry,
+    combatants(one),
+    combatants(two),
+    roundLuck(battle.seed, battle.round),
+  );
 
   const losses: Record<string, Units> = {};
   const destroyed: string[] = [];

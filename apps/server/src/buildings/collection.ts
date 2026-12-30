@@ -27,6 +27,7 @@ import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { buildingName } from './construction';
+import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
 import {
   loadBuildings,
@@ -199,8 +200,8 @@ export async function collectFromAllBuildings(
 
 /**
  * Handler for AUTO_COLLECTION (spec 8.3): every building within the collection
- * radius of one of its owner's active capitals is collected. Writes at most
- * one ledger transaction per player per run.
+ * radius of one of its owner's active capitals is collected, and capitals pay
+ * their income (spec 8.6). Writes at most two ledger transactions per player.
  */
 export async function runAutoCollection(
   ctx: GameContext,
@@ -209,33 +210,31 @@ export async function runAutoCollection(
 ): Promise<void> {
   const now = event.dueGameTime;
   const all = await loadBuildings(tx, eq(buildings.worldId, event.worldId));
-  const served = all.filter((b) => isCollectable(ctx, b, now) && isServedBy(ctx, b, all, now));
-  if (served.length === 0) return;
+  const isServed = (b: BuildingRecord) =>
+    isCollectable(ctx, b, now) && isServedBy(ctx, b, all, now);
+  const relevant = all.filter((b) => isServed(b) || hasIncome(ctx, b));
+  if (relevant.length === 0) return;
 
   const locked = await loadBuildings(
     tx,
     inArray(
       buildings.id,
-      served.map((b) => b.id),
+      relevant.map((b) => b.id),
     ),
     { lock: true },
   );
-  const byOwner = Map.groupBy(
-    // Re-check after waiting for the locks: a building may have changed hands.
-    locked.filter((b) => isServedBy(ctx, b, all, now)),
-    (b) => b.ownerPlayerId,
-  );
+  const byOwner = Map.groupBy(locked, (b) => b.ownerPlayerId);
   for (const playerId of [...byOwner.keys()].sort()) {
     const playerAccountId = await findPlayerAccountId(tx, event.worldId, playerId);
     if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
-    await collect(ctx, tx, {
-      worldId: event.worldId,
-      playerId,
-      playerAccountId,
-      buildings: byOwner.get(playerId) ?? [],
-      automatic: true,
-      now,
-    });
+    const owned = byOwner.get(playerId) ?? [];
+    const target = { worldId: event.worldId, playerId, playerAccountId, now };
+    // Check again after waiting for the locks: a building may have changed hands.
+    const served = owned.filter(isServed);
+    if (served.length > 0) {
+      await collect(ctx, tx, { ...target, buildings: served, automatic: true });
+    }
+    await payIncome(ctx, tx, { ...target, buildings: owned.filter((b) => hasIncome(ctx, b)) });
   }
 }
 

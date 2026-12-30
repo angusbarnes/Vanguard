@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, sql, type SQL } from 'drizzle-orm';
 import {
   armies,
   battleParticipants,
@@ -18,9 +18,11 @@ import { loadParticipants } from './military';
 
 /** Battle queries (spec 20.7). Everyone sees sizes; players who took part see compositions. */
 
-const RECENT_BATTLES = 20;
+/** Finished battles listed: the player's own history, and the latest of anyone, whose graves are on the map. */
+const OWN_BATTLES = 20;
+const RECENT_BATTLES = 50;
 
-/** Battles in progress, then the player's own finished ones, newest first. */
+/** Battles in progress, then finished ones, newest first. */
 export async function listBattles(
   db: DbExecutor,
   world: WorldRow,
@@ -31,29 +33,29 @@ export async function listBattles(
     .from(battles)
     .where(and(eq(battles.worldId, world.id), eq(battles.status, 'active')))
     .orderBy(desc(battles.startedAt));
-  const finished = await db
-    .select()
-    .from(battles)
-    .where(
-      and(
-        eq(battles.worldId, world.id),
-        eq(battles.status, 'completed'),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(battleParticipants)
-            .where(
-              and(
-                eq(battleParticipants.battleId, battles.id),
-                eq(battleParticipants.ownerPlayerId, playerId),
-              ),
-            ),
+  const finished = (where?: SQL) =>
+    db
+      .select()
+      .from(battles)
+      .where(and(eq(battles.worldId, world.id), eq(battles.status, 'completed'), where))
+      .orderBy(desc(battles.completedAt), battles.id);
+  const recent = await finished().limit(RECENT_BATTLES);
+  const own = await finished(
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(battleParticipants)
+        .where(
+          and(
+            eq(battleParticipants.battleId, battles.id),
+            eq(battleParticipants.ownerPlayerId, playerId),
+          ),
         ),
-      ),
-    )
-    .orderBy(desc(battles.completedAt))
-    .limit(RECENT_BATTLES);
-  return toBattles(db, [...active, ...finished], playerId);
+    ),
+  ).limit(OWN_BATTLES);
+  const listed = new Set(recent.map((b) => b.id));
+  // Own battles that are not among the recent ones are older than all of those.
+  return toBattles(db, [...active, ...recent, ...own.filter((b) => !listed.has(b.id))], playerId);
 }
 
 export async function getBattle(
@@ -110,6 +112,7 @@ async function toBattles(
     const tookPart = present.some((p) => p.ownerPlayerId === playerId);
     return {
       id: b.id,
+      name: b.name,
       location: { x: b.locationX, y: b.locationY },
       startedAt: b.startedAt.toISOString(),
       completedAt: b.completedAt?.toISOString() ?? null,

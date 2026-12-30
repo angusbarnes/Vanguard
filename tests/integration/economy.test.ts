@@ -32,7 +32,7 @@ let alice: TestPlayer;
 let bob: TestPlayer;
 
 beforeAll(async () => {
-  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY });
+  t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY }, { paidProducers: true });
 });
 afterAll(async () => {
   await t.close();
@@ -257,15 +257,33 @@ describe('capitals', () => {
 
     t.clock.advanceHours(0.5);
     await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBe(start + 10);
+    expect((await alice.balances()).iron).toBe(start + 10 + 1); // The mine, and the capital's own.
 
     // A worker that was down for a day catches up without losing production,
     // even though storage only holds 12 hours.
     t.clock.advanceHours(24);
     await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBe(start + 250);
+    expect((await alice.balances()).iron).toBe(start + 250 + 11);
     const remote = (await alice.buildings()).buildings.find((b) => b.x === 25);
     expect(remote?.production?.stored).toBe(120);
+  });
+
+  it('supply wood and iron every day, even to a player with nothing else', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    t.clock.advanceHours(24);
+    await runWorker(t, worldId);
+    expect(await alice.balances()).toEqual({ ...GRANT, wood: 510, iron: 210 });
+
+    // A second one adds as much again, counted from the day it is finished.
+    await alice.mustBuild(capitalAt(20, 15)); // Six hours, 300 wood and 150 iron.
+    t.clock.advanceHours(30);
+    await runWorker(t, worldId);
+    expect(await alice.balances()).toMatchObject({ wood: 210 + 12 + 10, iron: 60 + 12 + 10 });
+    const income = await t.ctx.db
+      .select()
+      .from(assetTransactions)
+      .where(eq(assetTransactions.transactionType, 'INCOME'));
+    expect(income[0]?.description).toBe('Income from Capital at (5, 3)');
   });
 
   it('collect-all takes everything, or only what one capital can reach', async () => {
@@ -290,7 +308,7 @@ describe('scheduled events', () => {
     await alice.mustBuild(mineAt(2, 0));
     t.clock.advanceHours(10);
     await Promise.all([runWorker(t, worldId), runWorker(t, worldId), runWorker(t, worldId)]);
-    expect((await alice.balances()).iron).toBe(180 + 80);
+    expect((await alice.balances()).iron).toBe(180 + 80 + 4);
     expect(await runWorker(t, worldId)).toBe(0);
   });
 

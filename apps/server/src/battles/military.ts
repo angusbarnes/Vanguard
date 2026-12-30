@@ -39,6 +39,8 @@ import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { lockWorld } from '../world/service';
+import { newBattleSeed } from './seeds';
+import { awardTrophies } from './trophies';
 
 /**
  * Connects the military simulation in the game engine to the database.
@@ -100,7 +102,7 @@ async function loadMilitary(ctx: GameContext, tx: Transaction, worldId: string):
   return {
     now: await getGameTime(ctx, tx, worldId),
     worldId,
-    simulation: { registry: ctx.definitions, newId: randomUUID },
+    simulation: { registry: ctx.definitions, newId: randomUUID, newSeed: newBattleSeed },
     state: {
       armies: new Map(loaded.map(({ army, units }) => [army.id, toArmyState(army, units)])),
       battles: new Map(battleRows.map((b) => [b.id, toBattleState(b, participants)])),
@@ -139,6 +141,8 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
       .values({
         id,
         worldId,
+        name: battle.name,
+        seed: battle.seed,
         locationX: battle.location.x,
         locationY: battle.location.y,
         startedAt: new Date(battle.startedAt),
@@ -225,7 +229,8 @@ async function record(
 ): Promise<void> {
   const battle = military.state.battles.get(event.battleId);
   if (!battle) throw new Error(`Battle ${event.battleId} is not loaded`);
-  const place = `(${Math.floor(battle.location.x)}, ${Math.floor(battle.location.y)})`;
+  const coordinates = `(${Math.floor(battle.location.x)}, ${Math.floor(battle.location.y)})`;
+  const place = `${battle.name} ${coordinates}`;
   const army = (id: string) => recordOf(military, id);
   const foreignName = (a: ArmyRecord) => `${a.ownerName}'s ${armyName(a)}`;
   const notify = (playerId: string, message: string) =>
@@ -234,8 +239,8 @@ async function record(
   switch (event.type) {
     case 'battle_started': {
       const [a, b] = event.armyIds.map(army) as [ArmyRecord, ArmyRecord];
-      await notify(a.ownerPlayerId, `${armyName(a)} is fighting ${foreignName(b)} at ${place}.`);
-      await notify(b.ownerPlayerId, `${armyName(b)} is fighting ${foreignName(a)} at ${place}.`);
+      await notify(a.ownerPlayerId, `${armyName(a)} is fighting ${foreignName(b)}: ${place}.`);
+      await notify(b.ownerPlayerId, `${armyName(b)} is fighting ${foreignName(a)}: ${place}.`);
       return;
     }
     case 'army_joined': {
@@ -243,12 +248,12 @@ async function record(
       for (const playerId of playersIn(battle)) {
         const own = playerId === newcomer.ownerPlayerId;
         const name = own ? armyName(newcomer) : foreignName(newcomer);
-        await notify(playerId, `${name} joined the battle at ${place}.`);
+        await notify(playerId, `${name} joined the fight: ${place}.`);
       }
       return;
     }
     case 'round_fought':
-      await postLosses(tx, military, event.losses, event, `Round ${event.round} at ${place}`);
+      await postLosses(tx, military, event.losses, event, `Round ${event.round} of ${place}`);
       await tx.insert(battleRounds).values({
         battleId: battle.id,
         round: event.round,
@@ -270,13 +275,13 @@ async function record(
       );
       await notify(
         loser.ownerPlayerId,
-        `${armyName(loser)} got away from the battle at ${place}, leaving ${lost} behind.`,
+        `${armyName(loser)} got away from ${place}, leaving ${lost} behind.`,
       );
       return;
     }
     case 'army_destroyed': {
       const fallen = army(event.armyId);
-      await notify(fallen.ownerPlayerId, `${armyName(fallen)} was destroyed at ${place}.`);
+      await notify(fallen.ownerPlayerId, `${armyName(fallen)} was destroyed: ${place}.`);
       return;
     }
     case 'battle_ended':
@@ -288,8 +293,9 @@ async function record(
             : event.winner === side
               ? 'You won'
               : 'You lost';
-        await notify(playerId, `${outcome} the battle at ${place}.`);
+        await notify(playerId, `${outcome}: ${place}.`);
       }
+      await awardTrophies(tx, military.simulation.registry, military.worldId, battle, event.at);
   }
 }
 
@@ -346,6 +352,8 @@ const toBattleState = (
   participants: readonly BattleParticipantRow[],
 ): BattleState => ({
   id: b.id,
+  name: b.name,
+  seed: b.seed,
   location: { x: b.locationX, y: b.locationY },
   startedAt: b.startedAt.getTime(),
   completedAt: b.completedAt?.getTime() ?? null,

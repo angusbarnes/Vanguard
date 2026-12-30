@@ -38,6 +38,11 @@ export interface PlayerAssetsChangedPayload {
   balances: AssetBalances;
 }
 
+/** Tells the player to reload their trophies. */
+export interface PlayerTrophyAwardedPayload {
+  instanceId: string;
+}
+
 /** Typed Socket.IO event maps shared by client and server. */
 export interface ServerToClientEvents {
   'session.ready': (payload: SessionReadyPayload) => void;
@@ -48,6 +53,8 @@ export interface ServerToClientEvents {
   'player.building.changed': (payload: PlayerBuildingChangedPayload) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
+  /** Private: the player won a battle. */
+  'player.trophy.awarded': (payload: PlayerTrophyAwardedPayload) => void;
   /** An administrator changed the game speed or paused the game. */
   'world.clock.changed': (payload: ClockState) => void;
   'world.building.created': (payload: PublicBuilding) => void;

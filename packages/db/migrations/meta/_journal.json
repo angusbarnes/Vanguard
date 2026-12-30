@@ -57,6 +57,13 @@
       "when": 1798598570059,
       "tag": "0007_battles",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798617260361,
+      "tag": "0008_battle_names_and_seeds",
+      "breakpoints": true
     }
   ]
 }
