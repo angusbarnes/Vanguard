@@ -18,4 +18,7 @@ export const transferArmyUnits = (request: TransferArmyUnitsRequest) =>
 export const moveArmy = (id: string, destination: MoveArmyRequest) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/move`, destination);
 
+export const pursueArmy = (id: string, targetArmyId: string) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/pursue`, { targetArmyId });
+
 export const stopArmy = (id: string) => apiRequest<ArmyResponse>('POST', `/api/armies/${id}/stop`);

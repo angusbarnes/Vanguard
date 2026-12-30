@@ -10,6 +10,7 @@
  *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/armies/armies.png     32x32 banners: own and rival
+ *   apps/client/public/assets/battles/battles.png   32x32 marker of a battle in progress
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
@@ -357,6 +358,31 @@ Object.entries(armyColours).forEach(([id, [cloth, shade]], i) => {
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/armies/armies.png'), armySheet);
 
+// --- Battle marker: crossed swords on a red disc ---
+const battleSheet = new PixelCanvas(TILE, TILE);
+battleSheet.fillCircle(16, 16, 15, INK);
+battleSheet.fillCircle(16, 16, 13, hex('#a83a2a'));
+for (let n = 0; n < 18; n++) {
+  for (const [x, colour] of [
+    [6 + n, INK],
+    [7 + n, hex('#f1ecdc')],
+  ] as const) {
+    battleSheet.fillRect(x, 6 + n, colour === INK ? 4 : 2, 1, colour);
+    battleSheet.fillRect(
+      TILE - x - (colour === INK ? 4 : 2),
+      6 + n,
+      colour === INK ? 4 : 2,
+      1,
+      colour,
+    );
+  }
+}
+for (let n = 0; n < 6; n++) {
+  battleSheet.fillRect(6 + n, 19 + n, 2, 2, hex('#d9b45a'));
+  battleSheet.fillRect(24 - n, 19 + n, 2, 2, hex('#d9b45a'));
+}
+writePng(resolve(ROOT, 'apps/client/public/assets/battles/battles.png'), battleSheet);
+
 // --- Manifest (client) ---
 writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
   $comment:
@@ -398,6 +424,12 @@ writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
     frameWidth: TILE,
     frameHeight: TILE,
     frames: armyFrames,
+  },
+  battles: {
+    image: 'battles/battles.png',
+    frameWidth: TILE,
+    frameHeight: TILE,
+    frames: { battle: 0 },
   },
 });
 

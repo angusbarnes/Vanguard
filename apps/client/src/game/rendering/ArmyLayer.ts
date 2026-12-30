@@ -13,6 +13,9 @@ const RIVAL_COLOUR = 0xe8806c;
 /** Larger armies get a larger banner, but only slowly (spec 17.3). */
 const scaleFor = (size: number) => Math.min(1.5, 0.6 + 0.1 * Math.log(1 + size));
 
+/** The marker of a battle stands for everyone fighting in it. */
+const isShown = (army: MapArmy, now: number) => !army.inBattle || isMoving(army.leg, now);
+
 /**
  * Draws armies. They move every frame, so each one keeps its sprite and only
  * the position changes.
@@ -66,7 +69,11 @@ export class ArmyLayer {
       const selected = army.id === selectedId;
       const x = position.x * t;
       const y = position.y * t;
-      this.sprites.get(army.id)?.setPosition(x, y).setScale(this.scaleOf(army, zoom));
+      this.sprites
+        .get(army.id)
+        ?.setPosition(x, y)
+        .setScale(this.scaleOf(army, zoom))
+        .setVisible(isShown(army, now));
 
       const colour = army.own ? OWN_COLOUR : RIVAL_COLOUR;
       if (isMoving(army.leg, now) && (army.own || selected)) {
@@ -93,6 +100,7 @@ export class ArmyLayer {
     const zoom = this.scene.cameras.main.zoom;
     const t = this.manifest.tileSize;
     return this.armies
+      .filter((army) => isShown(army, now))
       .map((army) => {
         const position = positionAt(army.leg, now);
         const size = SPRITE * this.scaleOf(army, zoom);

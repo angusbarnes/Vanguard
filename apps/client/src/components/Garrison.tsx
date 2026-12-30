@@ -29,6 +29,7 @@ export function Garrison({
   const beside = game.armies.filter(
     (a) =>
       a.units &&
+      !a.battleId &&
       !isMoving(legOf(a), now) &&
       distanceBetween(tileCentre(building), a.destination) <= interactionRange,
   );

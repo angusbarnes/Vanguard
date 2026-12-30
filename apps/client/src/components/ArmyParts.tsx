@@ -7,16 +7,19 @@ import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { AssetIcon } from './Assets';
 
-/** "To (20, 5), 1h 20m left" or "Standing at (5, 5)". */
+/** "To (20, 5), 1h 20m left", "Standing at (5, 5)", or what it does in a battle. */
 export function ArmyStatus({ army, clock }: { army: Army; clock: GameClock }) {
   const now = useGameTime(clock);
   const leg = legOf(army);
   return isMoving(leg, now) ? (
     <>
-      To {formatTile(tileOf(leg.destination))}, {formatDuration(leg.arrivalAt - now)} left
+      {army.battleId ? 'Retreating to' : 'To'} {formatTile(tileOf(leg.destination))},{' '}
+      {formatDuration(leg.arrivalAt - now)} left
     </>
   ) : (
-    <>Standing at {formatTile(tileOf(leg.destination))}</>
+    <>
+      {army.battleId ? 'Fighting' : 'Standing'} at {formatTile(tileOf(leg.destination))}
+    </>
   );
 }
 

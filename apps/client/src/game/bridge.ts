@@ -35,6 +35,15 @@ export interface MapArmy {
   own: boolean;
   size: number;
   leg: MovementLeg;
+  /** Drawn as part of the battle, unless it is on its way out. */
+  inBattle: boolean;
+}
+
+/** What the map needs to draw a battle in progress. */
+export interface MapBattle {
+  id: string;
+  location: MapPoint;
+  forces: readonly [{ size: number; colour: number }, { size: number; colour: number }];
 }
 
 export interface BridgeEvents {
@@ -42,6 +51,7 @@ export interface BridgeEvents {
   'tile.hovered': TileCoordinate | null;
   'tile.selected': TileCoordinate | null;
   'army.selected': string;
+  'battle.selected': string;
   /** While choosing a destination: where the pointer is, in tiles. */
   'army.aimed': MapPoint | null;
   /** The player chose a destination for the selected army. */
@@ -52,6 +62,7 @@ export interface BridgeEvents {
   'view.buildings': readonly MapBuilding[];
   'view.clock': GameClock;
   'view.armies': readonly MapArmy[];
+  'view.battles': readonly MapBattle[];
   /** Whether the next click chooses a destination for the selected army. */
   'view.targeting': boolean;
   'view.zoomStep': 1 | -1;
@@ -59,6 +70,8 @@ export interface BridgeEvents {
   'view.select': TileCoordinate | null;
   /** Selects an army and shows where it is. */
   'view.selectArmy': string;
+  /** The same for a battle. The point is for one that is over, which has no marker. */
+  'view.selectBattle': { id: string; location: MapPoint };
 }
 
 type Listener<T> = (payload: T) => void;
@@ -73,6 +86,7 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.buildings',
   'view.clock',
   'view.armies',
+  'view.battles',
   'view.targeting',
 ]);
 

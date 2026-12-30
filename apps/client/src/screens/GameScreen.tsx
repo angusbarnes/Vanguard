@@ -3,6 +3,7 @@ import type { MapPoint } from '@vanguard/game-engine';
 import type { CurrentPlayer } from '@vanguard/shared';
 import { ArmyPanel } from '../components/ArmyPanel';
 import { ResourceBar } from '../components/Assets';
+import { BattlePanel } from '../components/BattlePanel';
 import { GameClockDisplay } from '../components/GameClockDisplay';
 import { InventoryPanel, type InventoryTab } from '../components/InventoryPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
@@ -11,6 +12,7 @@ import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { legOf } from '../game/armies';
+import { forceOf, sideOf } from '../game/battles';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
 import { fullAt } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
@@ -140,7 +142,10 @@ interface WorldViewProps {
 }
 
 /** What the inspector shows. */
-type Selection = { tile: TileCoordinate } | { armyId: string } | null;
+type Selection = { tile: TileCoordinate } | { armyId: string } | { battleId: string } | null;
+
+/** Own side and the other, or side 1 and 2 of a battle between others. */
+const FORCE_COLOURS = { own: 0xd9b45a, rival: 0xd0553f, 1: 0x7fa8d9, 2: 0xb98ad0 } as const;
 
 /** Map, panels and status bar, wired together through the GameBridge. */
 function WorldView(props: WorldViewProps) {
@@ -152,9 +157,11 @@ function WorldView(props: WorldViewProps) {
   const [aim, setAim] = useState<MapPoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, ownBuildings, armies, clock, moveArmy, notify } = game;
+  const { worldBuildings, ownBuildings, armies, battles, clock, moveArmy, notify } = game;
   const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
   const selectedArmy = armies.find((a) => a.id === selectedArmyId);
+  const selectedBattle =
+    selection && 'battleId' in selection && battles.find((b) => b.id === selection.battleId);
 
   useEffect(() => {
     const offs = [
@@ -165,6 +172,10 @@ function WorldView(props: WorldViewProps) {
       }),
       bridge.on('army.selected', (armyId) => {
         setSelection({ armyId });
+        setTargeting(false);
+      }),
+      bridge.on('battle.selected', (battleId) => {
+        setSelection({ battleId });
         setTargeting(false);
       }),
       bridge.on('army.aimed', setAim),
@@ -207,9 +218,31 @@ function WorldView(props: WorldViewProps) {
   useEffect(() => {
     bridge.emit(
       'view.armies',
-      armies.map((a) => ({ id: a.id, own: a.ownerId === playerId, size: a.size, leg: legOf(a) })),
+      armies.map((a) => ({
+        id: a.id,
+        own: a.ownerId === playerId,
+        size: a.size,
+        leg: legOf(a),
+        inBattle: a.battleId !== null,
+      })),
     );
   }, [bridge, armies, playerId]);
+
+  useEffect(() => {
+    bridge.emit(
+      'view.battles',
+      battles
+        .filter((b) => !b.completedAt)
+        .map((b) => {
+          const mine = sideOf(b, playerId);
+          const force = (side: 1 | 2) => ({
+            size: forceOf(b, side),
+            colour: FORCE_COLOURS[mine ? (mine === side ? 'own' : 'rival') : side],
+          });
+          return { id: b.id, location: b.location, forces: [force(1), force(2)] as const };
+        }),
+    );
+  }, [bridge, battles, playerId]);
 
   // Choosing a destination: the next click on the map, unless Escape comes first.
   useEffect(() => {
@@ -242,6 +275,13 @@ function WorldView(props: WorldViewProps) {
     setTargeting(false);
     bridge.emit('view.selectArmy', armyId);
   };
+  const selectBattle = (battleId: string) => {
+    const battle = battles.find((b) => b.id === battleId);
+    if (!battle) return;
+    setSelection({ battleId });
+    setTargeting(false);
+    bridge.emit('view.selectBattle', { id: battleId, location: battle.location });
+  };
 
   return (
     <div className="world-view">
@@ -272,7 +312,13 @@ function WorldView(props: WorldViewProps) {
       )}
       {section === 'research' && <ResearchPanel game={game} onClose={onClosePanel} />}
       {section === 'military' && (
-        <MilitaryPanel game={game} onShowArmy={selectArmy} onClose={onClosePanel} />
+        <MilitaryPanel
+          game={game}
+          playerId={playerId}
+          onShowArmy={selectArmy}
+          onShowBattle={selectBattle}
+          onClose={onClosePanel}
+        />
       )}
       {selectedArmy && clock && (
         <ArmyPanel
@@ -284,6 +330,18 @@ function WorldView(props: WorldViewProps) {
           targeting={targeting}
           onTargeting={setTargeting}
           aim={aim}
+          onShowArmy={selectArmy}
+          onShowBattle={selectBattle}
+          onClose={() => selectTile(null)}
+        />
+      )}
+      {selectedBattle && clock && (
+        <BattlePanel
+          key={selectedBattle.id}
+          battle={selectedBattle}
+          game={game}
+          clock={clock}
+          playerId={playerId}
           onShowArmy={selectArmy}
           onClose={() => selectTile(null)}
         />

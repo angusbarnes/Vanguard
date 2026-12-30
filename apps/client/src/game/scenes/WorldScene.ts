@@ -11,6 +11,7 @@ import type { GameBridge, MapBuilding, TileCoordinate } from '../bridge';
 import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
+import { BattleLayer } from '../rendering/BattleLayer';
 import { NamePlates } from '../rendering/NamePlates';
 
 export const REGISTRY_WORLD = 'world-map-data';
@@ -29,8 +30,10 @@ const DEPTH = {
   alerts: 18,
   hover: 20,
   selection: 30,
+  /** Below the armies, which often stand beside a capital. */
+  names: 35,
   armies: 40,
-  names: 60,
+  battles: 50,
 } as const;
 
 const OWN_COLOUR = 0xd9b45a;
@@ -41,7 +44,7 @@ const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
- * regions, armies, name plates, hover and selection highlights. Purely
+ * regions, armies, battles, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
  */
@@ -62,6 +65,8 @@ export class WorldScene extends Phaser.Scene {
   private selected: TileCoordinate | null = null;
   private namePlates!: NamePlates;
   private armyLayer!: ArmyLayer;
+  private battleLayer!: BattleLayer;
+  private selectedBattle: string | null = null;
   private selectedArmy: string | null = null;
   /** To be shown as soon as the map hears about it: it may be brand new. */
   private awaitedArmy: string | null = null;
@@ -93,6 +98,7 @@ export class WorldScene extends Phaser.Scene {
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
     this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
+    this.battleLayer = new BattleLayer(this, manifest, DEPTH.battles);
     this.namePlates = new NamePlates(this, this.tileSize, DEPTH.names);
 
     const worldWidth = this.world.width * this.tileSize;
@@ -140,12 +146,17 @@ export class WorldScene extends Phaser.Scene {
         if (!this.armyLayer.get(this.selectedArmy)) this.selectedArmy = null;
         if (this.awaitedArmy) this.showArmy(this.awaitedArmy);
       }),
+      this.bridge.on('view.battles', (battles) => this.battleLayer.setBattles(battles)),
       this.bridge.on('view.targeting', (targeting) => {
         this.targeting = targeting;
         this.setAim(null);
         this.input.setDefaultCursor(targeting ? 'crosshair' : 'default');
       }),
       this.bridge.on('view.selectArmy', (id) => this.showArmy(id)),
+      this.bridge.on('view.selectBattle', ({ id, location }) => {
+        this.selectBattle(id, false);
+        this.reveal(location);
+      }),
       this.bridge.on('view.zoomStep', (direction) => this.cameraController.zoomStep(direction)),
       this.bridge.on('view.reset', () => this.cameraController.reset()),
       this.bridge.on('view.select', (tile) => {
@@ -316,9 +327,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * Armies come before the tile beneath them. Several can stand in one place,
-   * on top of a building, so clicking there again goes on to the next one and
-   * finally to the tile.
+   * Battles and armies come before the tile beneath them. Several can be in one
+   * place, on top of a building, so clicking there again goes on to the next
+   * one and finally to the tile.
    */
   private onClick(p: MapPoint): void {
     if (this.targeting) {
@@ -326,9 +337,16 @@ export class WorldScene extends Phaser.Scene {
       if (target) this.bridge.emit('army.targeted', target);
       return;
     }
-    const here = this.armyLayer.at(p, this.now());
-    const next = here[here.findIndex((a) => a.id === this.selectedArmy) + 1];
-    if (next) this.selectArmy(next.id);
+    const battle = this.battleLayer.at(p);
+    const here = [
+      ...(battle ? [{ id: battle.id, select: () => this.selectBattle(battle.id) }] : []),
+      ...this.armyLayer
+        .at(p, this.now())
+        .map(({ id }) => ({ id, select: () => this.selectArmy(id) })),
+    ];
+    const current = this.selectedBattle ?? this.selectedArmy;
+    const next = here[here.findIndex((h) => h.id === current) + 1];
+    if (next) next.select();
     else this.select(this.tileAt(p.x, p.y));
   }
 
@@ -351,9 +369,12 @@ export class WorldScene extends Phaser.Scene {
     this.awaitedArmy = army ? null : id;
     if (!army) return;
     this.selectArmy(id, false);
-    const { x, y } = positionAt(army.leg, this.now());
+    this.reveal(positionAt(army.leg, this.now()));
+  }
+
+  /** Moves the camera only if the place is out of sight. */
+  private reveal({ x, y }: MapPoint): void {
     const at = { x: x * this.tileSize, y: y * this.tileSize };
-    // A new army appears where the player is already looking.
     if (!this.cameras.main.worldView.contains(at.x, at.y)) this.cameraController.centreOn(at);
   }
 
@@ -363,11 +384,20 @@ export class WorldScene extends Phaser.Scene {
     if (notify) this.bridge.emit('army.selected', id);
   }
 
+  private selectBattle(id: string, notify = true): void {
+    this.select(null, false);
+    this.selectedBattle = id;
+    this.battleLayer.select(id);
+    if (notify) this.bridge.emit('battle.selected', id);
+  }
+
   private select(tile: TileCoordinate | null, notify = true): void {
-    const hadArmy = this.selectedArmy !== null;
+    const hadOther = this.selectedArmy !== null || this.selectedBattle !== null;
     this.awaitedArmy = null;
     this.selectedArmy = null;
-    if (sameTile(tile, this.selected) && !hadArmy) return;
+    this.selectedBattle = null;
+    this.battleLayer.select(null);
+    if (sameTile(tile, this.selected) && !hadOther) return;
     this.selected = tile;
     this.drawBox(this.selectionBox, tile, 0xd9b45a, 1, 2);
     if (notify) this.bridge.emit('tile.selected', tile);
@@ -400,6 +430,7 @@ export class WorldScene extends Phaser.Scene {
     this.drawRegions();
     this.drawFlags();
     this.drawProgress();
+    this.battleLayer.redraw();
     this.namePlates.onZoomChanged();
     this.bridge.emit('camera.zoomed', zoom);
   }

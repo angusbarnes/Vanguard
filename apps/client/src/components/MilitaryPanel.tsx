@@ -2,17 +2,22 @@ import type { GameState } from '../state/useGame';
 import { ownArmies } from '../game/armies';
 import { definitions } from '../game/definitions';
 import { ArmyLink, ArmyStatus } from './ArmyParts';
+import { BattleList } from './BattlePanel';
 import { AmountList } from './Assets';
 import { Panel } from './Panel';
 
-/** The player's armies: what they are made of and what they are doing. */
+/** The player's armies and what they are doing, and the battles in the world. */
 export function MilitaryPanel({
   game,
+  playerId,
   onShowArmy,
+  onShowBattle,
   onClose,
 }: {
   game: GameState;
+  playerId: string;
   onShowArmy: (id: string) => void;
+  onShowBattle: (id: string) => void;
   onClose: () => void;
 }) {
   const { clock } = game;
@@ -45,6 +50,15 @@ export function MilitaryPanel({
             </tbody>
           </table>
         </>
+      )}
+      <h3>Battles</h3>
+      {game.battles.length === 0 ? (
+        <p className="muted">
+          There is peace. Armies of different players fight when they come within{' '}
+          {definitions.config.battle.engagementRadius} tiles of each other.
+        </p>
+      ) : (
+        <BattleList battles={game.battles} playerId={playerId} onShowBattle={onShowBattle} />
       )}
     </Panel>
   );

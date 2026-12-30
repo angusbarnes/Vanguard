@@ -8,13 +8,21 @@ import {
   type MapPoint,
 } from '@vanguard/game-engine';
 import type { Army, AssetBalances, UnitHolder } from '@vanguard/shared';
-import { armyName, armyPosition, formatTile, legOf, speedOf, tileOf } from '../game/armies';
+import {
+  armyName,
+  armyPosition,
+  formatTile,
+  legOf,
+  ownArmies,
+  speedOf,
+  tileOf,
+} from '../game/armies';
 import { buildingDefinition, buildingName, definitions } from '../game/definitions';
 import { formatDuration } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
-import { ArmyStatus } from './ArmyParts';
+import { ArmyLink, ArmyStatus } from './ArmyParts';
 import { AssetIcon } from './Assets';
 import { UnitList } from './UnitList';
 import { UnitPicker } from './UnitPicker';
@@ -30,12 +38,14 @@ interface ArmyPanelProps {
   /** Where the pointer is while choosing. */
   aim: MapPoint | null;
   onShowArmy: (id: string) => void;
+  onShowBattle: (id: string) => void;
   onClose: () => void;
 }
 
 /** Inspector for the selected army: orders for its owner, the public view for others. */
 export function ArmyPanel(props: ArmyPanelProps) {
-  const { army, clock, playerId, onClose } = props;
+  const { army, game, clock, playerId, onShowBattle, onClose } = props;
+  const { battleId } = army;
   const own = army.ownerId === playerId;
   return (
     <aside className="inspector" aria-label="Selected army">
@@ -55,8 +65,64 @@ export function ArmyPanel(props: ArmyPanelProps) {
       <p>
         <ArmyStatus army={army} clock={clock} />
       </p>
-      {army.units && <OwnArmy {...props} units={army.units} />}
+      <Truce army={army} clock={clock} />
+      {battleId && (
+        <button type="button" onClick={() => onShowBattle(battleId)}>
+          Show the battle
+        </button>
+      )}
+      {army.units ? (
+        <OwnArmy {...props} units={army.units} />
+      ) : (
+        !own && <Pursue target={army} game={game} />
+      )}
     </aside>
+  );
+}
+
+/** Says so while an army cannot be drawn into a battle. */
+function Truce({ army, clock }: { army: Army; clock: GameClock }) {
+  const left = Date.parse(army.engageableFrom) - useGameTime(clock);
+  if (army.battleId || left <= 0) return null;
+  return <p className="muted">Cannot be drawn into a battle for {formatDuration(left)}</p>;
+}
+
+/** Sends one of the player's armies after this one. */
+function Pursue({ target, game }: { target: Army; game: GameState }) {
+  const [chosenId, setChosenId] = useState('');
+  const { busy, error, run } = useCommand();
+  const free = ownArmies(game.armies).filter(({ army }) => !army.battleId);
+  const chosen = (free.find(({ army }) => army.id === chosenId) ?? free[0])?.army;
+  if (!chosen) return null;
+  const pursuing = chosen.pursuingArmyId === target.id;
+  return (
+    <>
+      <h3>Pursue</h3>
+      <label>
+        With
+        <select value={chosen.id} onChange={(e) => setChosenId(e.target.value)}>
+          {free.map(({ army }) => (
+            <option key={army.id} value={army.id}>
+              {armyName(army)} ({army.size.toLocaleString()} units)
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="build-footer">
+        <button
+          type="button"
+          disabled={busy || pursuing}
+          onClick={() => run(() => game.pursueArmy(chosen.id, target.id))}
+        >
+          {pursuing ? 'In pursuit' : 'Pursue'}
+        </button>
+      </div>
+      <p className="muted">
+        It follows this army wherever it goes. They fight within{' '}
+        {definitions.config.battle.engagementRadius} tiles of each other.
+      </p>
+      {error && <p className="form-error">{error}</p>}
+    </>
   );
 }
 
@@ -74,16 +140,30 @@ function OwnArmy({
   const { busy, error, run } = useCommand();
   const moving = isMoving(legOf(army), now);
   const speed = speedOf(units, game.research, now);
+  const target = game.armies.find((a) => a.id === army.pursuingArmyId);
+  const { engagementRadius, retreatLossPercent } = definitions.config.battle;
   const distance = aim && distanceBetween(armyPosition(army, now), aim);
   return (
     <>
+      {target && (
+        <p className="amount">
+          In pursuit of <ArmyLink army={target} own={false} onShowArmy={onShowArmy} />
+        </p>
+      )}
+      {army.joiningBattleId && <p>On its way to join a battle</p>}
       <div className="build-footer">
         <button type="button" aria-pressed={targeting} onClick={() => onTargeting(!targeting)}>
-          {targeting ? 'Cancel' : moving ? 'Change destination' : 'Move'}
+          {targeting
+            ? 'Cancel'
+            : moving
+              ? 'Change destination'
+              : army.battleId
+                ? 'Retreat'
+                : 'Move'}
         </button>
         {moving && (
           <button type="button" disabled={busy} onClick={() => run(() => game.stopArmy(army.id))}>
-            Stop
+            {army.battleId ? 'Turn and fight' : 'Stop'}
           </button>
         )}
       </div>
@@ -94,14 +174,20 @@ function OwnArmy({
             : 'Click a destination on the map. Esc cancels.'}
         </p>
       ) : (
-        <p className="muted">Or right-click the map to send it there.</p>
+        <p className="muted">
+          {army.battleId
+            ? `To retreat, send it more than ${engagementRadius} tiles away. It takes fire without returning it on the way out, and then leaves ${retreatLossPercent}% behind.`
+            : 'Or right-click the map to send it there.'}
+        </p>
       )}
       {error && <p className="form-error">{error}</p>}
       <h3>Units</h3>
       <UnitList units={units} />
       <p className="muted">Speed: {speed.toFixed(1)} tiles per hour</p>
       <h3>Reorganise</h3>
-      {moving ? (
+      {army.battleId ? (
+        <p className="muted">Not during a battle.</p>
+      ) : moving ? (
         <p className="muted">
           An army must stand still to be split, merged or stationed in a garrison.
         </p>
@@ -151,7 +237,14 @@ function Reorganise({
         holder: { type: 'building' as const, id: b.id },
       })),
     ...game.armies
-      .filter((a) => a.units && a.id !== army.id && !isMoving(legOf(a), now) && near(a.destination))
+      .filter(
+        (a) =>
+          a.units &&
+          !a.battleId &&
+          a.id !== army.id &&
+          !isMoving(legOf(a), now) &&
+          near(a.destination),
+      )
       .map((a) => ({
         key: a.id,
         label: `${armyName(a)} (${a.size.toLocaleString()} units)`,

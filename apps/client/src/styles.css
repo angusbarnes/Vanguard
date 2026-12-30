@@ -519,6 +519,50 @@ button.pin[aria-pressed='true'] {
 .amount.short {
   color: var(--danger);
 }
+.force-bar {
+  display: flex;
+  height: 8px;
+  margin: 0.5rem 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-border);
+}
+.force-bar span,
+.side-mark {
+  background: #7fa8d9;
+}
+.force-bar .side-2,
+.side-mark.side-2 {
+  background: #b98ad0;
+}
+.force-bar .own,
+.side-mark.own {
+  background: #d9b45a;
+}
+.force-bar .rival,
+.side-mark.rival {
+  background: #d0553f;
+}
+.side-mark {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.4em;
+  border-radius: 2px;
+}
+.battle-armies {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.battle-army {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
 .build-menu {
   list-style: none;
   margin: 0;
@@ -665,6 +709,10 @@ progress {
   .world-name {
     display: none;
   }
+  .hud {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
 }
 @media (max-width: 820px) {
   .hover-readout,
@@ -674,10 +722,6 @@ progress {
   .resource-bar {
     flex-wrap: wrap;
     gap: 4px 14px;
-  }
-  .hud {
-    flex-wrap: wrap;
-    gap: 6px 12px;
   }
   .game-body {
     flex-direction: column;

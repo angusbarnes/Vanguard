@@ -69,5 +69,13 @@
       "army_own": 0,
       "army_rival": 1
     }
+  },
+  "battles": {
+    "image": "battles/battles.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "battle": 0
+    }
   }
 }
