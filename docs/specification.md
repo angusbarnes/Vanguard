@@ -638,8 +638,9 @@ Errors list every offending tile, so they can be fixed in Tiled.
 - `pnpm db:seed` imports the configured world (`WORLD_KEY`, default `alpha-world`) if it is missing, so a fresh checkout needs only `db:migrate` + `db:seed`.
 
 **Starting over (Milestone 4).** `pnpm reset` deletes everything in the development database (accounts, world, ledger) and recreates it, with the administrator account and the world.
-- `pnpm reset` keeps the current map. `--new-map` generates one from a random seed, and `--seed <number|text>` from a chosen seed. A new map overwrites `maps/<key>/<key>.tmj`, including edits made in Tiled.
+- `pnpm reset` keeps the current map. `--new-map` generates one from a random seed, and `--seed <number|text>` from a chosen seed. A new map has the size of the current one and overwrites `maps/<key>/<key>.tmj`, including edits made in Tiled.
 - It asks for confirmation unless `--yes` is given. It works only on a database on the same machine and refuses to run in production.
+- **Size.** Alpha World is 128×128 tiles since 2026-12-30, twice as wide and high as before (four times the area). `pnpm map:generate --width --height` makes other sizes.
 - The new map is generated and validated before anything is deleted. A running `pnpm dev` recovers by itself; players must log in again.
 
 # 7. Buildings
@@ -715,6 +716,8 @@ Defence bonus: +20%
 
 These are balancing parameters, not permanent rules.
 
+**Income.** Every finished capital supplies its owner with 10 wood and 10 iron per game day (8.6). It keeps a player who has spent everything from being stuck. The first mine and lumbermill are free as well (`freeFirst`).
+
 **Names (Milestone 6).** A player can name a capital by selecting it on the map. Names have at most 24 characters, are visible to everyone and can be changed at any time; an empty name removes it. Administrators can rename any capital. Names do not have to be unique.
 
 ### Mine
@@ -762,7 +765,7 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 
 A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
 
-**Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The free capital is a one-off: losing or selling it does not earn another. Later capitals cost the normal price and time.
+**Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. Later ones cost the normal price and time.
 
 **Capitals in Milestone 3** protect land and collect resources (8.3). Their defence bonus, sieges and destruction arrive in Milestone 7.
 
@@ -966,6 +969,15 @@ Update the production timestamp in the same transaction.
 - Production starts at the game time construction was *due* to finish, even if the worker processes it late.
 - **Research bonuses (Milestone 4)** raise both rate and storage. Bonuses for the same resource are added together (25% + 25% = 50%). `produce` splits the elapsed time at each research completion, so a bonus never applies to hours before it was earned, however late the building is collected.
 
+## 8.6 Income without production
+
+A building definition can have an `incomePerDay`: assets that a finished building supplies by itself. Only the capital has one (7.2).
+
+- **Per game day**, so it follows game speed and pausing like everything else.
+- **Straight to the player's account.** Production waits in a building until it is collected; income does not. A player who is away for a week still receives all of it, since there is no storage to fill up.
+- **Paid by the hourly collection run** (8.3), as one ledger transaction of type `INCOME` per player, from the `production` system account.
+- **Whole units, nothing lost.** `incomeBetween` in the engine takes the difference between what is due since the building was finished and what was due at the last payment (`last_production_at`). The total is therefore the same however often, or late, it is paid.
+
 # 9. Asset and ownership system
 
 This is one of the most important parts of the project.
@@ -1006,6 +1018,8 @@ Examples:
 - Potentially individual vehicles.
 
 These have unique asset instances and identifiers.
+
+**Trophies** (14.7) are the first unique items that are not buildings. What makes one unique is stored in `asset_instances.instance_properties`, written once when it is created. The kinds are definitions (`apps/shared/src/definitions/trophies.ts`), and their ids share one namespace with all other assets. They follow the same path as any unique asset: created in a system account, then moved to the player by a balanced ledger transaction. Trading them will need nothing new.
 
 ## 9.2 Generic asset definitions
 
@@ -1104,7 +1118,7 @@ If an administrative correction is necessary, record a new adjustment transactio
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`.
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7).
 - **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
@@ -1625,6 +1639,10 @@ A battle participant is an army.
 
 The side is the grouping of armies and players fighting together.
 
+**Names and seeds.** Every battle gets a random name when it begins, such as "War of Berries" or "The Lonely Night". Names are built from patterns and word lists in `apps/shared/src/definitions/battle-names.ts`, so adding words needs no code. They are not guaranteed to be unique; the id identifies a battle.
+
+The server also gives each battle a random **seed**, which decides everything about it that is left to chance: its name, its luck (14.3) and its trophy (14.7). Each round draws from the seed and its own number, so a battle comes out the same however late the worker processes it, and can be replayed when debugging. The seed is never sent to clients, because it would reveal the outcome.
+
 ## 14.2 Resolution interval
 
 Default:
@@ -1696,8 +1714,32 @@ units lost             = whole multiples of the unit's health in the damage take
 
 - Both sides strike at the same time, with the numbers they had before the round.
 - **Damage that does not cost a whole unit is kept as wounds** until the next round. Otherwise small armies could never hurt each other, because every loss would round down to zero. Wounds disappear when the army leaves the battle.
-- No luck, terrain or capital bonus. The same armies always give the same result. Two identical armies destroy each other, and nobody wins.
-- **Pace:** 20 against 10 infantry takes about 2 game hours, 100 against 80 about 3.5, and two equal armies 11 or more. `damageRate` alone controls this.
+- No terrain or capital bonus yet.
+- **Pace:** 20 against 10 infantry takes about 2 game hours, and two equal armies of 20 about 5 (between 4 and 7). `damageRate` controls this.
+
+**Luck between equals.** The closer two sides are, the more is left to chance. A clear advantage always decides the battle.
+
+```text
+strength of a side = sqrt(attack * endurance)      endurance = health, allowing for defence
+evenness           = weaker strength / stronger strength
+luck               = max * (evenness - vanishesAt) / (1 - vanishesAt), at least 0
+damage dealt      *= 1 + luck * (3 * r^2 - 1)      r = random from 0 to 1, per side and round
+```
+
+- With full luck a side deals between nothing and three times its usual damage in a round. The average stays the same.
+- It is measured again every round, so a lucky streak that opens a gap also ends the chaos.
+- Evenness compares strength, not numbers: 100 infantry and 10 tanks are close, although one side has ten times the units.
+- Measured over 2,000 battles each, with 20 infantry on the first side:
+
+| Against | First side wins |
+|---|---|
+| 20 | about 50% |
+| 19 | 72% |
+| 18 | 89% |
+| 17 | 98% |
+| 16 or fewer | 100% |
+
+The size of the armies hardly matters: 200 against 180 also ends in about 90%.
 
 The numbers are in `GAME_CONFIG.battle`:
 
@@ -1708,6 +1750,8 @@ The numbers are in `GAME_CONFIG.battle`:
 | `damageRate` | 0.1 | Part of the attack dealt as damage per round |
 | `defenceScale` | 10 | A unit with this much defence takes half the damage |
 | `retreatLossPercent` | 5 | Units left behind when leaving a battle |
+| `luck.max` | 1 | Luck between two equal sides: 0 is none, 1 the most |
+| `luck.vanishesAt` | 0.5 | Evenness at which luck is gone |
 | `truceMinutes` | 30 | Time in which an army that got away cannot be drawn into a battle |
 
 ## 14.4 Casualty allocation
@@ -1765,6 +1809,14 @@ The server records:
 - Battle round history.
 
 A participant withdrawing does not immediately end the entire battle if other armies remain on that side.
+
+## 14.7 Trophies
+
+Every victory brings a trophy: a Victory Medal, a Victory Cup or a Captured Standard, chosen by the battle's seed (14.1).
+
+- **Who gets one:** each player on the winning side with an army still there at the end. Allies get one each, of the same kind. Players whose armies retreated or were destroyed get none, and neither does anyone when both sides perish.
+- **What it records:** the battle's id and name, the place, the time, and a sentence such as "Alice defeated Bob in 12 rounds, with 40 units against 12. They lost 2 and 12." This is fixed when it is awarded. If a player is renamed later, the trophy keeps the old name.
+- It has no effect on the game. It is an asset like any other (9.1), awarded in a `TROPHY` transaction from the `battle` system account, in the same database transaction that ends the battle.
 
 # 15. Retreat and pursuit
 
@@ -2021,7 +2073,7 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `battles/battles.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `battles/battles.png`, `trophies/trophies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
@@ -2044,11 +2096,12 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   - Phaser → React: `tile.hovered`, `tile.selected`, `camera.zoomed`.
   - React → Phaser: `view.showResources`, `view.zoomStep`, `view.reset`, `view.select`.
   - Phaser decides nothing about game state. It renders the server snapshot and reports what the player points at.
-- **Loading:** after login the client fetches `/api/world` and the full `/api/world/tiles` snapshot (64×64 ≈ 10 KB), then builds a Phaser tilemap from it. Bounding-box loading is available for larger worlds.
+- **Loading:** after login the client fetches `/api/world` and the full `/api/world/tiles` snapshot (128×128, about 210 KB before compression, most of it deposits), then builds a Phaser tilemap from it. Bounding-box loading is available for larger worlds.
 - **Camera:**
   - drag to pan (a press only becomes a drag after 5 px, so clicks stay precise);
   - the mouse wheel zooms towards the cursor;
-  - WASD/arrow keys pan (ignored while typing in a form), and +/− step through the zoom ladder 25%–300%;
+  - two fingers zoom and move the map on a touch screen: what is between them stays between them. The gesture never counts as a tap, and the finger that stays down goes on dragging;
+  - WASD/arrow keys pan (ignored while typing in a form), and +/− step through the zoom ladder 8%–300%. Zooming out ends at 25%, or where the whole map fits if that is further out;
   - "Whole map" fits the world in view;
   - the centre of the view is clamped to the world, so the map can never be lost off-screen.
 
@@ -2105,6 +2158,15 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Military menu:** also lists all battles in progress and the player's last 20 finished ones.
 - **Capital names** (`game/rendering/NamePlates.ts`): a plate above each named capital that is the same size at every zoom level. Plates are drawn below armies, which often stand beside a capital. Plates of capitals close together can overlap when zoomed out.
 - **GameBridge** gained `view.battles`, `view.selectBattle` and `battle.selected`.
+
+## 17.12 Graves, trophies and small screens
+
+- **Graves** (`game/rendering/GraveLayer.ts`): every finished battle leaves a gravestone on the map, visible to everyone. The server lists the latest 50, so older graves disappear by themselves.
+- Selecting a grave opens the battle record, and the record leads back to the grave. **"Honor the fallen"** takes the grave off that player's own map. For now it does nothing else. The record stays available in the Military menu and through the trophy.
+- **Clearing is private.** Honored graves are remembered in the browser, per player (`useHonoredGraves`). The server does not know, so another device still shows them.
+- **Selecting:** a battle comes first, then armies, graves and the tile.
+- **Trophies** have a tab in the inventory, with their story and a link to the battle record. Records too old to be listed are fetched when opened.
+- **One panel at a time on small screens** (up to 820 px, `useIsNarrow`). Opening a menu hides the inspector, and selecting something on the map or in a menu closes the menu. "World map" returns to what was selected.
 
 # 18. Database design
 
@@ -2475,6 +2537,7 @@ Battle event data should be structured and suitable for future client-side visua
 - `battle_rounds` stores the losses of each army and the units left on each side.
 - Units and losses here are history. The ledger remains the truth about what an army has.
 - `pnpm ledger:verify` also checks that armies and battles agree about who is fighting.
+- Migration `0008_battle_names_and_seeds` adds `name` and `seed` (14.1). Earlier battles are named after their place.
 
 ## 18.7 Research and manufacturing tables
 
@@ -2784,7 +2847,7 @@ World requests should support bounding-box queries so the client can request onl
 | `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
 | `GET /api/world/buildings?x&y&width&height` | All standing buildings in the rectangle (default: the whole world), with public information only: type, owner, position, status and construction times. |
 
-The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). A full 64×64 world is about 10 KB.
+The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). The full 128×128 world is about 210 KB before compression, most of it deposits, and exactly the largest request allowed. A larger world must be loaded in parts.
 
 If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. The claim routes are not implemented yet (30.1).
 
@@ -2837,7 +2900,7 @@ GET /api/assets/transactions
 
 Players should only be able to inspect accounts they own or are authorised to view.
 
-**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets. `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account.
+**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account.
 
 ## 20.5 Trading
 
@@ -2890,7 +2953,7 @@ GET  /api/battles/:id/history
 
 | Endpoint | Body | Purpose |
 |---|---|---|
-| `GET /api/battles` | – | Battles in progress, then the player's own last 20 finished ones |
+| `GET /api/battles` | – | Battles in progress, then finished ones, newest first: the latest 50 of anyone (their graves are on the map) and the player's own last 20 |
 | `GET /api/battles/:id` | – | One battle with its rounds |
 | `POST /api/battles/:id/join` | `{ armyId, side }` | Go there and fight on that side |
 
@@ -2997,7 +3060,7 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Implementation (Milestone 5).** Two world events: `world.army.changed` (a new army, new orders or another size) and `world.army.removed`. The first carries the public view, so everyone can draw the army at once. The owner's client then loads the composition, which is never broadcast. Arrival is an ordinary `player.notification`.
 
-**Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed.
+**Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
 
 # 22. Administration and debugging
 
@@ -3606,6 +3669,11 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-30 | After M6 | 6.6 | Alpha World is 128×128 tiles, with a new map. |
+| 2026-12-30 | After M6 | 17.7, 17.12, 20.7 | Pinch to zoom; graves and "Honor the fallen"; trophies tab; one panel at a time on small screens. |
+| 2026-12-30 | After M6 | 9.1, 14.7, 20.4 | Trophies for the victors: the first unique items besides buildings. |
+| 2026-12-30 | After M6 | 14.1, 14.3, 18.6 | Battle names and seeds; luck between sides of similar strength. |
+| 2026-12-30 | After M6 | 7.2, 8.6, 30.1 | Capitals supply 10 wood and 10 iron per game day; the first mine and lumbermill are free. |
 | 2026-12-30 | M6 | 26, 30.1 | Milestone 6 complete. The question of how to find encounters is settled; new open questions about battles. |
 | 2026-12-30 | M6 | 17.4, 17.6, 17.11 | Battles on the map, battle sheet, battle panel, capital name plates. |
 | 2026-12-30 | M6 | 9.5, 18.4, 18.5, 18.6, 18.9, 20.3, 20.6, 20.7, 21 | Battle tables, `MILITARY_UPDATE`, `BATTLE_LOSSES`, battle, pursuit and naming routes, and events. |
@@ -3667,6 +3735,6 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Hiding in a garrison.** An army beside a barracks or outpost can go inside at any time before a battle begins, and nothing can attack it there. To be settled with sieges in Milestone 7.
 - **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside the rest of the capital mechanics in Milestone 7. Not built yet.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
-- **Economy balance.** All costs, rates, times and the starting grant are first guesses. In particular, a player who spends everything without building a mine or lumbermill has no income and needs an admin adjustment.
+- **Economy balance.** All costs, rates, times and the starting grant are first guesses.
 - **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). Planned for Milestone 9.
 - **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.
