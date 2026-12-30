@@ -34,7 +34,7 @@ export function MapStatusBar(props: MapStatusBarProps) {
       <span className="status-spacer" />
       <label className="toggle">
         <input type="checkbox" checked={props.showResources} onChange={props.onToggleResources} />
-        Resources
+        Prospecting Mode
       </label>
       <span className="zoom-controls">
         <button type="button" onClick={() => props.onZoomStep(-1)} aria-label="Zoom out">
