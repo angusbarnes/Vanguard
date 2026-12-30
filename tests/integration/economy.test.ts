@@ -48,7 +48,7 @@ afterEach(async () => {
   expect(await verifyLedger(t.ctx.db)).toEqual([]);
 });
 
-const GRANT = { wood: 500, iron: 200, copper: 100, gold: 50 };
+const GRANT = { wood: 500, iron: 200, copper: 100, gold: 50, crude_oil: 10 };
 const makeAdmin = (p: TestPlayer) =>
   t.ctx.db.update(players).set({ role: 'admin' }).where(eq(players.id, p.id));
 const code = (res: { json: () => { error?: { code: string } } }) => res.json().error?.code;
@@ -225,7 +225,7 @@ describe('capitals', () => {
 
     const second = await alice.mustBuild(capitalAt(20, 15));
     expect(second.building.status).toBe('under_construction');
-    expect(second.balances).toEqual({ wood: 200, iron: 50, copper: 50, gold: 25 });
+    expect(second.balances).toEqual({ ...GRANT, wood: 200, iron: 50, copper: 50, gold: 25 });
   });
 
   it('founds only one free capital when two are requested at once', async () => {

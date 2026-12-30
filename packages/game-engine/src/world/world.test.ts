@@ -85,7 +85,7 @@ describe('world generation', () => {
   it('places only valid deposits, including every resource', () => {
     expect(validateWorldMap(map, registry)).toEqual([]);
     const resources = new Set(map.deposits.map((d) => d.resourceId));
-    expect([...resources].sort()).toEqual(['copper', 'gold', 'iron', 'wood']);
+    expect([...resources].sort()).toEqual(['copper', 'crude_oil', 'gold', 'iron', 'wood']);
   });
 
   it('keeps the map edge mostly water', () => {

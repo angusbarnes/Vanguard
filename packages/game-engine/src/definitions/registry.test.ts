@@ -22,8 +22,8 @@ describe('definition registry', () => {
   it('loads the shipped definitions', () => {
     const registry = loadDefaultDefinitions();
     expect(registry.terrain.size).toBe(6);
-    expect(registry.resources.size).toBe(4);
-    expect(registry.terrain.get('water')?.constructionPolicy).toBe('none');
+    expect(registry.resources.size).toBe(5);
+    expect(registry.terrain.get('water')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('mountains')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('forest')?.naturalResources).toContain('wood');
   });
@@ -59,7 +59,7 @@ describe('definition registry', () => {
     };
     expect(() =>
       createDefinitionRegistry({ ...base, resources: [...RESOURCE_DEFINITIONS, badResource] }),
-    ).toThrow(/resource #4 is invalid/);
+    ).toThrow(`resource #${RESOURCE_DEFINITIONS.length} is invalid`);
   });
 
   it('rejects inconsistent building definitions', () => {
@@ -69,9 +69,21 @@ describe('definition registry', () => {
 
     expect(withMine({})).not.toThrow();
     expect(withMine({ id: 'iron' })).toThrow(/same id as a resource/);
-    expect(withMine({ placement: { ...mine.placement, terrain: ['water'] } })).toThrow(
-      /nothing can be built/,
-    );
+    // No shipped terrain forbids all building, so add one that does.
+    const lava = {
+      id: 'lava',
+      name: 'Lava',
+      description: '',
+      constructionPolicy: 'none' as const,
+      naturalResources: [],
+    };
+    expect(() =>
+      createDefinitionRegistry({
+        ...base,
+        terrain: [...TERRAIN_DEFINITIONS, lava],
+        buildings: [{ ...mine, placement: { ...mine.placement, terrain: ['lava'] } }],
+      }),
+    ).toThrow(/nothing can be built/);
     expect(withMine({ construction: { ...mine.construction, cost: { unobtainium: 1 } } })).toThrow(
       /unknown resource "unobtainium"/,
     );
