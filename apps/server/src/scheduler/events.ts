@@ -4,6 +4,7 @@ import { scheduledEvents, type Transaction } from '@vanguard/db';
 export type ScheduledEventType =
   | 'BUILDING_CONSTRUCTION_COMPLETE'
   | 'AUTO_COLLECTION'
+  | 'OFFLINE_COLLECTION'
   | 'MANUFACTURING_COMPLETE'
   | 'RESEARCH_COMPLETE'
   | 'ARMY_ARRIVAL'
@@ -12,7 +13,7 @@ export type ScheduledEventType =
 export interface NewScheduledEvent {
   worldId: string;
   type: ScheduledEventType;
-  entityType: 'building' | 'world' | 'production_job' | 'player_research' | 'army';
+  entityType: 'building' | 'world' | 'production_job' | 'player_research' | 'army' | 'player';
   entityId: string;
   /** Game time, ms. */
   dueGameTime: number;

@@ -200,8 +200,9 @@ function CapitalRegion({ capital, game }: { capital: OwnedBuilding; game: GameSt
   return (
     <div>
       <p className="muted">
-        Collects goods from your buildings within {radius} tiles every game hour, and keeps other
-        players from building there. Your armies there take less damage, as if they were{' '}
+        Collects goods from your buildings within {radius} tiles every game hour while you are
+        online and for {definitions.config.offlineCollectionHours} hours after. Keeps other players
+        from building there. Your armies there take less damage, as if they were{' '}
         {definition?.effects?.defenceBonusPercent}% stronger.
       </p>
       {definition?.incomePerDay && (

@@ -85,6 +85,13 @@
       "when": 1798662546956,
       "tag": "0011_reusable_army_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798662656351,
+      "tag": "0012_player_absences",
+      "breakpoints": true
     }
   ]
 }

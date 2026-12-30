@@ -4,11 +4,13 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { worlds } from './world';
 
 /**
  * Player tables (spec 18.1).
@@ -75,6 +77,25 @@ export const sessions = pgTable(
     index('sessions_player_id_idx').on(t.playerId),
     index('sessions_expires_at_idx').on(t.expiresAt),
   ],
+);
+
+/**
+ * Players who are away from a world (spec 8.3). There is a row while a player
+ * has no open connection to the game. Those who never had one count as present.
+ */
+export const playerAbsences = pgTable(
+  'player_absences',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    playerId: uuid('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    /** Game time, unlike everything else in this file. */
+    since: timestamp('since', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.worldId, t.playerId] })],
 );
 
 export type PlayerRow = typeof players.$inferSelect;

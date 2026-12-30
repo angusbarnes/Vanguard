@@ -3,7 +3,7 @@ import { MINUTE_MS } from '@vanguard/game-engine';
 import { announceArrival } from '../armies/orders';
 import { withMilitary } from '../battles/military';
 import { completeConstruction } from '../buildings/construction';
-import { runAutoCollection } from '../buildings/collection';
+import { runAutoCollection, runOfflineCollection } from '../buildings/collection';
 import { completeJob } from '../buildings/jobs';
 import type { GameContext } from '../context';
 import { completeResearch } from '../research/service';
@@ -46,6 +46,7 @@ export const eventHandlers: EventHandlers = {
   ARMY_ARRIVAL: { handle: inStep(announceArrival) },
   // Being in step is all it takes. It also sets the alarm for what comes next.
   MILITARY_UPDATE: { handle: inStep(async () => undefined) },
+  OFFLINE_COLLECTION: { handle: inStep(runOfflineCollection) },
   AUTO_COLLECTION: {
     handle: inStep(runAutoCollection),
     repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,

@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
+  isCollectedFor,
   isWithinRadius,
   splitContents,
   transferEntries,
@@ -24,6 +25,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
+import { loadAbsences } from '../realtime/presence';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { buildingName } from './construction';
@@ -195,20 +197,43 @@ export async function collectFromAllBuildings(
   });
 }
 
+/** Handler for AUTO_COLLECTION, once per game hour. */
+export const runAutoCollection = (ctx: GameContext, tx: Transaction, event: DueEvent) =>
+  collectAutomatically(ctx, tx, event);
+
 /**
- * Handler for AUTO_COLLECTION (spec 8.3): every building within the collection
- * radius of one of its owner's active capitals is collected, and capitals pay
- * their income (spec 8.6). Writes at most two ledger transactions per player.
+ * Handler for OFFLINE_COLLECTION, the last collection for a player who is away.
+ * It comes exactly when the time is up, between two hourly ones. Should the
+ * player be back by then, it is only one more collection.
  */
-export async function runAutoCollection(
+export const runOfflineCollection = (ctx: GameContext, tx: Transaction, event: DueEvent) =>
+  collectAutomatically(ctx, tx, event, event.entityId);
+
+/**
+ * Automatic collection (spec 8.3): every building within the collection radius
+ * of one of its owner's active capitals is collected, unless the owner has been
+ * away for too long. Capitals pay their income (spec 8.6) in any case. Writes
+ * at most two ledger transactions per player.
+ */
+async function collectAutomatically(
   ctx: GameContext,
   tx: Transaction,
   event: DueEvent,
+  onlyPlayerId?: string,
 ): Promise<void> {
   const now = event.dueGameTime;
-  const all = await loadBuildings(tx, eq(buildings.worldId, event.worldId));
+  const all = await loadBuildings(
+    tx,
+    and(
+      eq(buildings.worldId, event.worldId),
+      onlyPlayerId ? eq(buildings.ownerPlayerId, onlyPlayerId) : undefined,
+    ),
+  );
+  const absences = await loadAbsences(tx, event.worldId);
   const isServed = (b: BuildingRecord) =>
-    isCollectable(ctx, b, now) && isServedBy(ctx, b, all, now);
+    isCollectable(ctx, b, now) &&
+    isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, now) &&
+    isServedBy(ctx, b, all, now);
   const relevant = all.filter((b) => isServed(b) || hasIncome(ctx, b));
   if (relevant.length === 0) return;
 

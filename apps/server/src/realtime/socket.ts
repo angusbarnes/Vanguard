@@ -11,6 +11,7 @@ import type { AppContext } from '../context';
 import type { DatabaseConnection } from '@vanguard/db';
 import { getClockState } from '../clock/service';
 import { findWorldByKey } from '../world/service';
+import { markEveryoneAbsent, setPresence } from './presence';
 import { REALTIME_CHANNEL, type RealtimeMessage } from './publish';
 
 interface SocketData {
@@ -50,12 +51,30 @@ export async function attachRealtime(
     }
   });
 
+  // One change after another, each looking at who is connected when its turn
+  // comes. Reloading the page can therefore not leave a player marked as away.
+  let presence = Promise.resolve();
+  const updatePresence = (playerId: string) => {
+    presence = presence
+      .then(async () => {
+        const world = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
+        const connected = io.sockets.adapter.rooms.has(socketRooms.player(playerId));
+        if (world) await setPresence(ctx, world.id, playerId, connected);
+      })
+      .catch((error: unknown) => app.log.error({ err: error, playerId }, 'Presence update failed'));
+  };
+  // Nobody can be connected yet. Whoever still plays will be back in seconds.
+  const hosted = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
+  if (hosted) await markEveryoneAbsent(ctx, hosted.id);
+
   io.on('connection', (socket) => {
     const { player, sessionId } = socket.data.auth;
+    socket.on('disconnect', () => updatePresence(player.id));
     app.log.debug({ playerId: player.id, socketId: socket.id }, 'Socket connected');
 
     const greet = async () => {
       await socket.join([socketRooms.player(player.id), sessionRoom(sessionId)]);
+      updatePresence(player.id);
       const world = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
       if (world) await socket.join(socketRooms.world(world.id));
       socket.emit('session.ready', {
@@ -84,6 +103,7 @@ export async function attachRealtime(
   app.addHook('onClose', async () => {
     await unlisten();
     await io.close();
+    await presence;
   });
 
   return io;

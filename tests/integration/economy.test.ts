@@ -10,6 +10,7 @@ import {
 import type { CollectResponse, TransactionsResponse } from '@vanguard/shared';
 import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { setPresence } from '../../apps/server/src/realtime/presence';
 import { eventHandlers } from '../../apps/server/src/scheduler/handlers';
 import { MAX_ATTEMPTS, processDueEvents } from '../../apps/server/src/scheduler/processor';
 import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/import';
@@ -266,6 +267,42 @@ describe('capitals', () => {
     expect((await alice.balances()).iron).toBe(start + 250 + 11);
     const remote = (await alice.buildings()).buildings.find((b) => b.x === 25);
     expect(remote?.production?.stored).toBe(120);
+  });
+
+  it('collects for 12 hours after its owner has left, and the buildings fill up after that', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    await alice.mustBuild(mineAt(2, 0)); // ready at 02:00
+    t.clock.advanceHours(4.5);
+    await runWorker(t, worldId);
+    await setPresence(t.ctx, worldId, alice.id, false); // gone at 04:30
+    // Coming back for a moment starts the time anew.
+    t.clock.advanceHours(1);
+    await setPresence(t.ctx, worldId, alice.id, true);
+    await setPresence(t.ctx, worldId, alice.id, false); // gone at 05:30
+    await setPresence(t.ctx, worldId, alice.id, false); // and still gone
+    t.clock.advanceHours(100);
+    await runWorker(t, worldId);
+
+    const mined = async () =>
+      (
+        await t.ctx.db
+          .select()
+          .from(assetTransactions)
+          .where(eq(assetTransactions.transactionType, 'COLLECTION'))
+      ).at(-1);
+    // The last collection is on the minute, not on the hour.
+    expect((await mined())?.gameTime.toISOString()).toBe('2030-01-01T17:30:00.000Z');
+    const { iron = 0 } = await alice.balances();
+    const income = Math.floor((105 / 24) * 10); // The capital itself still pays.
+    expect(iron).toBe(180 + 155 + income);
+    const mine = (await alice.buildings()).buildings.find((b) => b.buildingType === 'mine');
+    expect(mine?.production?.stored).toBe(120);
+
+    // Back in the game, the next full hour brings in the rest.
+    await setPresence(t.ctx, worldId, alice.id, true);
+    t.clock.advanceHours(1);
+    await runWorker(t, worldId);
+    expect((await alice.balances()).iron).toBeGreaterThanOrEqual(iron + 120);
   });
 
   it('supply wood and iron every day, even to a player with nothing else', async () => {

@@ -1,7 +1,12 @@
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
 import type { SessionReadyPayload } from '@vanguard/shared';
+import {
+  loadAbsences,
+  markEveryoneAbsent,
+  setPresence,
+} from '../../apps/server/src/realtime/presence';
 import {
   addPlayer,
   capitalAt,
@@ -76,6 +81,35 @@ describe('realtime connection', () => {
     await t.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie } });
     expect(await disconnected).toBe('io server disconnect');
   });
+});
+
+it('knows who is away: nobody with an open connection', async () => {
+  const worldId = await importGameWorld(t);
+  const alice = await addPlayer(t, 'Alice');
+  const away = async () => (await loadAbsences(t.ctx.db, worldId)).get(alice.id);
+  const connected = async () => {
+    const socket = open(alice.cookie);
+    await new Promise((resolve) => socket.once('session.ready', resolve));
+    return socket;
+  };
+  await setPresence(t.ctx, worldId, alice.id, false);
+  const [tab, other] = [await connected(), await connected()];
+  await vi.waitFor(async () => expect(await away()).toBeUndefined());
+
+  t.clock.advanceHours(3);
+  tab.disconnect();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(await away()).toBeUndefined();
+  other.disconnect();
+  await vi.waitFor(async () => expect(await away()).toBe(t.clock.now().getTime()));
+
+  // A server that starts cannot know since when the others are gone.
+  const bob = await addPlayer(t, 'Bob');
+  t.clock.advanceHours(1);
+  await markEveryoneAbsent(t.ctx, worldId);
+  const absences = await loadAbsences(t.ctx.db, worldId);
+  expect(absences.get(bob.id)).toBe(t.clock.now().getTime());
+  expect(absences.get(alice.id)).toBe(t.clock.now().getTime() - 3_600_000);
 });
 
 describe('game events', () => {
