@@ -11,6 +11,7 @@ import type { GameBridge, MapBuilding, TileCoordinate } from '../bridge';
 import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
+import { NamePlates } from '../rendering/NamePlates';
 
 export const REGISTRY_WORLD = 'world-map-data';
 export const REGISTRY_BRIDGE = 'game-bridge';
@@ -29,6 +30,7 @@ const DEPTH = {
   hover: 20,
   selection: 30,
   armies: 40,
+  names: 60,
 } as const;
 
 const OWN_COLOUR = 0xd9b45a;
@@ -39,8 +41,9 @@ const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
- * regions, armies, hover and selection highlights. Purely presentational: it renders the server's
- * snapshot and reports what the player points at; it decides nothing.
+ * regions, armies, name plates, hover and selection highlights. Purely
+ * presentational: it renders the server's snapshot and reports what the player
+ * points at; it decides nothing.
  */
 export class WorldScene extends Phaser.Scene {
   private world!: WorldMapData;
@@ -57,6 +60,7 @@ export class WorldScene extends Phaser.Scene {
   private selectionBox!: Phaser.GameObjects.Graphics;
   private hovered: TileCoordinate | null = null;
   private selected: TileCoordinate | null = null;
+  private namePlates!: NamePlates;
   private armyLayer!: ArmyLayer;
   private selectedArmy: string | null = null;
   /** To be shown as soon as the map hears about it: it may be brand new. */
@@ -89,6 +93,7 @@ export class WorldScene extends Phaser.Scene {
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
     this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
+    this.namePlates = new NamePlates(this, this.tileSize, DEPTH.names);
 
     const worldWidth = this.world.width * this.tileSize;
     const worldHeight = this.world.height * this.tileSize;
@@ -124,6 +129,7 @@ export class WorldScene extends Phaser.Scene {
       this.bridge.on('view.buildings', (buildings) => {
         this.buildings = buildings;
         this.drawBuildings(manifest);
+        this.namePlates.setBuildings(buildings);
       }),
       this.bridge.on('view.clock', (clock) => {
         this.clock = clock;
@@ -394,6 +400,7 @@ export class WorldScene extends Phaser.Scene {
     this.drawRegions();
     this.drawFlags();
     this.drawProgress();
+    this.namePlates.onZoomChanged();
     this.bridge.emit('camera.zoomed', zoom);
   }
 

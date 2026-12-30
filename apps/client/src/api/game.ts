@@ -4,6 +4,7 @@ import type {
   BuildingListResponse,
   ClockState,
   CollectResponse,
+  NameBuildingResponse,
   ConstructBuildingRequest,
   ConstructBuildingResponse,
   PlayerAssetsResponse,
@@ -39,6 +40,9 @@ export const collectFromAll = (capitalId?: string) =>
 
 export const startJob = (buildingId: string, request: StartJobRequest) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/jobs`, request);
+
+export const nameBuilding = (buildingId: string, name: string) =>
+  apiRequest<NameBuildingResponse>('POST', `/api/buildings/${buildingId}/name`, { name });
 
 export const transferUnits = (buildingId: string, request: TransferUnitsRequest) =>
   apiRequest<TransferUnitsResponse>('POST', `/api/buildings/${buildingId}/transfer-units`, request);

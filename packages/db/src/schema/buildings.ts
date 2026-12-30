@@ -54,6 +54,8 @@ export const buildings = pgTable(
     constructionCompletesAt: timestamp('construction_completes_at', {
       withTimezone: true,
     }).notNull(),
+    /** Given by the owner; capitals only. */
+    name: text('name'),
     /** Production is accounted for up to this moment; null until construction completes. */
     lastProductionAt: timestamp('last_production_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -43,6 +43,13 @@
       "when": 1798595767241,
       "tag": "0005_armies",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798598244781,
+      "tag": "0006_building_names",
+      "breakpoints": true
     }
   ]
 }

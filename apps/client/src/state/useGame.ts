@@ -47,6 +47,7 @@ export interface GameState {
   build: (request: ConstructBuildingRequest) => Promise<void>;
   collect: (buildingId: string) => Promise<void>;
   collectAll: (capitalId?: string) => Promise<void>;
+  nameBuilding: (buildingId: string, name: string) => Promise<void>;
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
   startResearch: (researchId: string) => Promise<void>;
@@ -156,6 +157,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.building.created':
       case 'world.building.completed':
+      case 'world.building.changed':
         setWorldBuildings((all) => [...all.filter((b) => b.id !== payload.id), payload]);
         // Also discards any world refresh still in flight, which may predate this event.
         void refreshWorld();
@@ -202,6 +204,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       collect: async (id: string) => reportCollection(await gameApi.collectFromBuilding(id)),
       collectAll: async (capitalId?: string) =>
         reportCollection(await gameApi.collectFromAll(capitalId)),
+      nameBuilding: async (id: string, name: string) => {
+        await gameApi.nameBuilding(id, name);
+        await Promise.all([refreshWorld(), refreshOwn()]);
+      },
       startJob: async (buildingId: string, request: StartJobRequest) => {
         setBalances((await gameApi.startJob(buildingId, request)).balances);
         await refreshOwn();
@@ -232,7 +238,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await refreshArmies();
       },
     };
-  }, [notify, refreshOwn, refreshResearch, refreshArmies]);
+  }, [notify, refreshOwn, refreshWorld, refreshResearch, refreshArmies]);
 
   return {
     connection,

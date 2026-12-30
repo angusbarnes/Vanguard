@@ -565,6 +565,17 @@ form.inline-form {
   font-size: 13px;
   padding: 4px 6px;
 }
+.name-form {
+  margin: 8px 0;
+}
+.name-row {
+  display: flex;
+  gap: 8px;
+}
+.name-row input {
+  flex: 1;
+  min-width: 0;
+}
 form.unit-picker {
   gap: 6px;
   margin-top: 8px;

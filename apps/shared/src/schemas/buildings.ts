@@ -6,6 +6,8 @@ import { assetAmountsSchema, definitionIdSchema } from './definitions';
 
 export const buildingStatusSchema = z.enum(['under_construction', 'active', 'destroyed']);
 
+export const MAX_BUILDING_NAME_LENGTH = 24;
+
 /** What every player may see about a building. */
 export const publicBuildingSchema = z.object({
   id: z.string().uuid(),
@@ -15,6 +17,8 @@ export const publicBuildingSchema = z.object({
   x: z.number().int(),
   y: z.number().int(),
   status: buildingStatusSchema,
+  /** Capitals can be named. */
+  name: z.string().nullable(),
   constructionStartedAt: z.string(),
   constructionCompletesAt: z.string(),
 });
@@ -125,6 +129,21 @@ export const transferUnitsRequestSchema = z.object({
 
 export const transferUnitsResponseSchema = z.object({ buildings: z.array(ownedBuildingSchema) });
 
+/** An empty name removes the current one. */
+export const nameBuildingRequestSchema = z.object({
+  name: z
+    .string()
+    .transform((s) => s.trim().replace(/ +/g, ' '))
+    .pipe(
+      z
+        .string()
+        .max(MAX_BUILDING_NAME_LENGTH, `At most ${MAX_BUILDING_NAME_LENGTH} characters`)
+        .regex(/^\P{C}*$/u, 'Use only visible characters'),
+    ),
+});
+
+export const nameBuildingResponseSchema = z.object({ building: publicBuildingSchema });
+
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export type BuildingStatus = z.infer<typeof buildingStatusSchema>;
@@ -136,6 +155,7 @@ export type StartJobRequest = z.infer<typeof startJobRequestSchema>;
 export type BuildingCommandResponse = z.infer<typeof buildingCommandResponseSchema>;
 export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
 export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
+export type NameBuildingResponse = z.infer<typeof nameBuildingResponseSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;
 export type PublicBuildingListResponse = z.infer<typeof publicBuildingListResponseSchema>;
 export type BuildingDetailResponse = z.infer<typeof buildingDetailResponseSchema>;

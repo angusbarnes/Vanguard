@@ -14,7 +14,7 @@ export function BuildingLink({
   return (
     <button type="button" className="link amount" onClick={() => onShowTile({ x: b.x, y: b.y })}>
       <AssetIcon id={b.buildingType} size={24} />
-      {buildingName(b.buildingType)} ({b.x}, {b.y})
+      {b.name ?? buildingName(b.buildingType)} ({b.x}, {b.y})
     </button>
   );
 }

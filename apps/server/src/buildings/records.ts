@@ -178,6 +178,7 @@ export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding
     x: b.tileX,
     y: b.tileY,
     status: statusAt(b, now),
+    name: b.name,
     constructionStartedAt: b.constructionStartedAt.toISOString(),
     constructionCompletesAt: b.constructionCompletesAt.toISOString(),
   };

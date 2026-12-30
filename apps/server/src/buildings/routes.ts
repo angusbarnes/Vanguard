@@ -4,6 +4,7 @@ import {
   collectAllRequestSchema,
   collectRequestSchema,
   constructBuildingRequestSchema,
+  nameBuildingRequestSchema,
   startJobRequestSchema,
   transferUnitsRequestSchema,
   type BuildingCommandResponse,
@@ -12,6 +13,7 @@ import {
   type BuildingListResponse,
   type CollectResponse,
   type ConstructBuildingResponse,
+  type NameBuildingResponse,
   type TransferUnitsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -21,6 +23,7 @@ import { getWorldByKey } from '../world/service';
 import { collectFromAllBuildings, collectFromBuilding } from './collection';
 import { constructBuilding } from './construction';
 import { startJob } from './jobs';
+import { nameBuilding } from './names';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
 import { transferUnits } from './transfers';
 
@@ -68,6 +71,13 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const { assets } = parseInput(collectRequestSchema, request.body ?? {});
     return collectFromBuilding(ctx, await currentWorld(), player.id, id, assets);
+  });
+
+  app.post('/api/buildings/:id/name', async (request): Promise<NameBuildingResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const { name } = parseInput(nameBuildingRequestSchema, request.body);
+    return { building: await nameBuilding(ctx, await currentWorld(), player, id, name) };
   });
 
   // Manufacturing and recruitment.

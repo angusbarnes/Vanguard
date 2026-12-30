@@ -13,6 +13,7 @@ import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { AmountList, AssetIcon } from './Assets';
+import { CapitalName } from './CapitalName';
 import { Garrison } from './Garrison';
 import { JobPanel } from './JobPanel';
 import { ProgressLine } from './ProgressLine';
@@ -35,9 +36,12 @@ export function BuildingDetails({
     <>
       <p className="terrain-name amount">
         <AssetIcon id={building.buildingType} size={32} />
-        {buildingName(building.buildingType)}
+        {building.name ?? buildingName(building.buildingType)}
       </p>
-      <p className="muted">Owned by {owned ? 'you' : building.ownerName}</p>
+      <p className="muted">
+        {building.name && `${buildingName(building.buildingType)}. `}
+        Owned by {owned ? 'you' : building.ownerName}
+      </p>
       {building.status === 'under_construction' && clock && (
         <ProgressLine
           label="Under construction"
@@ -72,7 +76,12 @@ function ActiveBuilding({
   return (
     <>
       {building.production && <Storage building={building} clock={clock} collect={collect} />}
-      {definition?.effects && <CapitalRegion capital={building} game={game} />}
+      {definition?.effects && (
+        <>
+          <CapitalName key={building.name} building={building} game={game} />
+          <CapitalRegion capital={building} game={game} />
+        </>
+      )}
       {definition?.research && (
         <p className="muted">
           {definition.research.pointsPerHour} research points per hour.{' '}

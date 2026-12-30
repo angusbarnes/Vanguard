@@ -17,6 +17,7 @@ export interface TileCoordinate {
 export interface MapBuilding extends TileCoordinate {
   id: string;
   buildingType: string;
+  name: string | null;
   own: boolean;
   underConstruction: boolean;
   /** Game time, ms. */

@@ -184,6 +184,7 @@ function WorldView(props: WorldViewProps) {
       worldBuildings.map((b) => ({
         id: b.id,
         buildingType: b.buildingType,
+        name: b.name,
         x: b.x,
         y: b.y,
         own: b.ownerId === playerId,
