@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { gameClocks, scheduledEvents, type Transaction } from '@vanguard/db';
+import { gameClockPoints, gameClocks, scheduledEvents, type Transaction } from '@vanguard/db';
 import { MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
 import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
@@ -22,7 +22,7 @@ export async function initialiseWorldState(
 ): Promise<void> {
   const { worldId, realNow } = options;
   // Game time starts out equal to real time, which keeps it readable.
-  await tx
+  const [started] = await tx
     .insert(gameClocks)
     .values({
       worldId,
@@ -31,7 +31,11 @@ export async function initialiseWorldState(
       speedMultiplier: options.gameSpeed,
       updatedAt: realNow,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ worldId: gameClocks.worldId });
+  if (started) {
+    await tx.insert(gameClockPoints).values({ worldId, realTime: realNow, gameTime: realNow });
+  }
   await createSystemAccounts(tx, worldId);
 
   const [pending] = await tx

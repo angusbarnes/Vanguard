@@ -1,4 +1,5 @@
 import type {
+  ClockTimeline,
   PublicBuildingListResponse,
   TileBounds,
   WorldSummary,
@@ -8,6 +9,10 @@ import { apiRequest } from './http';
 
 export function fetchWorld(): Promise<WorldSummary> {
   return apiRequest<WorldSummary>('GET', '/api/world');
+}
+
+export function fetchTimeline(): Promise<ClockTimeline> {
+  return apiRequest<ClockTimeline>('GET', '/api/world/timeline');
 }
 
 export function fetchWorldTiles(bounds?: TileBounds): Promise<WorldTilesResponse> {

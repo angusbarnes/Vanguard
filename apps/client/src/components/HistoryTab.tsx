@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
+import type { Timeline } from '@vanguard/game-engine';
 import type { AssetBalances, LedgerTransaction } from '@vanguard/shared';
 import { fetchTransactions } from '../api/game';
 import { assetName } from '../game/definitions';
-import { formatGameTime } from '../game/format';
+import { formatRealTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
 
 /** The ledger history of the player's central inventory. */
-export function HistoryTab({ balances }: { balances: AssetBalances }) {
+export function HistoryTab({
+  balances,
+  timeline,
+}: {
+  balances: AssetBalances;
+  timeline: Timeline | null;
+}) {
   const [transactions, setTransactions] = useState<readonly LedgerTransaction[] | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const { busy, error, run } = useCommand();
@@ -48,7 +55,7 @@ export function HistoryTab({ balances }: { balances: AssetBalances }) {
                 </span>
               ))}
             </div>
-            <time className="muted">{formatGameTime(t.gameTime)}</time>
+            <time className="muted">{formatRealTime(timeline, t.gameTime)}</time>
           </li>
         ))}
       </ul>

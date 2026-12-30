@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '@vanguard/game-engine';
+import { gameDayAt, HOUR_MS, MINUTE_MS, realTimeAt, type Timeline } from '@vanguard/game-engine';
 import { assetName } from './definitions';
 
 /** "2d 3h", "2h 05m", "4m 09s", "12s" */
@@ -15,7 +15,7 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
-const gameTimeFormat = new Intl.DateTimeFormat(undefined, {
+const realTimeFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
@@ -23,7 +23,16 @@ const gameTimeFormat = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
 });
 
-export const formatGameTime = (time: number | string) => gameTimeFormat.format(new Date(time));
+/** When something in game time (ISO 8601) happened for the player: "30 Dec 2026, 21:40". */
+export const formatRealTime = (timeline: Timeline | null, gameTime: string): string =>
+  timeline ? realTimeFormat.format(realTimeAt(timeline, Date.parse(gameTime))) : '';
+
+/** "Day 12, 07:05": the time of the world, counted from its start. */
+export function formatGameDay(worldStart: number, gameTime: number): string {
+  const { day, time } = gameDayAt(worldStart, gameTime);
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, '0');
+  return `Day ${day}, ${pad(time / HOUR_MS)}:${pad((time % HOUR_MS) / MINUTE_MS)}`;
+}
 
 /** "120 iron, 30 wood" */
 export const formatAmounts = (amounts: Readonly<Record<string, number>>) =>

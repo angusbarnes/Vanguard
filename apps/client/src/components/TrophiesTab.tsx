@@ -1,15 +1,18 @@
+import type { Timeline } from '@vanguard/game-engine';
 import { formatTile, tileOf } from '../game/armies';
 import { assetName, definitions } from '../game/definitions';
-import { formatGameTime } from '../game/format';
+import { formatRealTime } from '../game/format';
 import type { Trophy } from '../game/trophies';
 import { AssetIcon } from './Assets';
 
 /** What the player has won in battle, each with its story. */
 export function TrophiesTab({
   trophies,
+  timeline,
   onShowBattle,
 }: {
   trophies: readonly Trophy[];
+  timeline: Timeline | null;
   onShowBattle: (id: string) => void;
 }) {
   if (trophies.length === 0) {
@@ -24,7 +27,7 @@ export function TrophiesTab({
             <strong>{t.battleName}</strong>
             <div className="muted" title={definitions.trophies.get(t.assetId)?.description}>
               {assetName(t.assetId)}, won at {formatTile(tileOf(t.location))} on{' '}
-              {formatGameTime(t.wonAt)}
+              {formatRealTime(timeline, t.wonAt)}
             </div>
             <p>{t.summary}</p>
             <button type="button" className="link" onClick={() => onShowBattle(t.battleId)}>

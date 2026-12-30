@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { GameClock } from '@vanguard/game-engine';
+import type { GameClock, Timeline } from '@vanguard/game-engine';
 import type {
   Army,
   AssetBalances,
   Battle,
   BuildingListResponse,
   ClockState,
+  ClockTimeline,
   CollectResponse,
   ConstructBuildingRequest,
   CreateArmyRequest,
@@ -22,7 +23,7 @@ import type {
 import * as armyApi from '../api/armies';
 import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
-import { fetchWorldBuildings } from '../api/world';
+import { fetchTimeline, fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
 import { trophiesIn, type Trophy } from '../game/trophies';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
@@ -38,6 +39,8 @@ export interface GameState {
   connection: ConnectionStatus;
   /** Null until the first synchronisation with the server. */
   clock: GameClock | null;
+  /** Tells when things happened in the real world. Null until loaded. */
+  timeline: Timeline | null;
   balances: AssetBalances;
   /** Every building in the world, as any player sees it. */
   worldBuildings: readonly PublicBuilding[];
@@ -92,6 +95,14 @@ const toLocalClock = (state: ClockState): GameClock => ({
   paused: state.paused,
 });
 
+const toTimeline = ({ points, speedMultiplier }: ClockTimeline): Timeline => ({
+  points: points.map((p) => ({
+    realTime: Date.parse(p.realTime),
+    gameTime: Date.parse(p.gameTime),
+  })),
+  speedMultiplier,
+});
+
 /**
  * Runs an async load so that only the most recent call may apply its result.
  * A slow, outdated response can then never overwrite a newer one.
@@ -112,6 +123,7 @@ function useLatest() {
  */
 export function useGame(playerId: string, onUnauthenticated: () => void): GameState {
   const [clock, setClock] = useState<GameClock | null>(null);
+  const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [balances, setBalances] = useState<AssetBalances>({});
   const [own, setOwn] = useState<BuildingListResponse>(NO_BUILDINGS);
   const [research, setResearch] = useState<ResearchResponse | null>(null);
@@ -123,6 +135,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   /** Cleared since the battles were loaded. */
   const [honored, setHonored] = useState<ReadonlySet<string>>(new Set());
   const nextToastId = useRef(0);
+  const latestTimeline = useLatest();
   const latestOwn = useLatest();
   const latestWorld = useLatest();
   const latestAssets = useLatest();
@@ -153,6 +166,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestWorld],
   );
 
+  const refreshTimeline = useCallback(
+    () => latestTimeline(fetchTimeline, (t) => setTimeline(toTimeline(t))).catch(console.warn),
+    [latestTimeline],
+  );
+
   const refreshResearch = useCallback(
     () => latestResearch(gameApi.fetchResearch, setResearch).catch(console.warn),
     [latestResearch],
@@ -181,6 +199,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'session.ready':
         if (!payload.clock) return; // No world yet; the map reports that.
         setClock(toLocalClock(payload.clock));
+        void refreshTimeline();
         void refreshOwn();
         void refreshWorld();
         void refreshResearch();
@@ -192,6 +211,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.clock.changed':
         setClock(toLocalClock(payload));
+        void refreshTimeline();
         return;
       case 'player.assets.changed':
         void latestAssets(async () => payload.balances, setBalances);
@@ -344,6 +364,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   return {
     connection,
     clock,
+    timeline,
     balances,
     worldBuildings,
     ownBuildings: own.buildings,

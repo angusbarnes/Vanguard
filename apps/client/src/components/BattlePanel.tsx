@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
-import { distanceBetween, tileCentre, type GameClock, type MapPoint } from '@vanguard/game-engine';
+import {
+  distanceBetween,
+  tileCentre,
+  type GameClock,
+  type MapPoint,
+  type Timeline,
+} from '@vanguard/game-engine';
 import type { Battle, BattleArmy, BattleRound, BattleSide } from '@vanguard/shared';
 import { fetchBattle } from '../api/battles';
 import { armyName, formatTile, ownArmies, tileOf } from '../game/armies';
 import { armiesOf, battleOutcome, forceOf, isPresent, sideName, sideOf } from '../game/battles';
 import { buildingDefinition } from '../game/definitions';
-import { formatDuration, formatGameTime } from '../game/format';
+import { formatDuration, formatRealTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -65,7 +71,8 @@ export function BattlePanel({
       )}
       {battle.completedAt && (
         <p>
-          <strong>{battleOutcome(battle, playerId)}</strong>, {formatGameTime(battle.completedAt)}
+          <strong>{battleOutcome(battle, playerId)}</strong>,{' '}
+          {formatRealTime(game.timeline, battle.completedAt)}
         </p>
       )}
       {hasGrave && (
@@ -91,7 +98,7 @@ export function BattlePanel({
         />
       ))}
       {!battle.completedAt && <Join battle={battle} game={game} playerId={playerId} />}
-      <Rounds battle={battle} playerId={playerId} />
+      <Rounds battle={battle} playerId={playerId} timeline={game.timeline} />
     </aside>
   );
 }
@@ -245,7 +252,15 @@ function Join({ battle, game, playerId }: { battle: Battle; game: GameState; pla
   );
 }
 
-function Rounds({ battle, playerId }: { battle: Battle; playerId: string }) {
+function Rounds({
+  battle,
+  playerId,
+  timeline,
+}: {
+  battle: Battle;
+  playerId: string;
+  timeline: Timeline | null;
+}) {
   const [rounds, setRounds] = useState<readonly BattleRound[]>([]);
   const [showAll, setShowAll] = useState(false);
   const { id, round } = battle;
@@ -279,7 +294,7 @@ function Rounds({ battle, playerId }: { battle: Battle; playerId: string }) {
         </thead>
         <tbody>
           {shown.map((r) => (
-            <tr key={r.round} title={formatGameTime(r.at)}>
+            <tr key={r.round} title={formatRealTime(timeline, r.at)}>
               <td>{r.round}</td>
               {SIDES.map((side) => (
                 <td key={side} className="numeric">

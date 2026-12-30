@@ -66,8 +66,14 @@ export function InventoryPanel({
         {tab === 'units' && (
           <UnitsTab game={game} onShowTile={onShowTile} onShowArmy={onShowArmy} />
         )}
-        {tab === 'trophies' && <TrophiesTab trophies={game.trophies} onShowBattle={onShowBattle} />}
-        {tab === 'history' && <HistoryTab balances={game.balances} />}
+        {tab === 'trophies' && (
+          <TrophiesTab
+            trophies={game.trophies}
+            timeline={game.timeline}
+            onShowBattle={onShowBattle}
+          />
+        )}
+        {tab === 'history' && <HistoryTab balances={game.balances} timeline={game.timeline} />}
       </div>
     </Panel>
   );

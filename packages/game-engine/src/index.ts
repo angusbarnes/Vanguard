@@ -8,6 +8,7 @@
 export * from './definitions/registry';
 export * from './definitions/defaults';
 export * from './clock/game-clock';
+export * from './clock/timeline';
 export * from './assets/definitions';
 export * from './assets/journal';
 export * from './economy/production';

@@ -1,20 +1,29 @@
-import type { GameClock } from '@vanguard/game-engine';
+import type { GameClock, Timeline } from '@vanguard/game-engine';
 import { updateClock } from '../api/game';
-import { formatGameTime } from '../game/format';
+import { formatGameDay } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import { useGameTime } from '../state/useGameTime';
 
 const SPEEDS = [1, 10, 60, 600, 3600];
 
-/** Game date and time. Administrators also get speed and pause controls (until Milestone 9). */
-export function GameClockDisplay({ clock, isAdmin }: { clock: GameClock; isAdmin: boolean }) {
+/** Day and time of the world. Administrators also get speed and pause controls (until Milestone 9). */
+export function GameClockDisplay({
+  clock,
+  timeline,
+  isAdmin,
+}: {
+  clock: GameClock;
+  timeline: Timeline | null;
+  isAdmin: boolean;
+}) {
   const now = useGameTime(clock);
   const { busy, error, run } = useCommand();
+  const worldStart = timeline?.points[0]?.gameTime;
   const { speedMultiplier: speed, paused } = clock;
 
   return (
     <span className="game-clock" title="Game time">
-      <time>{formatGameTime(now)}</time>
+      {worldStart !== undefined && <time>{formatGameDay(worldStart, now)}</time>}
       {!isAdmin && paused && <span className="badge">Paused</span>}
       {!isAdmin && !paused && speed !== 1 && <span className="badge">{speed}×</span>}
       {isAdmin && (

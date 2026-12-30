@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, numeric, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  numeric,
+  pgTable,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { worlds } from './world';
 
 /**
@@ -24,6 +33,23 @@ export const gameClocks = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check('game_clocks_speed_positive', sql`${t.speedMultiplier} > 0`)],
+);
+
+/**
+ * Every setting the clock has had (spec 5.5): what game time it was at the real
+ * time of each change, beginning with the start of the world. Only added to.
+ */
+export const gameClockPoints = pgTable(
+  'game_clock_points',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    realTime: timestamp('real_time', { withTimezone: true }).notNull(),
+    gameTime: timestamp('game_time', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('game_clock_points_world_idx').on(t.worldId, t.id)],
 );
 
 export type GameClockRow = typeof gameClocks.$inferSelect;

@@ -7,7 +7,8 @@ import {
   players,
   scheduledEvents,
 } from '@vanguard/db';
-import type { CollectResponse, TransactionsResponse } from '@vanguard/shared';
+import { realTimeAt } from '@vanguard/game-engine';
+import type { ClockTimeline, CollectResponse, TransactionsResponse } from '@vanguard/shared';
 import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { setPresence } from '../../apps/server/src/realtime/presence';
@@ -459,6 +460,45 @@ describe('game clock administration', () => {
     await bob.request('PUT', '/api/admin/clock', { paused: true });
     t.clock.advanceHours(100);
     expect((await collect(alice, building.id)).json().collected).toEqual({});
+  });
+
+  it('remembers every change, so that events keep their real dates', async () => {
+    await makeAdmin(bob);
+    const start = t.clock.now().getTime();
+    const clock = (change: object) => bob.request('PUT', '/api/admin/clock', change);
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    t.clock.advanceHours(1);
+    await clock({ speedMultiplier: 60 });
+    t.clock.advanceHours(1);
+    await collect(alice, building.id);
+    const collectedAt = t.clock.now().getTime();
+    t.clock.advanceHours(1);
+    await clock({ paused: true });
+    t.clock.advanceHours(5);
+    await clock({ paused: false, speedMultiplier: 10 });
+
+    const { points, speedMultiplier } = (
+      await alice.request('GET', '/api/world/timeline')
+    ).json<ClockTimeline>();
+    expect(speedMultiplier).toBe(10);
+    const hour = 3_600_000;
+    expect(points.map((p) => Date.parse(p.realTime) - start)).toEqual(
+      [0, 1, 3, 8].map((h) => h * hour),
+    );
+    expect(points.map((p) => Date.parse(p.gameTime) - start)).toEqual(
+      [0, 1, 121, 121].map((h) => h * hour),
+    );
+    const timeline = {
+      points: points.map((p) => ({
+        realTime: Date.parse(p.realTime),
+        gameTime: Date.parse(p.gameTime),
+      })),
+      speedMultiplier,
+    };
+    const history = (await alice.request('GET', '/api/assets/transactions')).json();
+    const [latest] = (history as TransactionsResponse).transactions;
+    expect(latest?.type).toBe('COLLECTION');
+    expect(realTimeAt(timeline, Date.parse(latest!.gameTime))).toBeCloseTo(collectedAt, 0);
   });
 
   it('is for administrators only, and validates input', async () => {

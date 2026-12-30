@@ -12,6 +12,13 @@ export const clockStateSchema = z.object({
   serverRealTime: z.string(),
 });
 
+/** All that is needed to tell when something happened in the real world (spec 5.5). ISO 8601. */
+export const clockTimelineSchema = z.object({
+  /** Real and game time at the start of the world and at each change of the clock, in order. */
+  points: z.array(z.object({ realTime: z.string(), gameTime: z.string() })).min(1),
+  speedMultiplier: z.number(),
+});
+
 export const updateClockRequestSchema = z
   .object({
     speedMultiplier: z.number().min(0.01).max(MAX_GAME_SPEED).optional(),
@@ -22,4 +29,5 @@ export const updateClockRequestSchema = z
   });
 
 export type ClockState = z.infer<typeof clockStateSchema>;
+export type ClockTimeline = z.infer<typeof clockTimelineSchema>;
 export type UpdateClockRequest = z.infer<typeof updateClockRequestSchema>;

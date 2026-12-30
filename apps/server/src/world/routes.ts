@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   tileBoundsQuerySchema,
   tileCoordinateParamsSchema,
+  type ClockTimeline,
   type PublicBuildingListResponse,
   type TileDetail,
   type WorldSummary,
@@ -10,7 +11,7 @@ import {
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import { listPublicBuildings } from '../buildings/service';
-import { getClockState } from '../clock/service';
+import { getClockState, getClockTimeline } from '../clock/service';
 import type { AppContext } from '../context';
 import { getTileDetail, getWorldByKey, getWorldTiles, resolveBounds } from './service';
 
@@ -33,6 +34,11 @@ export async function worldRoutes(app: FastifyInstance, ctx: AppContext): Promis
       clock: await getClockState(ctx, world.id),
     };
     return body;
+  });
+
+  app.get('/api/world/timeline', async (request): Promise<ClockTimeline> => {
+    requireAuth(request);
+    return getClockTimeline(ctx, (await getWorldByKey(db, config.WORLD_KEY)).id);
   });
 
   app.get('/api/world/tiles', async (request) => {

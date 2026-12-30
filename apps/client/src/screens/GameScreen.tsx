@@ -78,7 +78,13 @@ function GameShell({ player }: { player: CurrentPlayer }) {
           }}
         />
         <span className="hud-spacer" />
-        {game.clock && <GameClockDisplay clock={game.clock} isAdmin={player.role === 'admin'} />}
+        {game.clock && (
+          <GameClockDisplay
+            clock={game.clock}
+            timeline={game.timeline}
+            isAdmin={player.role === 'admin'}
+          />
+        )}
         <span
           className={`connection ${game.connection}`}
           title="Real-time connection to the server"

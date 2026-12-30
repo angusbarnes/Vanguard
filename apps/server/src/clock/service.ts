@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
-import { gameClocks, type DbExecutor, type GameClockRow } from '@vanguard/db';
+import { asc, eq } from 'drizzle-orm';
+import { gameClockPoints, gameClocks, type DbExecutor, type GameClockRow } from '@vanguard/db';
 import { adjustClock, gameTimeAt, type GameClock } from '@vanguard/game-engine';
-import type { ClockState, UpdateClockRequest } from '@vanguard/shared';
+import type { ClockState, ClockTimeline, UpdateClockRequest } from '@vanguard/shared';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
 
@@ -44,6 +44,21 @@ export async function getClockState(ctx: GameContext, worldId: string): Promise<
   return describeClock(await loadClock(ctx.db, worldId), ctx.wallClock.now());
 }
 
+export async function getClockTimeline(ctx: GameContext, worldId: string): Promise<ClockTimeline> {
+  const points = await ctx.db
+    .select({ realTime: gameClockPoints.realTime, gameTime: gameClockPoints.gameTime })
+    .from(gameClockPoints)
+    .where(eq(gameClockPoints.worldId, worldId))
+    .orderBy(asc(gameClockPoints.id));
+  return {
+    points: points.map((p) => ({
+      realTime: p.realTime.toISOString(),
+      gameTime: p.gameTime.toISOString(),
+    })),
+    speedMultiplier: (await loadClock(ctx.db, worldId)).speedMultiplier,
+  };
+}
+
 /** Changes speed and/or pause without game time jumping (spec 5.1). */
 export async function updateClock(
   ctx: GameContext,
@@ -70,6 +85,11 @@ export async function updateClock(
         updatedAt: realNow,
       })
       .where(eq(gameClocks.worldId, worldId));
+    await tx.insert(gameClockPoints).values({
+      worldId,
+      realTime: new Date(clock.anchorRealTime),
+      gameTime: new Date(clock.anchorGameTime),
+    });
 
     const state = describeClock(clock, realNow);
     await publishToWorld(tx, worldId, 'world.clock.changed', state);
