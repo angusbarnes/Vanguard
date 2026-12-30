@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { GameClock } from '@vanguard/game-engine';
 import type { TileCoordinate } from '../game/bridge';
 import { contentsNow } from '../game/contents';
@@ -6,6 +5,7 @@ import { assetName, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
+import type { PinnedResources } from '../state/usePinnedResources';
 import { AssetIcon } from './Assets';
 import { BuildingsTab } from './BuildingsTab';
 import { HistoryTab } from './HistoryTab';
@@ -18,19 +18,24 @@ const TABS = [
   { id: 'units', label: 'Units' },
   { id: 'history', label: 'History' },
 ] as const;
-type TabId = (typeof TABS)[number]['id'];
+export type InventoryTab = (typeof TABS)[number]['id'];
 
 /** Everything the player owns, by kind, and how it got there. */
 export function InventoryPanel({
   game,
+  tab,
+  onSelectTab,
+  pinned,
   onShowTile,
   onClose,
 }: {
   game: GameState;
+  tab: InventoryTab;
+  onSelectTab: (tab: InventoryTab) => void;
+  pinned: PinnedResources;
   onShowTile: (tile: TileCoordinate) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<TabId>('resources');
   const { clock } = game;
   return (
     <Panel title="Inventory" onClose={onClose}>
@@ -44,14 +49,14 @@ export function InventoryPanel({
             aria-controls="inventory-content"
             aria-selected={t.id === tab}
             className={t.id === tab ? 'tab active' : 'tab'}
-            onClick={() => setTab(t.id)}
+            onClick={() => onSelectTab(t.id)}
           >
             {t.label}
           </button>
         ))}
       </div>
       <div role="tabpanel" id="inventory-content" aria-labelledby={`inventory-tab-${tab}`}>
-        {tab === 'resources' && clock && <ResourcesTab game={game} clock={clock} />}
+        {tab === 'resources' && clock && <ResourcesTab game={game} clock={clock} pinned={pinned} />}
         {tab === 'buildings' && clock && (
           <BuildingsTab game={game} clock={clock} onShowTile={onShowTile} />
         )}
@@ -62,7 +67,15 @@ export function InventoryPanel({
   );
 }
 
-function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
+function ResourcesTab({
+  game,
+  clock,
+  pinned,
+}: {
+  game: GameState;
+  clock: GameClock;
+  pinned: PinnedResources;
+}) {
   const now = useGameTime(clock);
   const { busy, error, run } = useCommand();
   const uncollected: Record<string, number> = {};
@@ -83,6 +96,7 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
         </th>
         <th className="numeric">Held</th>
         <th className="numeric">Per hour</th>
+        <th className="numeric">Top bar</th>
       </tr>
       {ids.map((id) => (
         <tr key={id}>
@@ -94,6 +108,17 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
           </td>
           <td className="numeric">{(game.balances[id] ?? 0).toLocaleString()}</td>
           <td className="numeric">{income[id] ? `+${income[id].toLocaleString()}` : '–'}</td>
+          <td>
+            <button
+              type="button"
+              className="small pin"
+              aria-pressed={pinned.pins.includes(id)}
+              aria-label={`Show ${assetName(id)} in the top bar`}
+              onClick={() => pinned.toggle(id)}
+            >
+              {pinned.pins.includes(id) ? 'Pinned' : 'Pin'}
+            </button>
+          </td>
         </tr>
       ))}
     </>

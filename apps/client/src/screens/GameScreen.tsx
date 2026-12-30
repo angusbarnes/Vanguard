@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { CurrentPlayer } from '@vanguard/shared';
 import { ResourceBar } from '../components/Assets';
 import { GameClockDisplay } from '../components/GameClockDisplay';
-import { InventoryPanel } from '../components/InventoryPanel';
+import { InventoryPanel, type InventoryTab } from '../components/InventoryPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
 import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
+import { fullAt } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
 import type { ConnectionStatus } from '../sockets/useRealtime';
 import { useAuth } from '../state/auth';
 import { useGame, type GameState } from '../state/useGame';
+import { usePinnedResources, type PinnedResources } from '../state/usePinnedResources';
 import { useWorld } from '../state/useWorld';
 
 // Phaser is large (~1 MB); load it only once the player is logged in.
@@ -42,6 +44,8 @@ function GameShell({ player }: { player: CurrentPlayer }) {
   const world = useWorld();
   const game = useGame(player.id, retry);
   const [section, setSection] = useState<NavSection>('map');
+  const [inventoryTab, setInventoryTab] = useState<InventoryTab>('resources');
+  const pinned = usePinnedResources(player.id);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const onLogout = async () => {
@@ -58,7 +62,14 @@ function GameShell({ player }: { player: CurrentPlayer }) {
       <header className="hud">
         <span className="brand small">Vanguard</span>
         {world.status === 'ready' && <span className="world-name">{world.world.summary.name}</span>}
-        <ResourceBar balances={game.balances} />
+        <ResourceBar
+          balances={game.balances}
+          pins={pinned.pins}
+          onViewAll={() => {
+            setInventoryTab('resources');
+            setSection('inventory');
+          }}
+        />
         <span className="hud-spacer" />
         {game.clock && <GameClockDisplay clock={game.clock} isAdmin={player.role === 'admin'} />}
         <span
@@ -94,6 +105,9 @@ function GameShell({ player }: { player: CurrentPlayer }) {
             game={game}
             playerId={player.id}
             section={section}
+            inventoryTab={inventoryTab}
+            onSelectInventoryTab={setInventoryTab}
+            pinned={pinned}
             onClosePanel={() => setSection('map')}
           />
         )}
@@ -115,17 +129,21 @@ interface WorldViewProps {
   game: GameState;
   playerId: string;
   section: NavSection;
+  inventoryTab: InventoryTab;
+  onSelectInventoryTab: (tab: InventoryTab) => void;
+  pinned: PinnedResources;
   onClosePanel: () => void;
 }
 
 /** Map, panels and status bar, wired together through the GameBridge. */
-function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewProps) {
+function WorldView(props: WorldViewProps) {
+  const { world, game, playerId, section, onClosePanel } = props;
   const bridge = useMemo(() => new GameBridge(), []);
   const [hovered, setHovered] = useState<TileCoordinate | null>(null);
   const [selected, setSelected] = useState<TileCoordinate | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, clock } = game;
+  const { worldBuildings, ownBuildings, clock } = game;
 
   useEffect(() => {
     const offs = [
@@ -141,6 +159,7 @@ function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewPr
   }, [bridge, showResources]);
 
   useEffect(() => {
+    const full = new Map(ownBuildings.map((b) => [b.id, fullAt(b)]));
     bridge.emit(
       'view.buildings',
       worldBuildings.map((b) => ({
@@ -156,9 +175,10 @@ function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewPr
           (b.status === 'active' &&
             buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||
           null,
+        fullAt: full.get(b.id) ?? null,
       })),
     );
-  }, [bridge, worldBuildings, playerId]);
+  }, [bridge, worldBuildings, ownBuildings, playerId]);
 
   useEffect(() => {
     if (clock) bridge.emit('view.clock', clock);
@@ -186,7 +206,14 @@ function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewPr
         />
       </div>
       {section === 'inventory' && (
-        <InventoryPanel game={game} onShowTile={selectTile} onClose={onClosePanel} />
+        <InventoryPanel
+          game={game}
+          tab={props.inventoryTab}
+          onSelectTab={props.onSelectInventoryTab}
+          pinned={props.pinned}
+          onShowTile={selectTile}
+          onClose={onClosePanel}
+        />
       )}
       {section === 'research' && <ResearchPanel game={game} onClose={onClosePanel} />}
       {selected && (

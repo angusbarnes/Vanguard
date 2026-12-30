@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOUR_MS, MINUTE_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { accrueProduction, produce, productionProfile } from './production';
+import { accrueProduction, produce, productionProfile, storageFullAt } from './production';
 
 const registry = loadDefaultDefinitions();
 const mine = registry.buildings.get('mine')!;
@@ -144,5 +144,26 @@ describe('production across completed research', () => {
         Math.abs(first.produced + rest.produced - run([improved(6.3)], 10).produced),
       ).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('the moment storage is full', () => {
+  it('is exactly when accrual reaches the capacity', () => {
+    for (const [ratePerHour, stored] of [
+      [10, 0],
+      [12.5, 37],
+      [7.777, 119],
+    ] as const) {
+      const input = { ratePerHour, capacity: 120, stored, lastProductionAt: 12_345 };
+      const full = storageFullAt(input)!;
+      const heldAt = (now: number) => stored + accrueProduction({ ...input, now }).produced;
+      expect(heldAt(full)).toBe(120);
+      expect(heldAt(full - 1)).toBe(119);
+    }
+  });
+
+  it('is at once for full storage, and never without production', () => {
+    expect(storageFullAt({ ...base, stored: 120, lastProductionAt: 500 })).toBe(500);
+    expect(storageFullAt({ ...base, ratePerHour: 0 })).toBeNull();
   });
 });

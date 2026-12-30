@@ -73,6 +73,14 @@ export function accrueProduction(input: AccrualInput): Accrual {
   return { produced: Number(units), lastProductionAt: lastProductionAt + Number(timeUsed) };
 }
 
+/** The first moment at which `accrueProduction` fills the storage; null if it never does. */
+export function storageFullAt(input: Omit<AccrualInput, 'now'>): number | null {
+  const rate = BigInt(Math.round(input.ratePerHour * 1000));
+  if (rate <= 0n) return null;
+  const space = BigInt(Math.max(0, input.capacity - input.stored));
+  return input.lastProductionAt + Number((space * MILLI_UNIT_HOURS + rate - 1n) / rate);
+}
+
 export interface ProductionState extends Accrual {
   /** Rate and capacity that apply at `now`. */
   profile: ProductionProfile;

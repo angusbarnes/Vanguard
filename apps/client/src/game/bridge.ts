@@ -24,6 +24,8 @@ export interface MapBuilding extends TileCoordinate {
   completesAt: number;
   /** Region outline in tiles, for active capitals. */
   radius: number | null;
+  /** When its storage is full and production stops (game time, ms); own producers only. */
+  fullAt: number | null;
 }
 
 export interface BridgeEvents {

@@ -35,11 +35,22 @@ export function AssetIcon({ id, size = 16 }: { id: string; size?: number }) {
   );
 }
 
-/** What the player can spend, in the top bar. Manufactured goods appear once there are any. */
-export function ResourceBar({ balances }: { balances: AssetBalances }) {
-  const ids = [...RESOURCE_IDS, ...ITEM_IDS.filter((id) => (balances[id] ?? 0) > 0)];
+const ASSET_ORDER = [...RESOURCE_IDS, ...ITEM_IDS];
+
+/** The player's pinned resources, in the top bar. The inventory has the full list. */
+export function ResourceBar({
+  balances,
+  pins,
+  onViewAll,
+}: {
+  balances: AssetBalances;
+  pins: readonly string[];
+  onViewAll: () => void;
+}) {
+  // A fixed order, so that the bar does not reshuffle when pins change.
+  const ids = ASSET_ORDER.filter((id) => pins.includes(id));
   return (
-    <ul className="resource-bar" aria-label="Your resources">
+    <ul className="resource-bar" aria-label="Pinned resources">
       {ids.map((id) => (
         <li key={id} title={assetName(id)}>
           <AssetIcon id={id} />
@@ -47,6 +58,11 @@ export function ResourceBar({ balances }: { balances: AssetBalances }) {
           {(balances[id] ?? 0).toLocaleString()}
         </li>
       ))}
+      <li>
+        <button type="button" className="small" onClick={onViewAll}>
+          View all
+        </button>
+      </li>
     </ul>
   );
 }

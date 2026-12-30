@@ -18,6 +18,7 @@ const DEPTH = {
   buildings: 15,
   flags: 16,
   progress: 17,
+  alerts: 18,
   hover: 20,
   selection: 30,
 } as const;
@@ -26,6 +27,7 @@ const OWN_COLOUR = 0xd9b45a;
 const RIVAL_COLOUR = 0xd0553f;
 const PROGRESS_REDRAW_MS = 500;
 const MIN_FLAG_PIXELS = 9;
+const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
@@ -42,6 +44,7 @@ export class WorldScene extends Phaser.Scene {
   private regionLines!: Phaser.GameObjects.Graphics;
   private flags!: Phaser.GameObjects.Graphics;
   private progressBars!: Phaser.GameObjects.Graphics;
+  private storageAlerts!: Phaser.GameObjects.Graphics;
   private hoverBox!: Phaser.GameObjects.Graphics;
   private selectionBox!: Phaser.GameObjects.Graphics;
   private hovered: TileCoordinate | null = null;
@@ -68,6 +71,7 @@ export class WorldScene extends Phaser.Scene {
     this.buildingLayer = this.add.container(0, 0).setDepth(DEPTH.buildings);
     this.flags = this.add.graphics().setDepth(DEPTH.flags);
     this.progressBars = this.add.graphics().setDepth(DEPTH.progress);
+    this.storageAlerts = this.add.graphics().setDepth(DEPTH.alerts);
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
 
@@ -216,8 +220,10 @@ export class WorldScene extends Phaser.Scene {
   private drawProgress(): void {
     this.sinceProgressDrawn = 0;
     const g = this.progressBars.clear();
+    this.storageAlerts.clear();
     if (!this.clock) return;
     const now = gameTimeAt(this.clock, performance.now());
+    this.drawStorageAlerts(now);
     const t = this.tileSize;
     for (const b of this.buildings) {
       if (!b.underConstruction) continue;
@@ -225,6 +231,26 @@ export class WorldScene extends Phaser.Scene {
       const done = Phaser.Math.Clamp((now - b.startedAt) / total, 0, 1);
       g.fillStyle(0x1b1a12, 0.9).fillRect(b.x * t + 3, b.y * t + t - 6, t - 6, 4);
       g.fillStyle(0x7fc47a, 1).fillRect(b.x * t + 4, b.y * t + t - 5, (t - 8) * done, 2);
+    }
+  }
+
+  /**
+   * An amber "!" in the corner opposite the owner flag of each building whose
+   * storage is full, because everything it produces from then on is lost.
+   */
+  private drawStorageAlerts(now: number): void {
+    const g = this.storageAlerts;
+    const size = Math.max(12, MIN_ALERT_PIXELS / this.cameras.main.zoom);
+    const r = size / 2;
+    for (const b of this.buildings) {
+      if (b.fullAt === null || b.fullAt > now) continue;
+      const x = b.x * this.tileSize + r;
+      const y = (b.y + 1) * this.tileSize - r;
+      g.fillStyle(0x1b1a12, 1).fillCircle(x, y, r);
+      g.fillStyle(0xf2a33c, 1).fillCircle(x, y, r * 0.84);
+      g.fillStyle(0x1b1a12, 1);
+      g.fillRect(x - r * 0.13, y - r * 0.55, r * 0.26, r * 0.65);
+      g.fillRect(x - r * 0.13, y + r * 0.28, r * 0.26, r * 0.26);
     }
   }
 
@@ -278,6 +304,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateResourceVisibility();
     this.drawRegions();
     this.drawFlags();
+    this.drawProgress();
     this.bridge.emit('camera.zoomed', zoom);
   }
 
