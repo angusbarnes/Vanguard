@@ -9,6 +9,7 @@ import {
 } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
 import type { GameState } from '../state/useGame';
+import { ArmiesHere } from './ArmyParts';
 import { AssetIcon } from './Assets';
 import { BuildingDetails } from './BuildingDetails';
 import { BuildMenu } from './BuildMenu';
@@ -18,11 +19,12 @@ interface TilePanelProps {
   world: WorldMapData;
   game: GameState;
   playerId: string;
+  onShowArmy: (id: string) => void;
   onClose: () => void;
 }
 
 /** Inspector for the selected tile. */
-export function TilePanel({ tile, world, game, playerId, onClose }: TilePanelProps) {
+export function TilePanel({ tile, world, game, playerId, onShowArmy, onClose }: TilePanelProps) {
   const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
   const terrain = terrainDefinition(terrainId);
   const deposits = world.depositsAt(tile.x, tile.y);
@@ -40,10 +42,20 @@ export function TilePanel({ tile, world, game, playerId, onClose }: TilePanelPro
         </button>
       </header>
 
+      {game.clock && (
+        <ArmiesHere
+          tile={tile}
+          game={game}
+          clock={game.clock}
+          playerId={playerId}
+          onShowArmy={onShowArmy}
+        />
+      )}
+
       {building && (
         <section>
           <h3>Building</h3>
-          <BuildingDetails building={building} owned={owned} game={game} />
+          <BuildingDetails building={building} owned={owned} game={game} onShowArmy={onShowArmy} />
         </section>
       )}
 

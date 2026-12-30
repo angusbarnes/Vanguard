@@ -26,7 +26,7 @@ export class BootScene extends Phaser.Scene {
     const manifest = parsed.data;
     this.registry.set(MANIFEST_KEY, manifest);
 
-    for (const sheet of ['terrain', 'resources', 'buildings'] as const) {
+    for (const sheet of ['terrain', 'resources', 'buildings', 'armies'] as const) {
       const { image, frameWidth, frameHeight } = manifest[sheet];
       this.load.spritesheet(TEXTURES[sheet], image, { frameWidth, frameHeight });
     }

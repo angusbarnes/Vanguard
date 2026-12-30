@@ -27,6 +27,7 @@ export function InventoryPanel({
   onSelectTab,
   pinned,
   onShowTile,
+  onShowArmy,
   onClose,
 }: {
   game: GameState;
@@ -34,6 +35,7 @@ export function InventoryPanel({
   onSelectTab: (tab: InventoryTab) => void;
   pinned: PinnedResources;
   onShowTile: (tile: TileCoordinate) => void;
+  onShowArmy: (id: string) => void;
   onClose: () => void;
 }) {
   const { clock } = game;
@@ -60,7 +62,9 @@ export function InventoryPanel({
         {tab === 'buildings' && clock && (
           <BuildingsTab game={game} clock={clock} onShowTile={onShowTile} />
         )}
-        {tab === 'units' && <UnitsTab game={game} onShowTile={onShowTile} />}
+        {tab === 'units' && (
+          <UnitsTab game={game} onShowTile={onShowTile} onShowArmy={onShowArmy} />
+        )}
         {tab === 'history' && <HistoryTab balances={game.balances} />}
       </div>
     </Panel>

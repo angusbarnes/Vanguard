@@ -60,5 +60,14 @@
       "outpost": 7,
       "under_construction": 8
     }
+  },
+  "armies": {
+    "image": "armies/armies.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "army_own": 0,
+      "army_rival": 1
+    }
   }
 }

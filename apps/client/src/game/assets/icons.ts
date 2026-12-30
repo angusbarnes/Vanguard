@@ -16,7 +16,7 @@ export interface Icon {
   sheetHeight: number;
 }
 
-const SHEETS = ['resources', 'items', 'units', 'buildings'] as const;
+const SHEETS = ['resources', 'items', 'units', 'buildings', 'armies'] as const;
 
 let icons: Promise<ReadonlyMap<string, Icon>> | undefined;
 

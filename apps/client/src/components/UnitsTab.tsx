@@ -3,6 +3,8 @@ import type { TileCoordinate } from '../game/bridge';
 import { totalOf } from '../game/contents';
 import { buildingDefinition, definitions } from '../game/definitions';
 import type { GameState } from '../state/useGame';
+import { ownArmies } from '../game/armies';
+import { ArmyLink } from './ArmyParts';
 import { AmountList, AssetIcon } from './Assets';
 import { BuildingLink } from './BuildingLink';
 
@@ -10,8 +12,10 @@ import { BuildingLink } from './BuildingLink';
 export function UnitsTab({
   game,
   onShowTile,
+  onShowArmy,
 }: {
   game: GameState;
+  onShowArmy: (id: string) => void;
   onShowTile: (tile: TileCoordinate) => void;
 }) {
   const locations = game.ownBuildings
@@ -20,8 +24,9 @@ export function UnitsTab({
       const isGarrison = buildingDefinition(building.buildingType)?.garrison;
       return isGarrison || totalOf(units) > 0;
     });
+  const armies = ownArmies(game.armies);
   const totals: Record<string, number> = {};
-  for (const { units } of locations) {
+  for (const { units } of [...locations, ...armies]) {
     for (const [id, n] of Object.entries(units)) totals[id] = (totals[id] ?? 0) + n;
   }
   return (
@@ -56,7 +61,7 @@ export function UnitsTab({
         </tbody>
       </table>
       <h3>Where they are</h3>
-      {locations.length === 0 ? (
+      {locations.length + armies.length === 0 ? (
         <p className="muted">Build a barracks to recruit and house soldiers.</p>
       ) : (
         <table className="data-table">
@@ -72,6 +77,16 @@ export function UnitsTab({
                   ) : (
                     <span className="muted">Empty</span>
                   )}
+                </td>
+              </tr>
+            ))}
+            {armies.map(({ army, units }) => (
+              <tr key={army.id}>
+                <td>
+                  <ArmyLink army={army} own onShowArmy={onShowArmy} />
+                </td>
+                <td>
+                  <AmountList amounts={units} />
                 </td>
               </tr>
             ))}

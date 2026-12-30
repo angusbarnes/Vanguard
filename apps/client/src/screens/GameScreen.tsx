@@ -1,12 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { MapPoint } from '@vanguard/game-engine';
 import type { CurrentPlayer } from '@vanguard/shared';
+import { ArmyPanel } from '../components/ArmyPanel';
 import { ResourceBar } from '../components/Assets';
 import { GameClockDisplay } from '../components/GameClockDisplay';
 import { InventoryPanel, type InventoryTab } from '../components/InventoryPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
+import { MilitaryPanel } from '../components/MilitaryPanel';
 import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
+import { legOf } from '../game/armies';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
 import { fullAt } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
@@ -135,20 +139,35 @@ interface WorldViewProps {
   onClosePanel: () => void;
 }
 
+/** What the inspector shows. */
+type Selection = { tile: TileCoordinate } | { armyId: string } | null;
+
 /** Map, panels and status bar, wired together through the GameBridge. */
 function WorldView(props: WorldViewProps) {
   const { world, game, playerId, section, onClosePanel } = props;
   const bridge = useMemo(() => new GameBridge(), []);
   const [hovered, setHovered] = useState<TileCoordinate | null>(null);
-  const [selected, setSelected] = useState<TileCoordinate | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [targeting, setTargeting] = useState(false);
+  const [aim, setAim] = useState<MapPoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, ownBuildings, clock } = game;
+  const { worldBuildings, ownBuildings, armies, clock, moveArmy, notify } = game;
+  const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
+  const selectedArmy = armies.find((a) => a.id === selectedArmyId);
 
   useEffect(() => {
     const offs = [
       bridge.on('tile.hovered', setHovered),
-      bridge.on('tile.selected', setSelected),
+      bridge.on('tile.selected', (tile) => {
+        setSelection(tile && { tile });
+        setTargeting(false);
+      }),
+      bridge.on('army.selected', (armyId) => {
+        setSelection({ armyId });
+        setTargeting(false);
+      }),
+      bridge.on('army.aimed', setAim),
       bridge.on('camera.zoomed', setZoom),
     ];
     return () => offs.forEach((off) => off());
@@ -184,9 +203,43 @@ function WorldView(props: WorldViewProps) {
     if (clock) bridge.emit('view.clock', clock);
   }, [bridge, clock]);
 
+  useEffect(() => {
+    bridge.emit(
+      'view.armies',
+      armies.map((a) => ({ id: a.id, own: a.ownerId === playerId, size: a.size, leg: legOf(a) })),
+    );
+  }, [bridge, armies, playerId]);
+
+  // Choosing a destination: the next click on the map, unless Escape comes first.
+  useEffect(() => {
+    bridge.emit('view.targeting', targeting);
+    if (!targeting) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setTargeting(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [bridge, targeting]);
+
+  useEffect(
+    () =>
+      bridge.on('army.targeted', (destination) => {
+        setTargeting(false);
+        if (!selectedArmyId) return;
+        moveArmy(selectedArmyId, destination).catch((e: unknown) =>
+          notify(e instanceof Error ? e.message : 'The order failed.'),
+        );
+      }),
+    [bridge, selectedArmyId, moveArmy, notify],
+  );
+
   const selectTile = (tile: TileCoordinate | null) => {
-    setSelected(tile);
+    setSelection(tile && { tile });
+    setTargeting(false);
     bridge.emit('view.select', tile);
+  };
+  const selectArmy = (armyId: string) => {
+    setSelection({ armyId });
+    setTargeting(false);
+    bridge.emit('view.selectArmy', armyId);
   };
 
   return (
@@ -212,17 +265,36 @@ function WorldView(props: WorldViewProps) {
           onSelectTab={props.onSelectInventoryTab}
           pinned={props.pinned}
           onShowTile={selectTile}
+          onShowArmy={selectArmy}
           onClose={onClosePanel}
         />
       )}
       {section === 'research' && <ResearchPanel game={game} onClose={onClosePanel} />}
-      {selected && (
+      {section === 'military' && (
+        <MilitaryPanel game={game} onShowArmy={selectArmy} onClose={onClosePanel} />
+      )}
+      {selectedArmy && clock && (
+        <ArmyPanel
+          key={selectedArmy.id}
+          army={selectedArmy}
+          game={game}
+          clock={clock}
+          playerId={playerId}
+          targeting={targeting}
+          onTargeting={setTargeting}
+          aim={aim}
+          onShowArmy={selectArmy}
+          onClose={() => selectTile(null)}
+        />
+      )}
+      {selection && 'tile' in selection && (
         <TilePanel
-          key={`${selected.x},${selected.y}`}
-          tile={selected}
+          key={`${selection.tile.x},${selection.tile.y}`}
+          tile={selection.tile}
           world={world}
           game={game}
           playerId={playerId}
+          onShowArmy={selectArmy}
           onClose={() => selectTile(null)}
         />
       )}

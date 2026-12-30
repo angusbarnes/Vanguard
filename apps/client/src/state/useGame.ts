@@ -1,18 +1,23 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { GameClock } from '@vanguard/game-engine';
 import type {
+  Army,
   AssetBalances,
   BuildingListResponse,
   ClockState,
   CollectResponse,
   ConstructBuildingRequest,
+  CreateArmyRequest,
+  MoveArmyRequest,
   OwnedBuilding,
   PublicBuilding,
   RealtimeEvent,
   ResearchResponse,
   StartJobRequest,
+  TransferArmyUnitsRequest,
   TransferUnitsRequest,
 } from '@vanguard/shared';
+import * as armyApi from '../api/armies';
 import * as gameApi from '../api/game';
 import { fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
@@ -35,13 +40,21 @@ export interface GameState {
   freeConstructions: readonly string[];
   /** Null until loaded. */
   research: ResearchResponse | null;
+  /** Every army in the world; `units` is set for the player's own only. */
+  armies: readonly Army[];
   toasts: readonly Toast[];
+  notify: (message: string) => void;
   build: (request: ConstructBuildingRequest) => Promise<void>;
   collect: (buildingId: string) => Promise<void>;
   collectAll: (capitalId?: string) => Promise<void>;
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
   startResearch: (researchId: string) => Promise<void>;
+  /** Returns the id of the new army. */
+  createArmy: (request: CreateArmyRequest) => Promise<string>;
+  transferArmyUnits: (request: TransferArmyUnitsRequest) => Promise<void>;
+  moveArmy: (armyId: string, destination: MoveArmyRequest) => Promise<void>;
+  stopArmy: (armyId: string) => Promise<void>;
 }
 
 const TOAST_MS = 5_000;
@@ -79,12 +92,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [own, setOwn] = useState<BuildingListResponse>(NO_BUILDINGS);
   const [research, setResearch] = useState<ResearchResponse | null>(null);
   const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
+  const [armies, setArmies] = useState<readonly Army[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
   const latestOwn = useLatest();
   const latestWorld = useLatest();
   const latestAssets = useLatest();
   const latestResearch = useLatest();
+  const latestArmies = useLatest();
 
   const notify = useCallback((message: string) => {
     const id = nextToastId.current++;
@@ -109,6 +124,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestResearch],
   );
 
+  const refreshArmies = useCallback(
+    () => latestArmies(armyApi.fetchArmies, (r) => setArmies(r.armies)).catch(console.warn),
+    [latestArmies],
+  );
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
       case 'session.ready':
@@ -117,6 +137,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshOwn();
         void refreshWorld();
         void refreshResearch();
+        void refreshArmies();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
       case 'world.clock.changed':
@@ -142,6 +163,19 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
           void refreshOwn();
           void refreshResearch(); // It may be a university.
         }
+        return;
+      case 'world.army.changed':
+        // The public view leaves out the composition. Keep what is known of an
+        // own army until the reload brings the rest.
+        setArmies((all) => [
+          ...all.filter((a) => a.id !== payload.id),
+          { ...payload, units: all.find((a) => a.id === payload.id)?.units ?? null },
+        ]);
+        void refreshArmies();
+        return;
+      case 'world.army.removed':
+        setArmies((all) => all.filter((a) => a.id !== payload.armyId));
+        void refreshArmies();
         return;
       case 'player.notification':
         notify(payload.message);
@@ -180,8 +214,25 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         setBalances((await gameApi.startResearch(researchId)).balances);
         await refreshResearch();
       },
+      createArmy: async (request: CreateArmyRequest) => {
+        const { army } = await armyApi.createArmy(request);
+        await Promise.all([refreshArmies(), refreshOwn()]);
+        return army.id;
+      },
+      transferArmyUnits: async (request: TransferArmyUnitsRequest) => {
+        await armyApi.transferArmyUnits(request);
+        await Promise.all([refreshArmies(), refreshOwn()]);
+      },
+      moveArmy: async (id: string, destination: MoveArmyRequest) => {
+        await armyApi.moveArmy(id, destination);
+        await refreshArmies();
+      },
+      stopArmy: async (id: string) => {
+        await armyApi.stopArmy(id);
+        await refreshArmies();
+      },
     };
-  }, [notify, refreshOwn, refreshResearch]);
+  }, [notify, refreshOwn, refreshResearch, refreshArmies]);
 
   return {
     connection,
@@ -191,7 +242,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     ownBuildings: own.buildings,
     freeConstructions: own.freeConstructions,
     research,
+    armies,
     toasts,
+    notify,
     ...commands,
   };
 }

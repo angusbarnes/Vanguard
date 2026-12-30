@@ -2,7 +2,6 @@ import { isWithinRadius, recipesFor, yieldsGoods, type GameClock } from '@vangua
 import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
 import { contentsNow, estimateStored, totalOf } from '../game/contents';
 import {
-  assetName,
   buildingDefinition,
   buildingName,
   definitions,
@@ -14,6 +13,7 @@ import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { AmountList, AssetIcon } from './Assets';
+import { Garrison } from './Garrison';
 import { JobPanel } from './JobPanel';
 import { ProgressLine } from './ProgressLine';
 import { UnitTransfer } from './UnitTransfer';
@@ -23,10 +23,12 @@ export function BuildingDetails({
   building,
   owned,
   game,
+  onShowArmy,
 }: {
   building: PublicBuilding;
   owned: OwnedBuilding | undefined;
   game: GameState;
+  onShowArmy: (id: string) => void;
 }) {
   const { clock } = game;
   return (
@@ -45,7 +47,7 @@ export function BuildingDetails({
         />
       )}
       {owned?.status === 'active' && clock && (
-        <ActiveBuilding building={owned} game={game} clock={clock} />
+        <ActiveBuilding building={owned} game={game} clock={clock} onShowArmy={onShowArmy} />
       )}
     </>
   );
@@ -56,13 +58,17 @@ function ActiveBuilding({
   building,
   game,
   clock,
+  onShowArmy,
 }: {
   building: OwnedBuilding;
   game: GameState;
   clock: GameClock;
+  onShowArmy: (id: string) => void;
 }) {
   const definition = buildingDefinition(building.buildingType);
   const collect = () => game.collect(building.id);
+  // Goods and units only change with time in buildings that produce.
+  const { units } = contentsNow(building, 0);
   return (
     <>
       {building.production && <Storage building={building} clock={clock} collect={collect} />}
@@ -78,61 +84,49 @@ function ActiveBuilding({
       {recipesFor(definitions, building.buildingType).length > 0 && (
         <JobPanel building={building} game={game} clock={clock} />
       )}
-      {!building.production && <Contents building={building} game={game} collect={collect} />}
+      {!building.production && <FinishedGoods building={building} collect={collect} />}
+      {definition?.garrison ? (
+        <Garrison
+          building={building}
+          units={units}
+          game={game}
+          clock={clock}
+          onShowArmy={onShowArmy}
+        />
+      ) : (
+        totalOf(units) > 0 && (
+          <>
+            <h3>Finished units</h3>
+            <UnitTransfer building={building} units={units} game={game} />
+          </>
+        )
+      )}
     </>
   );
 }
 
-/** Finished goods and units in a building that does not produce by itself. */
-function Contents({
+/** Goods waiting in a building that does not produce by itself. */
+function FinishedGoods({
   building,
-  game,
   collect,
 }: {
   building: OwnedBuilding;
-  game: GameState;
   collect: () => Promise<void>;
 }) {
   const { busy, error, run } = useCommand();
-  // Only production changes with time, and this building has none.
-  const { goods, units } = contentsNow(building, 0);
-  const garrison = buildingDefinition(building.buildingType)?.garrison ?? false;
+  const { goods } = contentsNow(building, 0);
+  if (totalOf(goods) === 0) return null;
   return (
     <>
-      {totalOf(goods) > 0 && (
-        <>
-          <h3>Finished goods</h3>
-          <div className="build-footer">
-            <AmountList amounts={goods} />
-            <button type="button" disabled={busy} onClick={() => run(collect)}>
-              Collect
-            </button>
-          </div>
-          {error && <p className="form-error">{error}</p>}
-        </>
-      )}
-      {(garrison || totalOf(units) > 0) && <h3>{garrison ? 'Garrison' : 'Finished units'}</h3>}
-      {garrison ? (
-        <UnitList units={units} />
-      ) : (
-        totalOf(units) > 0 && <UnitTransfer building={building} units={units} game={game} />
-      )}
+      <h3>Finished goods</h3>
+      <div className="build-footer">
+        <AmountList amounts={goods} />
+        <button type="button" disabled={busy} onClick={() => run(collect)}>
+          Collect
+        </button>
+      </div>
+      {error && <p className="form-error">{error}</p>}
     </>
-  );
-}
-
-function UnitList({ units }: { units: Readonly<Record<string, number>> }) {
-  if (totalOf(units) === 0) return <p className="muted">No units stationed here.</p>;
-  return (
-    <ul className="deposit-list">
-      {Object.entries(units).map(([id, n]) => (
-        <li key={id}>
-          <AssetIcon id={id} />
-          <span className="deposit-name">{assetName(id)}</span>
-          <span className="number">{n.toLocaleString()}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

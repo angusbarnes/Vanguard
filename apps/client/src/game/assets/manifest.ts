@@ -22,6 +22,8 @@ export const assetManifestSchema = z.object({
   units: sheetSchema,
   /** One frame per building type, plus CONSTRUCTION_FRAME. */
   buildings: sheetSchema,
+  /** Banners: ARMY_FRAMES. */
+  armies: sheetSchema,
 });
 
 export type AssetManifest = z.infer<typeof assetManifestSchema>;
@@ -29,10 +31,14 @@ export type AssetManifest = z.infer<typeof assetManifestSchema>;
 /** Drawn instead of a building until it is finished. */
 export const CONSTRUCTION_FRAME = 'under_construction';
 
+/** The banner says whose army it is, not what is in it. */
+export const ARMY_FRAMES = { own: 'army_own', rival: 'army_rival' } as const;
+
 export const ASSET_BASE = '/assets/';
 export const MANIFEST_KEY = 'asset-manifest';
 export const TEXTURES = {
   terrain: 'terrain-tiles',
   resources: 'resource-icons',
   buildings: 'building-sprites',
+  armies: 'army-banners',
 } as const;

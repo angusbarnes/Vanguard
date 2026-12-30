@@ -1,9 +1,16 @@
 import * as Phaser from 'phaser';
-import { gameTimeAt, type GameClock } from '@vanguard/game-engine';
+import {
+  gameTimeAt,
+  positionAt,
+  tileCentre,
+  type GameClock,
+  type MapPoint,
+} from '@vanguard/game-engine';
 import { CONSTRUCTION_FRAME, MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { GameBridge, MapBuilding, TileCoordinate } from '../bridge';
 import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
+import { ArmyLayer } from '../rendering/ArmyLayer';
 
 export const REGISTRY_WORLD = 'world-map-data';
 export const REGISTRY_BRIDGE = 'game-bridge';
@@ -21,6 +28,7 @@ const DEPTH = {
   alerts: 18,
   hover: 20,
   selection: 30,
+  armies: 40,
 } as const;
 
 const OWN_COLOUR = 0xd9b45a;
@@ -31,7 +39,7 @@ const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
- * regions, hover and selection highlights. Purely presentational: it renders the server's
+ * regions, armies, hover and selection highlights. Purely presentational: it renders the server's
  * snapshot and reports what the player points at; it decides nothing.
  */
 export class WorldScene extends Phaser.Scene {
@@ -49,6 +57,12 @@ export class WorldScene extends Phaser.Scene {
   private selectionBox!: Phaser.GameObjects.Graphics;
   private hovered: TileCoordinate | null = null;
   private selected: TileCoordinate | null = null;
+  private armyLayer!: ArmyLayer;
+  private selectedArmy: string | null = null;
+  /** To be shown as soon as the map hears about it: it may be brand new. */
+  private awaitedArmy: string | null = null;
+  private targeting = false;
+  private aim: MapPoint | null = null;
   private showResources = true;
   private buildings: readonly MapBuilding[] = [];
   private clock: GameClock | null = null;
@@ -74,6 +88,7 @@ export class WorldScene extends Phaser.Scene {
     this.storageAlerts = this.add.graphics().setDepth(DEPTH.alerts);
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
+    this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
 
     const worldWidth = this.world.width * this.tileSize;
     const worldHeight = this.world.height * this.tileSize;
@@ -81,7 +96,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameraController = new CameraController(this, {
       worldWidth,
       worldHeight,
-      onClick: (p) => this.select(this.tileAt(p.x, p.y)),
+      onClick: (p) => this.onClick(p),
       onZoomChanged: (zoom) => this.onZoomChanged(zoom),
     });
     this.cameraController.reset();
@@ -90,6 +105,13 @@ export class WorldScene extends Phaser.Scene {
     this.input.on(Phaser.Input.Events.POINTER_MOVE, (pointer: Phaser.Input.Pointer) => {
       const p = this.cameraController.pointerToWorld(pointer);
       this.setHovered(this.tileAt(p.x, p.y));
+      if (this.targeting) this.setAim(this.destinationAt(p));
+    });
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+      // Right-click sends the selected army, without pressing Move first.
+      if (!pointer.rightButtonDown() || !this.armyLayer.get(this.selectedArmy)?.own) return;
+      const target = this.destinationAt(this.cameraController.pointerToWorld(pointer));
+      if (target) this.bridge.emit('army.targeted', target);
     });
     this.input.on(Phaser.Input.Events.GAME_OUT, () => this.setHovered(null));
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
@@ -107,6 +129,17 @@ export class WorldScene extends Phaser.Scene {
         this.clock = clock;
         this.drawProgress();
       }),
+      this.bridge.on('view.armies', (armies) => {
+        this.armyLayer.setArmies(armies);
+        if (!this.armyLayer.get(this.selectedArmy)) this.selectedArmy = null;
+        if (this.awaitedArmy) this.showArmy(this.awaitedArmy);
+      }),
+      this.bridge.on('view.targeting', (targeting) => {
+        this.targeting = targeting;
+        this.setAim(null);
+        this.input.setDefaultCursor(targeting ? 'crosshair' : 'default');
+      }),
+      this.bridge.on('view.selectArmy', (id) => this.showArmy(id)),
       this.bridge.on('view.zoomStep', (direction) => this.cameraController.zoomStep(direction)),
       this.bridge.on('view.reset', () => this.cameraController.reset()),
       this.bridge.on('view.select', (tile) => {
@@ -124,6 +157,7 @@ export class WorldScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
+    if (this.clock) this.armyLayer.draw(this.now(), this.selectedArmy, this.aim);
     this.sinceProgressDrawn += delta;
     if (this.sinceProgressDrawn >= PROGRESS_REDRAW_MS) this.drawProgress();
   }
@@ -271,8 +305,63 @@ export class WorldScene extends Phaser.Scene {
     this.bridge.emit('tile.hovered', tile);
   }
 
+  private now(): number {
+    return this.clock ? gameTimeAt(this.clock, performance.now()) : 0;
+  }
+
+  /**
+   * Armies come before the tile beneath them. Several can stand in one place,
+   * on top of a building, so clicking there again goes on to the next one and
+   * finally to the tile.
+   */
+  private onClick(p: MapPoint): void {
+    if (this.targeting) {
+      const target = this.destinationAt(p);
+      if (target) this.bridge.emit('army.targeted', target);
+      return;
+    }
+    const here = this.armyLayer.at(p, this.now());
+    const next = here[here.findIndex((a) => a.id === this.selectedArmy) + 1];
+    if (next) this.selectArmy(next.id);
+    else this.select(this.tileAt(p.x, p.y));
+  }
+
+  /** In tiles. A tile with a building means its centre, so that armies can go inside. */
+  private destinationAt(p: MapPoint): MapPoint | null {
+    const tile = this.tileAt(p.x, p.y);
+    if (!tile) return null;
+    if (this.buildings.some((b) => sameTile(b, tile))) return tileCentre(tile);
+    const round = (n: number) => Math.round((n / this.tileSize) * 100) / 100;
+    return { x: round(p.x), y: round(p.y) };
+  }
+
+  private setAim(aim: MapPoint | null): void {
+    this.aim = aim;
+    this.bridge.emit('army.aimed', aim);
+  }
+
+  private showArmy(id: string): void {
+    const army = this.armyLayer.get(id);
+    this.awaitedArmy = army ? null : id;
+    if (!army) return;
+    this.selectArmy(id, false);
+    const { x, y } = positionAt(army.leg, this.now());
+    const at = { x: x * this.tileSize, y: y * this.tileSize };
+    // A new army appears where the player is already looking.
+    if (!this.cameras.main.worldView.contains(at.x, at.y)) this.cameraController.centreOn(at);
+  }
+
+  private selectArmy(id: string, notify = true): void {
+    this.select(null, false);
+    this.selectedArmy = id;
+    if (notify) this.bridge.emit('army.selected', id);
+  }
+
   private select(tile: TileCoordinate | null, notify = true): void {
-    if (sameTile(tile, this.selected)) return;
+    const hadArmy = this.selectedArmy !== null;
+    this.awaitedArmy = null;
+    this.selectedArmy = null;
+    if (sameTile(tile, this.selected) && !hadArmy) return;
     this.selected = tile;
     this.drawBox(this.selectionBox, tile, 0xd9b45a, 1, 2);
     if (notify) this.bridge.emit('tile.selected', tile);

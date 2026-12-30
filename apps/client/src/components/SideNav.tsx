@@ -1,16 +1,14 @@
-export type NavSection = 'map' | 'inventory' | 'research';
+export type NavSection = 'map' | 'inventory' | 'research' | 'military';
 
 const SECTIONS: readonly { id: NavSection; label: string }[] = [
   { id: 'map', label: 'World map' },
   { id: 'inventory', label: 'Inventory' },
   { id: 'research', label: 'Research' },
+  { id: 'military', label: 'Military' },
 ];
 
 /** Placeholders until their milestones land. */
-const UPCOMING = [
-  { label: 'Military', milestone: 5 },
-  { label: 'Trading', milestone: 8 },
-] as const;
+const UPCOMING = [{ label: 'Trading', milestone: 8 }] as const;
 
 /** Main menu (spec 17.1). */
 export function SideNav({

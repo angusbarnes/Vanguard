@@ -1,4 +1,4 @@
-import type { GameClock } from '@vanguard/game-engine';
+import type { GameClock, MapPoint, MovementLeg } from '@vanguard/game-engine';
 
 /**
  * Typed event channel between React (UI) and Phaser (map).
@@ -28,18 +28,36 @@ export interface MapBuilding extends TileCoordinate {
   fullAt: number | null;
 }
 
+/** What the map needs to draw an army. */
+export interface MapArmy {
+  id: string;
+  own: boolean;
+  size: number;
+  leg: MovementLeg;
+}
+
 export interface BridgeEvents {
   /** Phaser -> React */
   'tile.hovered': TileCoordinate | null;
   'tile.selected': TileCoordinate | null;
+  'army.selected': string;
+  /** While choosing a destination: where the pointer is, in tiles. */
+  'army.aimed': MapPoint | null;
+  /** The player chose a destination for the selected army. */
+  'army.targeted': MapPoint;
   'camera.zoomed': number;
   /** React -> Phaser */
   'view.showResources': boolean;
   'view.buildings': readonly MapBuilding[];
   'view.clock': GameClock;
+  'view.armies': readonly MapArmy[];
+  /** Whether the next click chooses a destination for the selected army. */
+  'view.targeting': boolean;
   'view.zoomStep': 1 | -1;
   'view.reset': undefined;
   'view.select': TileCoordinate | null;
+  /** Selects an army and shows where it is. */
+  'view.selectArmy': string;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -53,6 +71,8 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.showResources',
   'view.buildings',
   'view.clock',
+  'view.armies',
+  'view.targeting',
 ]);
 
 export class GameBridge {

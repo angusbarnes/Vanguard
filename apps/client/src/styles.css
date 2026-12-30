@@ -565,6 +565,18 @@ form.inline-form {
   font-size: 13px;
   padding: 4px 6px;
 }
+form.unit-picker {
+  gap: 6px;
+  margin-top: 8px;
+}
+.unit-picker .inline-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
 .not-possible {
   margin-top: 12px;
   font-size: 13px;

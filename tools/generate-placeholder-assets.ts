@@ -9,6 +9,7 @@
  *   apps/client/public/assets/icons/items.png       one 16x16 icon per manufactured item
  *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
+ *   apps/client/public/assets/armies/armies.png     32x32 banners: own and rival
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
@@ -336,6 +337,26 @@ BUILDING_DEFINITIONS.forEach((building, i) => {
 }
 writePng(resolve(ROOT, 'apps/client/public/assets/buildings/buildings.png'), buildingSheet);
 
+// --- Army banners (the pole stands on the army's position) ---
+const armyColours = { army_own: ['#d9b45a', '#a37d2c'], army_rival: ['#d0553f', '#8f3323'] };
+const armyFrames: Record<string, number> = {};
+const armySheet = new PixelCanvas(TILE * Object.keys(armyColours).length, TILE);
+Object.entries(armyColours).forEach(([id, [cloth, shade]], i) => {
+  const ox = i * TILE;
+  armySheet.fillRect(ox + 7, 1, 5, 30, INK);
+  armySheet.fillRect(ox + 8, 2, 3, 28, hex('#c9bfa8'));
+  armySheet.fillRect(ox + 10, 3, 20, 16, INK);
+  armySheet.fillRect(ox + 11, 4, 18, 14, hex(cloth!));
+  armySheet.fillRect(ox + 11, 15, 18, 3, hex(shade!));
+  // Crossed swords.
+  for (let n = 0; n < 9; n++) {
+    armySheet.fillRect(ox + 16 + n, 5 + n, 2, 1, INK);
+    armySheet.fillRect(ox + 24 - n, 5 + n, 2, 1, INK);
+  }
+  armyFrames[id] = i;
+});
+writePng(resolve(ROOT, 'apps/client/public/assets/armies/armies.png'), armySheet);
+
 // --- Manifest (client) ---
 writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
   $comment:
@@ -371,6 +392,12 @@ writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
     frameWidth: TILE,
     frameHeight: TILE,
     frames: buildingFrames,
+  },
+  armies: {
+    image: 'armies/armies.png',
+    frameWidth: TILE,
+    frameHeight: TILE,
+    frames: armyFrames,
   },
 });
 
