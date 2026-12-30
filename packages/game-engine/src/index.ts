@@ -5,8 +5,7 @@
  * import Phaser, React, Fastify, Socket.IO or database code: rules receive
  * plain data (including the current game time) and return plain data.
  *
- * Planned modules, added milestone by milestone:
- * research, manufacturing, military, combat.
+ * Still to come: military movement (M5) and combat (M6).
  */
 export * from './definitions/registry';
 export * from './definitions/defaults';
@@ -14,6 +13,8 @@ export * from './clock/game-clock';
 export * from './assets/definitions';
 export * from './assets/journal';
 export * from './economy/production';
+export * from './economy/recipes';
+export * from './research/research';
 export * from './buildings/placement';
 export * from './buildings/range';
 export * from './world/map';

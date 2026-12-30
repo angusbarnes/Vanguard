@@ -1,5 +1,6 @@
 import type { BuildingDefinition } from '@vanguard/shared';
 import type { DefinitionRegistry } from '../definitions/registry';
+import { productionBonusAt, type CompletedResearch } from '../research/research';
 
 /** Rates are handled as integer thousandths of a unit per hour, to avoid float drift. */
 const MILLI_UNIT_HOURS = 3_600_000_000n;
@@ -70,4 +71,64 @@ export function accrueProduction(input: AccrualInput): Accrual {
 
   const timeUsed = (units * MILLI_UNIT_HOURS + rate - 1n) / rate;
   return { produced: Number(units), lastProductionAt: lastProductionAt + Number(timeUsed) };
+}
+
+export interface ProductionState extends Accrual {
+  /** Rate and capacity that apply at `now`. */
+  profile: ProductionProfile;
+}
+
+/**
+ * A building's production up to `now`, allowing for research its owner
+ * completed along the way (spec 8.5).
+ *
+ * Time is split at each completion and every period is calculated at the rate
+ * that applied during it. Completing research therefore changes no buildings:
+ * whenever one is next looked at, the old rate still counts for the time
+ * before. An unfinished unit carries over a change as time, so a change of
+ * rate can shift the total by less than one unit.
+ */
+export function produce(
+  registry: DefinitionRegistry,
+  definition: BuildingDefinition,
+  deposit: { resourceId: string; abundanceGradeId: string } | null,
+  research: readonly CompletedResearch[],
+  state: { stored: number; lastProductionAt: number; now: number },
+): ProductionState | null {
+  const profileAt = (time: number) =>
+    deposit &&
+    productionProfile(
+      registry,
+      definition,
+      deposit,
+      1 + productionBonusAt(registry, research, deposit.resourceId, time) / 100,
+    );
+  const profile = profileAt(state.now);
+  if (!profile) return null;
+
+  const changes = research
+    .map((r) => r.completedAt)
+    .filter((t) => t > state.lastProductionAt && t < state.now)
+    .sort((a, b) => a - b);
+
+  let { lastProductionAt } = state;
+  let produced = 0;
+  // A rate that starts at a change applies to the period after it.
+  let from = lastProductionAt;
+  for (const until of [...changes, state.now]) {
+    const period = profileAt(from);
+    if (period) {
+      const accrual = accrueProduction({
+        ratePerHour: period.ratePerHour,
+        capacity: period.capacity,
+        stored: state.stored + produced,
+        lastProductionAt,
+        now: until,
+      });
+      produced += accrual.produced;
+      lastProductionAt = accrual.lastProductionAt;
+    }
+    from = until;
+  }
+  return { profile, produced, lastProductionAt };
 }

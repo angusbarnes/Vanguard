@@ -97,16 +97,80 @@ export const buildingDefinitionSchema = z.object({
       protectionRadius: z.number().positive(),
     })
     .nullable(),
+  /** Set for buildings that generate research points while active (spec 11.1). */
+  research: z.object({ pointsPerHour: z.number().positive() }).optional(),
+  /** Whether units can be stationed here (spec 12.2). */
+  garrison: z.boolean().optional(),
   health: z.number().int().positive(),
+});
+
+/** A manufactured, fungible good. */
+export const itemDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+});
+
+/** A military unit type. Units are fungible assets too (spec 12.1). */
+export const unitDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+  health: z.number().positive(),
+  attack: z.number().nonnegative(),
+  defence: z.number().nonnegative(),
+  mobility: z.number().positive(),
+  siegePower: z.number().nonnegative(),
+});
+
+/** Something a building can make. Amounts and duration are for a quantity of one. */
+export const recipeDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  /** Building types that can carry out this recipe. */
+  madeAt: z.array(definitionIdSchema).min(1),
+  inputs: assetAmountsSchema,
+  outputs: assetAmountsSchema,
+  /** Game minutes. */
+  durationMinutes: z.number().int().positive(),
+  /** Research the player must have completed, if any. */
+  requiresResearch: definitionIdSchema.nullable(),
+});
+
+export const researchDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+  /** Research points needed to complete it. */
+  points: z.number().int().positive(),
+  /** Resources paid once, when the project starts. */
+  cost: assetAmountsSchema,
+  /** Research that must be completed first. */
+  prerequisites: z.array(definitionIdSchema),
+  /** Raises the output of every building producing these. Bonuses add up. */
+  productionBonus: z
+    .object({
+      resources: z.array(definitionIdSchema).min(1),
+      percent: z.number().positive(),
+    })
+    .nullable(),
 });
 
 export const gameConfigSchema = z.object({
   startingGrant: assetAmountsSchema,
   autoCollectionIntervalMinutes: z.number().int().positive(),
+  /** Units can be moved from where they were made to a garrison this many tiles away. */
+  unitTransferRange: z.number().positive(),
+  /** Largest quantity of a recipe in one job. */
+  maxJobQuantity: z.number().int().positive(),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;
 export type BuildingDefinition = z.infer<typeof buildingDefinitionSchema>;
+export type ItemDefinition = z.infer<typeof itemDefinitionSchema>;
+export type UnitDefinition = z.infer<typeof unitDefinitionSchema>;
+export type RecipeDefinition = z.infer<typeof recipeDefinitionSchema>;
+export type ResearchDefinition = z.infer<typeof researchDefinitionSchema>;
 export type GameConfig = z.infer<typeof gameConfigSchema>;
 export type ConstructionPolicy = z.infer<typeof constructionPolicySchema>;
 export type TerrainDefinition = z.infer<typeof terrainDefinitionSchema>;

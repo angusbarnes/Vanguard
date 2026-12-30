@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOUR_MS, MINUTE_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { accrueProduction, productionProfile } from './production';
+import { accrueProduction, produce, productionProfile } from './production';
 
 const registry = loadDefaultDefinitions();
 const mine = registry.buildings.get('mine')!;
@@ -90,6 +90,59 @@ describe('production accrual', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('production across completed research', () => {
+  const iron = { resourceId: 'iron', abundanceGradeId: 'moderate' };
+  const improved = (hours: number) => ({
+    researchId: 'improved_mining', // +25%
+    completedAt: Math.round(hours * HOUR_MS),
+  });
+  const run = (research: ReturnType<typeof improved>[], hours: number, stored = 0, from = 0) =>
+    produce(registry, mine, iron, research, {
+      stored,
+      lastProductionAt: from,
+      now: Math.round(hours * HOUR_MS),
+    })!;
+
+  it('is ordinary production without research', () => {
+    expect(run([], 3.5)).toEqual({
+      profile: { assetId: 'iron', ratePerHour: 10, capacity: 120 },
+      ...accrueProduction({ ...base, now: 3.5 * HOUR_MS }),
+    });
+  });
+
+  it('pays the old rate before completion and the new one after', () => {
+    expect(run([improved(9)], 9).produced).toBe(90);
+    expect(run([improved(9)], 10).produced).toBe(102); // 90 + 12.5, not 125
+    expect(run([improved(0)], 4).produced).toBe(50);
+    expect(run([improved(9)], 10).profile).toMatchObject({ ratePerHour: 12.5, capacity: 150 });
+  });
+
+  it('adds bonuses together, and ignores research about other things', () => {
+    const deep = { researchId: 'deep_mining', completedAt: 2 * HOUR_MS };
+    const unrelated = { researchId: 'cavalry_training', completedAt: HOUR_MS };
+    const result = run([deep, unrelated, improved(1)], 3);
+    expect(result.profile.ratePerHour).toBe(15);
+    expect(result.produced).toBe(37); // 10 + 12.5 + 15
+  });
+
+  it('starts filling the extra storage when research raises the capacity', () => {
+    // Full at 120 from hour 12; the extra 30 units take 2.4 hours from hour 20.
+    expect(run([improved(20)], 20).produced).toBe(120);
+    expect(run([improved(20)], 21).produced).toBe(132);
+    expect(run([improved(20)], 40).produced).toBe(150);
+  });
+
+  it('gives the same total however often it is collected', () => {
+    for (let split = 0; split <= 10; split += 0.37) {
+      const first = run([improved(6.3)], split);
+      const rest = run([improved(6.3)], 10, 0, first.lastProductionAt);
+      expect(
+        Math.abs(first.produced + rest.produced - run([improved(6.3)], 10).produced),
+      ).toBeLessThanOrEqual(1);
     }
   });
 });

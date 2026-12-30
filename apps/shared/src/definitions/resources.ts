@@ -32,7 +32,7 @@ export const RESOURCE_DEFINITIONS = [
   {
     id: 'crude_oil',
     name: 'Crude Oil',
-    description: 'Liquid gold. Texan Syrrup. The Ol\' Dinosaur Gravy.',
+    description: "Liquid gold. Texan Syrrup. The Ol' Dinosaur Gravy.",
     category: 'organic',
   },
 ] as const satisfies readonly ResourceDefinition[];

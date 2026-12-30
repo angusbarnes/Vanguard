@@ -3,9 +3,15 @@ import {
   ABUNDANCE_GRADE_DEFINITIONS,
   BUILDING_DEFINITIONS,
   GAME_CONFIG,
+  ITEM_DEFINITIONS,
+  RECIPE_DEFINITIONS,
+  RESEARCH_DEFINITIONS,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
+  UNIT_DEFINITIONS,
   type BuildingDefinition,
+  type RecipeDefinition,
+  type ResearchDefinition,
 } from '@vanguard/shared';
 import { createDefinitionRegistry, DefinitionValidationError } from './registry';
 import { loadDefaultDefinitions } from './defaults';
@@ -14,7 +20,11 @@ const base = {
   terrain: TERRAIN_DEFINITIONS,
   resources: RESOURCE_DEFINITIONS,
   abundanceGrades: ABUNDANCE_GRADE_DEFINITIONS,
+  items: ITEM_DEFINITIONS,
+  units: UNIT_DEFINITIONS,
   buildings: BUILDING_DEFINITIONS,
+  recipes: RECIPE_DEFINITIONS,
+  research: RESEARCH_DEFINITIONS,
   config: GAME_CONFIG,
 };
 
@@ -65,7 +75,7 @@ describe('definition registry', () => {
   it('rejects inconsistent building definitions', () => {
     const mine: BuildingDefinition = BUILDING_DEFINITIONS[1];
     const withMine = (change: Partial<BuildingDefinition>) => () =>
-      createDefinitionRegistry({ ...base, buildings: [{ ...mine, ...change }] });
+      createDefinitionRegistry({ ...base, recipes: [], buildings: [{ ...mine, ...change }] });
 
     expect(withMine({})).not.toThrow();
     expect(withMine({ id: 'iron' })).toThrow(/same id as a resource/);
@@ -89,6 +99,43 @@ describe('definition registry', () => {
     );
     expect(withMine({ production: { baseRatePerHour: { iron: 10 }, storageHours: 12 } })).toThrow(
       /exactly the resources it extracts/,
+    );
+  });
+
+  it('keeps one id space for everything that can be owned', () => {
+    const fuel = { id: 'iron', name: 'Iron again', description: '' };
+    expect(() => createDefinitionRegistry({ ...base, items: [...ITEM_DEFINITIONS, fuel] })).toThrow(
+      /item "iron" has the same id as a resource/,
+    );
+  });
+
+  it('rejects recipes that could never work', () => {
+    const tank: RecipeDefinition = RECIPE_DEFINITIONS[1];
+    const withRecipe = (change: Partial<RecipeDefinition>) => () =>
+      createDefinitionRegistry({ ...base, recipes: [{ ...tank, ...change }] });
+
+    expect(withRecipe({})).not.toThrow();
+    expect(withRecipe({ madeAt: ['smithy'] })).toThrow(/unknown building "smithy"/);
+    expect(withRecipe({ inputs: { mithril: 1 } })).toThrow(/unknown resource, item or unit/);
+    expect(withRecipe({ outputs: { mine: 1 } })).toThrow(/unknown resource, item or unit "mine"/);
+    expect(withRecipe({ outputs: {} })).toThrow(/makes nothing/);
+    expect(withRecipe({ inputs: { infantry: 1 } })).toThrow(/cannot use unit "infantry"/);
+    expect(withRecipe({ requiresResearch: 'magic' })).toThrow(/unknown research "magic"/);
+  });
+
+  it('rejects research that could never be started or does nothing sensible', () => {
+    const mining: ResearchDefinition = RESEARCH_DEFINITIONS[0];
+    const withMining = (change: Partial<ResearchDefinition>) => () =>
+      createDefinitionRegistry({
+        ...base,
+        research: RESEARCH_DEFINITIONS.map((r) => (r.id === mining.id ? { ...r, ...change } : r)),
+      });
+
+    expect(withMining({ prerequisites: ['alchemy'] })).toThrow(/unknown prerequisite "alchemy"/);
+    // Deep Mining already depends on this one.
+    expect(withMining({ prerequisites: ['deep_mining'] })).toThrow(/is its own prerequisite/);
+    expect(withMining({ productionBonus: { resources: ['fuel'], percent: 5 } })).toThrow(
+      /unknown resource "fuel"/,
     );
   });
 

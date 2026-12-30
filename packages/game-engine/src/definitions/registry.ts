@@ -2,24 +2,33 @@ import {
   abundanceGradeDefinitionSchema,
   buildingDefinitionSchema,
   gameConfigSchema,
+  itemDefinitionSchema,
+  recipeDefinitionSchema,
+  researchDefinitionSchema,
   resourceDefinitionSchema,
   terrainDefinitionSchema,
+  unitDefinitionSchema,
   type AbundanceGradeDefinition,
   type BuildingDefinition,
   type GameConfig,
+  type ItemDefinition,
+  type RecipeDefinition,
+  type ResearchDefinition,
   type ResourceDefinition,
   type TerrainDefinition,
+  type UnitDefinition,
 } from '@vanguard/shared';
 
-/**
- * The set of raw definitions the engine operates on. Future milestones add
- * units, recipes and research here.
- */
+/** The set of raw definitions the engine operates on. */
 export interface DefinitionSet {
   terrain: readonly TerrainDefinition[];
   resources: readonly ResourceDefinition[];
   abundanceGrades: readonly AbundanceGradeDefinition[];
+  items: readonly ItemDefinition[];
+  units: readonly UnitDefinition[];
   buildings: readonly BuildingDefinition[];
+  recipes: readonly RecipeDefinition[];
+  research: readonly ResearchDefinition[];
   config: GameConfig;
 }
 
@@ -28,7 +37,11 @@ export interface DefinitionRegistry {
   terrain: ReadonlyMap<string, TerrainDefinition>;
   resources: ReadonlyMap<string, ResourceDefinition>;
   abundanceGrades: ReadonlyMap<string, AbundanceGradeDefinition>;
+  items: ReadonlyMap<string, ItemDefinition>;
+  units: ReadonlyMap<string, UnitDefinition>;
   buildings: ReadonlyMap<string, BuildingDefinition>;
+  recipes: ReadonlyMap<string, RecipeDefinition>;
+  research: ReadonlyMap<string, ResearchDefinition>;
   config: GameConfig;
 }
 
@@ -74,8 +87,49 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     ranks.add(grade.rank);
   }
 
+  const items = indexById('item', set.items, itemDefinitionSchema, issues);
+  const units = indexById('unit', set.units, unitDefinitionSchema, issues);
   const buildings = indexById('building', set.buildings, buildingDefinitionSchema, issues);
   for (const b of buildings.values()) issues.push(...checkBuilding(b, terrain, resources));
+
+  // Everything ownable is an asset, and assets share one id space.
+  const kindOf = new Map<string, string>();
+  for (const [kind, ids] of [
+    ['resource', resources.keys()],
+    ['item', items.keys()],
+    ['unit', units.keys()],
+    ['building', buildings.keys()],
+  ] as const) {
+    for (const id of ids) {
+      const other = kindOf.get(id);
+      if (other) issues.push(`${kind} "${id}" has the same id as a ${other}`);
+      else kindOf.set(id, kind);
+    }
+  }
+  const isFungible = (id: string) => resources.has(id) || items.has(id) || units.has(id);
+
+  const research = indexById('research', set.research, researchDefinitionSchema, issues);
+  for (const r of research.values()) issues.push(...checkResearch(r, research, resources));
+
+  const recipes = indexById('recipe', set.recipes, recipeDefinitionSchema, issues);
+  for (const r of recipes.values()) {
+    const where = `recipe "${r.id}"`;
+    for (const id of r.madeAt) {
+      if (!buildings.has(id)) issues.push(`${where} references unknown building "${id}"`);
+    }
+    for (const id of [...Object.keys(r.inputs), ...Object.keys(r.outputs)]) {
+      if (!isFungible(id))
+        issues.push(`${where} references unknown resource, item or unit "${id}"`);
+    }
+    // Inputs come from the player's central inventory, which never holds units.
+    for (const id of Object.keys(r.inputs)) {
+      if (units.has(id)) issues.push(`${where} cannot use unit "${id}" as an input`);
+    }
+    if (Object.keys(r.outputs).length === 0) issues.push(`${where} makes nothing`);
+    if (r.requiresResearch !== null && !research.has(r.requiresResearch)) {
+      issues.push(`${where} requires unknown research "${r.requiresResearch}"`);
+    }
+  }
 
   const config = gameConfigSchema.safeParse(set.config);
   if (!config.success) issues.push(`game config is invalid: ${config.error.message}`);
@@ -87,7 +141,45 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     throw new DefinitionValidationError(issues);
   }
 
-  return { terrain, resources, abundanceGrades, buildings, config: set.config };
+  return {
+    terrain,
+    resources,
+    abundanceGrades,
+    items,
+    units,
+    buildings,
+    recipes,
+    research,
+    config: set.config,
+  };
+}
+
+function checkResearch(
+  r: ResearchDefinition,
+  research: ReadonlyMap<string, ResearchDefinition>,
+  resources: ReadonlyMap<string, ResourceDefinition>,
+): string[] {
+  const issues: string[] = [];
+  const where = `research "${r.id}"`;
+  for (const id of [...Object.keys(r.cost), ...(r.productionBonus?.resources ?? [])]) {
+    if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);
+  }
+  for (const id of r.prerequisites) {
+    if (!research.has(id)) issues.push(`${where} has unknown prerequisite "${id}"`);
+  }
+  // Walk everything this depends on; arriving back here means it can never start.
+  const seen = new Set<string>();
+  const queue = [...r.prerequisites];
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    if (id === r.id) {
+      issues.push(`${where} is its own prerequisite`);
+      break;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...(research.get(id)?.prerequisites ?? []));
+  }
+  return issues;
 }
 
 function checkBuilding(
@@ -97,8 +189,6 @@ function checkBuilding(
 ): string[] {
   const issues: string[] = [];
   const where = `building "${b.id}"`;
-  // Buildings and resources are both asset definitions, which share one id space.
-  if (resources.has(b.id)) issues.push(`${where} has the same id as a resource`);
 
   for (const id of b.placement.terrain) {
     const t = terrain.get(id);

@@ -6,4 +6,7 @@ export const GAME_CONFIG = {
   startingGrant: { wood: 500, iron: 200, copper: 100, gold: 50, crude_oil: 10 },
   /** Game time between automatic collections around capitals (spec 8.3). */
   autoCollectionIntervalMinutes: 60,
+  /** Keeps finished units from appearing instantly at the far end of the world (spec 12.2). */
+  unitTransferRange: 6,
+  maxJobQuantity: 100,
 } as const satisfies GameConfig;

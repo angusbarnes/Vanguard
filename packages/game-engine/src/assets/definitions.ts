@@ -12,19 +12,23 @@ export interface AssetDefinition {
 }
 
 /**
- * Everything the static definitions turn into an ownable asset: resources are
- * fungible, buildings are unique.
+ * Everything the static definitions turn into an ownable asset: resources,
+ * items and units are fungible, buildings are unique.
  */
 export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinition[] {
-  return [
-    ...[...registry.resources.values()].map((r) => ({
-      id: r.id,
-      name: r.name,
-      category: 'resource',
+  const fungible = (category: string, definitions: Iterable<{ id: string; name: string }>) =>
+    [...definitions].map(({ id, name }) => ({
+      id,
+      name,
+      category,
       assetClass: 'fungible' as const,
       isTradeable: true,
       isStackable: true,
-    })),
+    }));
+  return [
+    ...fungible('resource', registry.resources.values()),
+    ...fungible('item', registry.items.values()),
+    ...fungible('unit', registry.units.values()),
     ...[...registry.buildings.values()].map((b) => ({
       id: b.id,
       name: b.name,
@@ -34,4 +38,20 @@ export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinit
       isStackable: false,
     })),
   ];
+}
+
+/**
+ * Splits a building's contents into goods, which a player may collect, and
+ * units, which never enter the central inventory (spec 12.2).
+ */
+export function splitContents(
+  registry: DefinitionRegistry,
+  contents: Readonly<Record<string, number>>,
+): { goods: Record<string, number>; units: Record<string, number> } {
+  const goods: Record<string, number> = {};
+  const units: Record<string, number> = {};
+  for (const [id, quantity] of Object.entries(contents)) {
+    (registry.units.has(id) ? units : goods)[id] = quantity;
+  }
+  return { goods, units };
 }
