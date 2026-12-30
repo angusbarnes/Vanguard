@@ -82,9 +82,6 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
           {title}
         </th>
         <th className="numeric">Held</th>
-        <th className="numeric" title="In your buildings, waiting to be collected">
-          To collect
-        </th>
         <th className="numeric">Per hour</th>
       </tr>
       {ids.map((id) => (
@@ -96,7 +93,6 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
             </span>
           </td>
           <td className="numeric">{(game.balances[id] ?? 0).toLocaleString()}</td>
-          <td className="numeric">{uncollected[id] ? uncollected[id].toLocaleString() : '–'}</td>
           <td className="numeric">{income[id] ? `+${income[id].toLocaleString()}` : '–'}</td>
         </tr>
       ))}
