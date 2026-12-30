@@ -456,7 +456,7 @@ button.small {
   font-size: 13px;
 }
 button.pin {
-  min-width: 68px;
+  min-width: 10px;
 }
 button.pin[aria-pressed='true'] {
   color: var(--accent);
