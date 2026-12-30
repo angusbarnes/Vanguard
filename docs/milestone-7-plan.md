@@ -28,6 +28,8 @@ Acceptance criterion (spec 26), extended by the owner to all buildings:
 
 ---
 
+**Status: complete (2026-12-30).** The rules as built are in [spec section 16](specification.md#16-capital-protection-and-military-objectives). Where this plan differs, the spec is right.
+
 ## Decisions by the owner, 2026-12-30
 
 All recommendations are accepted, with these changes:

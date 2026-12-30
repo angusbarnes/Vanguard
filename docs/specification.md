@@ -74,7 +74,7 @@ The MVP must include:
 - Player authentication and persistent inventories.
 - Terrain and geographic resource deposits.
 - Buildings with individual inventories.
-- Building construction and destruction of capitals.
+- Building construction, damage, repair and destruction.
 - Periodic resource production.
 - Automatic and manual resource collection.
 - A configurable game clock.
@@ -111,7 +111,7 @@ The following should not be implemented initially:
 - NPC factions or computer-controlled players.
 - Public auctions or automated exchanges.
 - Shares, derivatives and lending mechanics.
-- Advanced building damage and destruction beyond capital sieges.
+- Capturing buildings, buildings that shoot, and partial effects of damage.
 - Automated market makers.
 - Player elimination.
 - Victory conditions or global scoring.
@@ -595,6 +595,7 @@ Multiple buildings belonging to one player do not need to form a connected settl
 - **One building per tile, and one building per deposit.** Two mines cannot work the same iron deposit. A tile with two deposits still holds only one building.
 - **Deposit choice.** Mines need a deposit on their own tile. Lumbermills need a wood deposit on their own tile or one of the eight neighbours. If there is a choice, the player makes it.
 - **Capital protection** is a circle: a tile is protected when the straight-line distance between tile centres is at most the radius. It applies only to *active* capitals of *other* players. The protected areas of two rival capitals may overlap, as long as neither capital tile is inside the other's circle. Existing buildings are unaffected when a rival capital appears.
+- **Destroyed buildings** no longer count (Milestone 7): their tile, deposit and protected land are free at once.
 - **Concurrency.** Construction commands in a world run one at a time (a lock on the world row), because protection depends on buildings on other tiles, which unique indexes cannot check. Partial unique indexes on tile and deposit are a second line of defence.
 
 ## 6.6 Map authoring, generation and import (Milestone 2)
@@ -767,7 +768,9 @@ A definition consists of `placement` (terrain, deposit rule), `construction` (co
 
 **Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. Later ones cost the normal price and time.
 
-**Capitals in Milestone 3** protect land and collect resources (8.3). Their defence bonus, sieges and destruction arrive in Milestone 7.
+**A lost capital is replaced (Milestone 7).** A player whose last capital was destroyed founds the next one free as well (`freeAfterLoss`). Without a capital there is no income (8.6), so there would be no way back, and the MVP has no player elimination (2.2). Each capital lost earns at most one, and only while the player has no other. It is judged by destroyed buildings, so a capital that is sold (Milestone 8) does not count.
+
+**Capitals in Milestone 3** protect land and collect resources (8.3). The defence bonus and sieges came with Milestone 7 (16).
 
 ### Definitions implemented in Milestone 4
 
@@ -781,6 +784,18 @@ All four can stand on grassland, forest, hills or desert, and need no deposit.
 | Outpost | 80 wood, 20 iron | 1 h | Garrisons units, but cannot recruit | 150 |
 
 The definition gained two optional fields: `research` (points per hour) and `garrison` (units may be stationed here). What a building can make is not part of its definition: each recipe names the buildings it is made at.
+
+### Definitions added in Milestone 7
+
+| Field | Meaning | Who has it |
+|---|---|---|
+| `garrison` | Units can be stationed here, and come out if the building is attacked (16.3) | Capital, university, barracks, outpost |
+| `garrison.defensiveRadius` | The building has a defensive setting with this radius (16.4); null if not | Barracks and outpost: 2 tiles |
+| `worksWhileDamaged` | Damage does not stop it (16.5) | Capital |
+| `construction.freeAfterLoss` | Free again after the last one was destroyed | Capital |
+| `effects.defenceBonusPercent` | Bonus for the owner's armies within the protection radius (16.6) | Capital: 20 |
+
+To let another building house guards, give its definition `garrison: { defensiveRadius: null }`. No code changes.
 
 ### University
 
@@ -856,13 +871,9 @@ It allows players to establish military staging areas without requiring another 
 
 ## 7.3 Building destruction
 
-For the MVP, only capitals can be destroyed through military combat.
-
-Other buildings cannot be damaged or destroyed by ordinary armies initially.
+**Changed in Milestone 7 (owner's decision).** Every building can be attacked, damaged, repaired and destroyed. The first version of this section allowed it only for capitals, to keep the military system from becoming a complex siege simulation. That is avoided by having one simple rule for all buildings instead: an army strikes, health goes down, and at zero the building is gone. The rules are in section 16.
 
 All buildings remain tradeable assets.
-
-This is a deliberate simplification. It prevents the military system from immediately becoming a complex siege and asset-damage simulation.
 
 # 8. Production, inventory and resource collection
 
@@ -968,6 +979,7 @@ Update the production timestamp in the same transaction.
 - **Looking never writes.** Inspecting a building calculates its contents on the fly. Only collection writes to the ledger, so the journal records real movements rather than page views. This differs from the list above, where inspection also updates the stored state.
 - Production starts at the game time construction was *due* to finish, even if the worker processes it late.
 - **Research bonuses (Milestone 4)** raise both rate and storage. Bonuses for the same resource are added together (25% + 25% = 50%). `produce` splits the elapsed time at each research completion, so a bonus never applies to hours before it was earned, however late the building is collected.
+- **Damaged buildings (Milestone 7)** produce until the moment of the first hit and not after it. `workedUntil` in the engine is the one place that decides how long a building has worked; production and jobs use it too. Nothing needs to be written when the damage happens. See 16.5.
 
 ## 8.6 Income without production
 
@@ -977,6 +989,7 @@ A building definition can have an `incomePerDay`: assets that a finished buildin
 - **Straight to the player's account.** Production waits in a building until it is collected; income does not. A player who is away for a week still receives all of it, since there is no storage to fill up.
 - **Paid by the hourly collection run** (8.3), as one ledger transaction of type `INCOME` per player, from the `production` system account.
 - **Whole units, nothing lost.** `incomeBetween` in the engine takes the difference between what is due since the building was finished and what was due at the last payment (`last_production_at`). The total is therefore the same however often, or late, it is paid.
+- **Damage does not stop it** (16.5): a player with nothing left must be able to pay for repairs.
 
 # 9. Asset and ownership system
 
@@ -1114,12 +1127,12 @@ If an administrative correction is necessary, record a new adjustment transactio
 **Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that writes balances, ownership, transactions or journal entries.
 
 - **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
-- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs), and since Milestone 6 `battle` (units lost in battle). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
+- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs), and since Milestone 6 `battle` (units lost in battle, and since Milestone 7 destroyed buildings with what was lost in them). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7).
-- **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. The integration tests run the same check after every scenario.
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16).
+- **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. It also checks that destroyed buildings hold nothing. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
 
@@ -1272,8 +1285,9 @@ Avoid a complicated research tree.
 - **Progress is calculated, not stored.** Points earned = for each university, its rate × the time since it became active or the project started, whichever is later. The same maths, in whole numbers, gives the completion time in advance, and a `RESEARCH_COMPLETE` event is scheduled for it.
 - **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
 - **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
+- **Damaged universities (Milestone 7)** contribute nothing. Progress adds up several universities, so it is saved whenever one of them stops or starts again: `banked_progress` holds the points up to `counted_from`, and the calculation continues from there with the universities that work. Points already earned are never lost, not even when the university is destroyed. Without a working university a project waits.
 - **Unlocks live on the thing unlocked:** a recipe names its `requiresResearch`. The research definition does not repeat it.
-- Defensive Engineering follows in Milestone 7, when there is something for it to affect.
+- Defensive Engineering is not built yet ([register](backlog.md), G32). The bonus it would raise exists since Milestone 7 (16.6).
 
 ## 11.2 Manufacturing
 
@@ -1307,6 +1321,7 @@ Military equipment produced in factories must be transferred to a barracks or ou
 - **Inputs come from the player's central inventory**, at any distance. Outputs go to the building's own inventory.
 - **A job keeps the outputs it was started with**, so editing a recipe does not change jobs already running.
 - **Late workers do not matter.** A due job counts as finished as soon as anyone looks at it. Commands first make everything that is due permanent (`settleBuildings`), and the worker's `MANUFACTURING_COMPLETE` event does the same if no command got there first.
+- **Damage pauses a job (Milestone 7).** After the repair it continues with the time that was left. If the building is destroyed the job is `lost`, and so are its inputs.
 
 # 12. Military system
 
@@ -1366,7 +1381,8 @@ There is no separate global troop inventory.
 **Implementation (Milestone 4).** Units are fungible assets (12.1) held in building inventories.
 
 - Recruitment is a production job at a barracks (11.2), so soldiers appear in its garrison directly.
-- A **garrison** is any building whose definition says so: barracks and outposts. It has no capacity limit yet.
+- A **garrison** is any building whose definition says so (7.2): barracks and outposts, and since Milestone 7 also capitals and universities, so that important places can have guards. It has no capacity limit yet.
+- **Units in a garrison defend it** (16.3). Units waiting in a factory do not: they have no crew yet, and can be captured (16.7).
 - **Transfer:** units finished at a factory can be moved to an own garrison within 6 tiles (`unitTransferRange`). It is instant and free. The short range stops tanks from appearing at the far end of the world.
 - **Units leave a garrison as an army** (12.3).
 - The logistics of goods and units will be reviewed as a whole after the MVP ([register](backlog.md), G2).
@@ -1393,8 +1409,8 @@ Army composition can be changed through valid transfer operations when the army 
 - **Deploy, split, reinforce, merge and station are one operation:** units go from one holder to another, where a holder is a garrison or an army and at least one side is an army. There is one set of rules, and one place that writes the ledger.
 - **Conditions:** the player owns both sides, buildings are finished garrisons, armies are standing still, and the two are within 1 tile (`army.interactionRange`). Distance to a building is measured from the centre of its tile.
 - **An army left without units is disbanded.** Its row is kept, because the ledger refers to it. Splitting off everything is refused, since it would only rename the army.
-- **Limit:** 20 armies per player (`army.maxPerPlayer`). They are named "Army 1", "Army 2" and so on, and numbers are never reused.
-- **Entering a garrison is an order**, not something that happens on arrival. An army waits beside the building until it is told to go in.
+- **Limit:** 20 armies per player (`army.maxPerPlayer`). Units that come out of a building by themselves (16.3) may exceed it. They are named "Army 1", "Army 2" and so on, and numbers are never reused.
+- **An army sent to an own garrison goes inside when it arrives** (Milestone 7; 12.6). An army standing within 1 tile can still be stationed by hand, also only some of its units.
 - **Locks** are always taken in the same order: the player's account (only when creating an army), then buildings, then armies, each by id. Two commands can therefore never block each other for good.
 - Composition is private. Other players see the owner, position, route and total size, and the server never sends them more than that.
 
@@ -1507,6 +1523,18 @@ A movement order is always server-authoritative.
 - **Redirecting** starts a new leg from where the army is at that moment. No distance is lost or gained.
 - **Stopping** makes the army stand where it is. It does not turn back.
 - Destinations must be inside the world, and can be any point, not only the centre of a tile.
+
+**Implementation (Milestone 7).** Two orders aim at a building instead of a point. `apps/server/src/armies/orders.ts`, `actAtBuilding` in the engine.
+
+| Order | Given by choosing | On arrival |
+|---|---|---|
+| Station | An own, finished garrison as the destination | The army goes inside and is disbanded; its units join the garrison |
+| Attack | Another player's building as the destination | The army stops 1 tile away and attacks (16.2) |
+
+- **The order stays with the army** (`target_building_id`, `target_order`) until it is carried out, replaced, or impossible. An army drawn into a battle on the way resumes it afterwards if it wins.
+- It is carried out by the military simulation, so it happens at the right game time however late the worker is.
+- If the building is gone when the army gets there, it stands where it is.
+- In a battle, choosing a rival's building is an ordinary retreat to that place.
 
 # 13. Battle formation and proximity detection
 
@@ -1714,7 +1742,7 @@ units lost             = whole multiples of the unit's health in the damage take
 
 - Both sides strike at the same time, with the numbers they had before the round.
 - **Damage that does not cost a whole unit is kept as wounds** until the next round. Otherwise small armies could never hurt each other, because every loss would round down to zero. Wounds disappear when the army leaves the battle.
-- No terrain or capital bonus yet.
+- **Near an own capital** the damage taken is divided by 1.2 (16.6). It also counts as strength when luck is worked out below. Terrain has no effect.
 - **Pace:** 20 against 10 infantry takes about 2 game hours, and two equal armies of 20 about 5 (between 4 and 7). `damageRate` controls this.
 
 **Luck between equals.** The closer two sides are, the more is left to chance. A clear advantage always decides the battle.
@@ -1815,6 +1843,7 @@ A participant withdrawing does not immediately end the entire battle if other ar
 Every victory brings a trophy: a Victory Medal, a Victory Cup or a Captured Standard, chosen by the battle's seed (14.1).
 
 - **Who gets one:** each player on the winning side with an army still there at the end. Allies get one each, of the same kind. Players whose armies retreated or were destroyed get none, and neither does anyone when both sides perish.
+- **Only for real battles.** Each side must have had at least 5 units (`battle.trophyMinimumForce`) *at one time*. `largestForces` works this out from the stored rounds: those who fought a round are those left after it plus those lost in it. Adding up everybody who ever arrived would let players feed in soldiers one by one. Victors of a smaller battle are told why they get nothing.
 - **What it records:** the battle's id and name, the place, the time, and a sentence such as "Alice defeated Bob in 12 rounds, with 40 units against 12. They lost 2 and 12." This is fixed when it is awarded. If a player is renamed later, the trophy keeps the old name.
 - It has no effect on the game. It is an asset like any other (9.1), awarded in a `TROPHY` transaction from the `battle` system account, in the same database transaction that ends the battle.
 
@@ -1905,46 +1934,95 @@ It does not prevent other players from claiming surrounding territory.
 
 It only restricts new building placement.
 
-## 16.2 Defence bonus
+The radius is implemented since Milestone 3 (6.5, 8.3). The rest of this section describes Milestone 7. The decisions behind it are in the [Milestone 7 plan](milestone-7-plan.md). All numbers are in `GAME_CONFIG.siege` and the building definitions, and none is tuned yet.
 
-Armies owned by the capital's owner receive a configurable defensive modifier while within the radius.
+| Setting | Value | Meaning |
+|---|---|---|
+| `siege.range` | 1 | Tiles from which an army attacks a building |
+| `siege.strikeMinutes` | 5 | Game time between strikes |
+| `siege.damageRate` | 0.25 | Damage per point of siege power and strike |
+| `siege.lootPercent` | 50 | Part of the contents that the destroyer takes |
+| `repairCostPercent` | 80 | Cost of repairing 100% damage, compared with building anew |
 
-Suggested initial value:
+## 16.2 Attacking a building
+
+Any building of another player can be attacked, also one under construction. It takes an order (12.6): passing armies never harm a building.
 
 ```text
-+20% effective defence
+damage per strike = floor(sum(units * siege power) * damageRate)
 ```
 
-The bonus is calculated using the army's actual interpolated position.
+1. The army stops within 1 tile. The owner is told.
+2. If there are units inside, they come out (16.3), and the ordinary rules start a battle.
+3. When no enemy is left, the army strikes every 5 game minutes, first 5 minutes after it began. No strikes land during a battle.
+4. A relief army that comes within 2 tiles starts a battle, again by the ordinary rules. If the attacker wins, it goes back to the building by itself.
 
-If multiple friendly capitals overlap, only the strongest applicable bonus is used. Bonuses should not stack in the MVP.
+- **An attack belongs to the army; it is not a battle.** A battle ends when one side has no armies left, which is exactly when a siege begins. Making the building a participant would have needed exceptions in most battle rules, and a grave and a trophy for every ruined mine.
+- **Rounding down makes small groups harmless.** Fewer than 4 infantry do no damage, so nobody can shut down an economy with single soldiers. An attack by an army that is too weak is refused (`ARMY_TOO_WEAK`), and one that becomes too weak gives up.
+- **An attacker gives up its truce** (15.1). Otherwise it could besiege without anybody being able to fight it.
+- Several armies can attack one building. Each strikes by itself.
 
-## 16.3 Capital destruction
+| Army | Per strike | Outpost (150) | Barracks (200) | Capital (1000) |
+|---|---|---|---|---|
+| 20 infantry | 5 | 2 h 30 min | 3 h 20 min | 16 h 40 min |
+| 10 tanks | 30 | 25 min | 35 min | 2 h 50 min |
 
-Capitals must be destructible to allow players to expand into previously protected areas.
+## 16.3 Guards
 
-For the MVP, implement a basic siege mechanic.
+Units stationed in a building come out as a new army when it is attacked, before the first strike. This works while the owner is offline.
 
-An enemy army can issue an attack-capital command when it reaches the capital's attack threshold.
+- **All of them come out.** So do recruits, if their training is finished before the first hit stops it (16.5).
+- **They go home.** When no enemy is left, they return to their building and are stationed again. The owner can give them other orders at any time.
+- **This ends hiding in a garrison.** An army may still go inside, but an attack on the building brings it out.
+- Which buildings can have guards is part of their definition (7.2).
 
-The siege progresses through battle rounds.
+## 16.4 Defensive setting
 
-- Defending armies within the capital's defence radius can join the defensive side.
-- Defenders receive the capital's defensive bonus.
-- If defenders are present, ordinary combat occurs.
-- Once defenders have been eliminated or withdrawn, the attackers can damage the capital.
-- Units with higher siege power contribute more damage.
-- The capital is destroyed when its health reaches zero.
+Barracks and outposts have a switch. While it is on, the units inside come out against every enemy army that comes within 2 tiles, pursue it (15.2) and fight. Afterwards they return.
 
-The capital then loses all protection, collection and defence effects.
+- **Off at first, and private.** Only the owner sees the setting. Others would otherwise know which places to avoid.
+- **A truce is respected.** An army that has just retreated is not targeted until its 30 minutes are over. Otherwise it could lure the units away without a fight.
+- **Who is left alone:** armies that are retreating from a battle, and allies who have just won a battle beside the owner, until they get a new order.
+- The moment an army enters the radius is calculated in advance, like any other encounter (13.2). Nothing is scanned.
+- The radius is drawn on the map only while the building is selected and the setting is on (17.13).
 
-The capital asset is marked destroyed, with a permanent historical record.
+## 16.5 Damage and repair
 
-Other players can subsequently construct buildings in the previously protected area.
+A building below full health is damaged. **Damaged buildings stop working** until they are repaired: no production, no jobs, no research.
 
-A player may build another capital elsewhere.
+- **Capitals keep working** (`worksWhileDamaged`): income, collection, protection and defence bonus last until the capital is destroyed. If one hit switched off protection, a rival could build beside a capital at once. If it stopped the income, a player with nothing left could never pay for repairs.
+- **Only the moment of the first hit is stored** (`damaged_at`). Production and jobs look at it when they are calculated (8.5). What was made before the hit stays, and can be collected.
+- **Garrisons still hold units**, and the defensive setting still works. Construction continues, and the finished building is damaged.
+- **Repair** is complete and instant:
 
-**Status.** Protection of land and automatic collection were implemented in Milestone 3 (6.5, 8.3). The defence bonus, sieges and destruction remain for Milestone 7. The `destroyed` status already exists, and all rules above ignore destroyed buildings.
+```text
+cost of each resource = ceil(construction cost * missing health / full health * 80%)
+```
+
+- Repairs are refused while an army with the order to attack the building is within 2 tiles (`UNDER_SIEGE`). Otherwise a rich defender could undo every strike as it lands.
+- Work continues where it stopped: a part-finished unit and a paused job keep their progress.
+
+## 16.6 Defence bonus
+
+The damage an army takes in a battle is divided by 1.2 while it is within the protection radius (6 tiles) of an own, finished capital.
+
+- The army's actual, interpolated position counts, measured again every round.
+- Several capitals do not add up; the best one counts.
+- **Why not raise the defence statistic by 20%?** It sounds the same, but defence has diminishing returns (14.3). It would save infantry 6% and cavalry 4%. Dividing the damage means the same for every unit.
+- Buildings themselves get no bonus.
+
+## 16.7 Destruction
+
+At zero health a building is destroyed. In one transaction (`destroyBuilding`):
+
+- **Half of the contents go to the destroyer** (owner's decision), rounded down per asset: goods to the player's inventory, and equipment to the army that struck the last blow, because units never enter the central inventory (12.2). What the building had produced and nobody collected is included.
+- **Which units can be captured** is part of the unit definition (`capturable`): tanks, but not infantry or cavalry. In practice these are tanks waiting in a factory.
+- **The rest is lost**, and so is a running job.
+- The building's asset leaves its owner through the ledger and is retired. The row stays as a record, with the time and who did it.
+- Its tile, deposit, protection, collection and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
+- The owner's next capital is free if this was the last one (7.2).
+
+Players cannot demolish their own buildings yet ([register](backlog.md), G30).
 
 # 17. Client interface and presentation
 
@@ -2140,11 +2218,11 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Armies on the map** (`game/rendering/ArmyLayer.ts`) are banners, gold for own and red for others. Each keeps its sprite and is moved every frame. Size grows with the logarithm of the unit count, with a minimum on screen so that armies stay visible when zoomed out.
 - **Routes** are lines to the destination, shown for all own moving armies and for any selected one.
 - **Selecting:** armies come before the tile beneath them. Several can stand in one place, so clicking again goes to the next army and finally to the tile. The inspector of a tile also lists the armies on it.
-- **Orders:** press Move and click the map, or right-click the map with an own army selected. While choosing, a line follows the pointer and the panel shows distance and travel time. Escape cancels. Clicking a tile with a building aims at its centre, so that the army ends up close enough to go inside.
+- **Orders:** press Move and click the map, or right-click the map with an own army selected. While choosing, a line follows the pointer and the panel shows distance and travel time. Escape cancels. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
 - **Army panel:** units, speed, time left, and one form that splits, merges or stations. Other players' armies show owner, size and route.
 - **Garrison:** the inspector of a barracks or outpost sends units out as a new army or as reinforcements, and shows the speed of the result.
 - **Military** in the main menu lists the player's armies. The Units tab of the inventory includes them in its totals.
-- **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are saved in the browser.
+- **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
 - **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed.
 - **GameBridge** gained `view.armies`, `view.targeting`, `view.selectArmy`, `army.selected`, `army.aimed` and `army.targeted`.
 
@@ -2163,10 +2241,19 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 - **Graves** (`game/rendering/GraveLayer.ts`): every finished battle leaves a gravestone on the map, visible to everyone. The server lists the latest 50, so older graves disappear by themselves.
 - Selecting a grave opens the battle record, and the record leads back to the grave. **"Honor the fallen"** takes the grave off that player's own map. For now it does nothing else. The record stays available in the Military menu and through the trophy.
-- **Clearing is private.** Honored graves are remembered in the browser, per player (`useHonoredGraves`). The server does not know, so another device still shows them.
+- **Clearing is private.** The server remembers honored graves per player (`honored_graves`, since Milestone 7), so they are gone on every device of that player and stay on everyone else's map.
 - **Selecting:** a battle comes first, then armies, graves and the tile.
 - **Trophies** have a tab in the inventory, with their story and a link to the battle record. Records too old to be listed are fetched when opened.
 - **One panel at a time on small screens** (up to 820 px, `useIsNarrow`). Opening a menu hides the inspector, and selecting something on the map or in a menu closes the menu. "World map" returns to what was selected.
+
+## 17.13 Sieges, damage and guards (Milestone 7)
+
+- **Health bars** (`WorldScene.drawBar`): a bar at the foot of every damaged building, drawn like the construction bar and visible to everyone. It is green above 60%, orange above 30% and red below. On a building under construction it sits above the construction bar.
+- **Orders by destination** (`game/orders.ts`): with an own army selected, the chosen tile decides the order. An own garrison means going inside, a rival's building means attacking it, and anything else means walking there. Before the click the panel says which it will be, and how long the journey and the siege take.
+- **Building panel:** health, who is attacking, the cost of repair with its button, and for a rival's building an Attack button with a choice of army and the time it would need. Barracks and outposts have the switch "Attack every enemy within 2 tiles".
+- **Defensive radius:** drawn like the capital's, but only for the selected building and only while the switch is on.
+- **Buildings tab:** damaged buildings are marked, and those that stand still say so.
+- **Battle panel:** "+20% defence near a capital" beside the armies that have it.
 
 # 18. Database design
 
@@ -2235,6 +2322,8 @@ created_at
 ```
 
 The MVP only needs one world.
+
+**Milestone 7** (migration `0010_sieges`) adds `military_updated_at`: up to when the military simulation has run. Defensive buildings need it to know since when an army near them has been there.
 
 ### world_tiles
 
@@ -2412,6 +2501,7 @@ This should support future building bonuses without hardcoding every interaction
 - `owner_player_id` is a copy of the asset instance's holder, for fast queries. The two must change in the same transaction; `ledger:verify` checks that they agree.
 - `building_effects` is not needed: effects come from the definitions.
 - Milestone 6 (migration `0006_building_names`) adds `name`, used for capitals only.
+- Milestone 7 (migration `0010_sieges`) adds `damaged_at` (the first hit since the last repair), `destroyed_at`, `destroyed_by_player_id` and `defensive`. Checks ensure that exactly the destroyed buildings have a time of destruction and no health.
 
 ## 18.5 Military tables
 
@@ -2469,6 +2559,8 @@ The unit quantities are maintained using the asset account balances.
 - `pnpm ledger:verify` also checks that every active army has units and no disbanded one does.
 
 **Implementation notes (Milestone 6, migration `0007_battles`).** `armies` gains `battle_id`, `engageable_from` (the end of a truce), `pursuit_target_army_id`, `join_battle_id` with `join_side`, and `victory_battle_id` (allies who won together).
+
+**Implementation notes (Milestone 7, migration `0010_sieges`).** `armies` gains `target_building_id` with `target_order` (`station` or `attack`, 12.6), and `next_strike_at` while it attacks.
 
 ## 18.6 Battle tables
 
@@ -2538,6 +2630,7 @@ Battle event data should be structured and suitable for future client-side visua
 - Units and losses here are history. The ledger remains the truth about what an army has.
 - `pnpm ledger:verify` also checks that armies and battles agree about who is fighting.
 - Migration `0008_battle_names_and_seeds` adds `name` and `seed` (14.1). Earlier battles are named after their place.
+- Migration `0009_honored_graves` (Milestone 7) adds `honored_graves`: player, battle and time (17.12).
 
 ## 18.7 Research and manufacturing tables
 
@@ -2591,6 +2684,7 @@ completes_at_game_time
 - `player_research` has no `progress` column, because progress is calculated (11.1). A project can be started only once per player, and only one can be in progress.
 - `production_jobs` adds `quantity` and `outputs` (what the whole batch delivers). Only one job per building can be in progress.
 - Both are `in_progress` or `completed`, with game-time timestamps.
+- Milestone 7 (migration `0010_sieges`) adds `banked_progress` and `counted_from` to `player_research` (11.1), and the job status `lost` (16.7).
 
 ## 18.8 Trading tables
 
@@ -2670,7 +2764,7 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2).
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed.
 
 ## 18.10 Administrative tables
 
@@ -2825,6 +2919,8 @@ Use secure password hashing and server-managed sessions.
 
 *Admin accounts*: `pnpm db:seed` creates the first admin (`SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD`). It goes through the normal registration service and is safe to run repeatedly.
 
+*Preferences (Milestone 7)*: `GET /api/preferences` and `PUT /api/preferences` with `{ pinnedResources }` (at most 3) read and save choices that follow a player to every device. They are stored in `player_settings.preferences`.
+
 ## 20.2 World
 
 ```text
@@ -2890,6 +2986,15 @@ A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_R
 
 **Implementation (Milestone 6).** `POST /api/buildings/:id/name` with `{ name }` names a capital (7.2). Other buildings are refused with `NOT_A_CAPITAL`.
 
+**Implementation (Milestone 7).** Everyone sees a building's `health` and `damagedAt`. The owner also sees `defensive`. There is no `destroy` route, because only sieges destroy buildings.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/buildings/:id/repair` | Pays for a complete repair (16.5). Refusals: `NOT_DAMAGED`, `UNDER_SIEGE`, `INSUFFICIENT_ASSETS` |
+| `POST /api/buildings/:id/defensive` | `{ defensive }`: the defensive setting (16.4). Refusal: `NO_DEFENSIVE_SETTING` |
+
+Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
+
 ## 20.4 Assets
 
 ```text
@@ -2939,6 +3044,15 @@ POST /api/armies/:id/pursue
 
 **Implementation (Milestone 6).** `POST /api/armies/:id/pursue` with `{ targetArmyId }`. There is no `retreat` route: `move` in a battle is a retreat, and `stop` ends it. Armies now carry `battleId` and `engageableFrom`; `pursuingArmyId` and `joiningBattleId` are shown to the owner only. New error codes: `ARMY_IN_BATTLE`, `INSIDE_BATTLE`, `TARGET_NOT_FOUND` and `OWN_ARMY`.
 
+**Implementation (Milestone 7).** Two orders at a building (12.6):
+
+| Endpoint | Body | Purpose |
+|---|---|---|
+| `POST /api/armies/:id/station` | `{ buildingId }` | Go inside an own garrison. `army` in the answer is null if it is inside already |
+| `POST /api/armies/:id/attack` | `{ buildingId }` | Attack another player's building |
+
+Armies now carry `attackingBuildingId` once an attack has begun, for everyone, and `target` for the owner only. New error codes: `OWN_BUILDING` and `ARMY_TOO_WEAK`.
+
 ## 20.7 Battles
 
 ```text
@@ -2958,6 +3072,8 @@ GET  /api/battles/:id/history
 | `POST /api/battles/:id/join` | `{ armyId, side }` | Go there and fight on that side |
 
 Everyone sees the players, sizes and rounds of a battle. Unit compositions and losses by type are null unless the player took part. Error codes: `BATTLE_NOT_FOUND`, `OTHER_SIDE` and `ARMY_IN_BATTLE`.
+
+**Implementation (Milestone 7).** `POST /api/battles/:id/honor` clears the grave of a battle from the player's own map (17.12). Battles carry `honored`.
 
 ## 20.8 Research
 
@@ -3061,6 +3177,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Implementation (Milestone 5).** Two world events: `world.army.changed` (a new army, new orders or another size) and `world.army.removed`. The first carries the public view, so everyone can draw the army at once. The owner's client then loads the composition, which is never broadcast. Arrival is an ordinary `player.notification`.
 
 **Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
+
+**Implementation (Milestone 7).** `world.building.removed` tells everyone that a building was destroyed, and `world.building.changed` also reports damage and repair. Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
 
 # 22. Administration and debugging
 
@@ -3501,7 +3619,13 @@ Acceptance criteria:
 
 Players can establish multiple protected regions, fight over capitals and expand into areas whose protecting capitals have been destroyed.
 
-**Already delivered in Milestone 3:** capital construction, multiple capitals, the automatic collection radius and restricted building placement. Remaining: defensive bonuses, sieges and destruction.
+**Status: complete (2026-12-30).** Capital construction, multiple capitals, the automatic collection radius and restricted placement were delivered in Milestone 3. The scope grew at the owner's request:
+
+- every building can be attacked, damaged, repaired and destroyed, not only capitals (16);
+- armies go inside a garrison when it is their destination (12.6);
+- buildings can have guards, and barracks and outposts a defensive setting (16.3, 16.4);
+- trophies need at least 5 units on each side (14.7);
+- pinned resources and honored graves follow the player to every device (17.10, 17.12).
 
 ## Milestone 8: Trading
 
@@ -3534,6 +3658,7 @@ Implement:
 - Configuration management.
 - Backup and restore procedures.
 - Logging and error reporting.
+- Territory claims (6.4; moved here by the owner on 2026-12-30).
 
 Acceptance criteria:
 
@@ -3669,6 +3794,14 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-30 | M7 | 26, 30.1 | Milestone 7 complete. Hiding in a garrison is settled; territory claims moved to Milestone 9 (owner's decision). |
+| 2026-12-30 | M7 | 17.10, 17.12, 17.13, 20.1 | Client for sieges, damage and guards; pins and honored graves are kept on the server. |
+| 2026-12-30 | M7 | 18.2, 18.4 to 18.7, 18.9, 20.3, 20.6, 20.7, 21 | Migrations `0009` and `0010`; routes and events for attacking, stationing, repair and the defensive setting. `CAPITAL_SIEGE_RESOLUTION` is not needed. |
+| 2026-12-30 | M7 | 16 | Rewritten: attacking, guards, defensive setting, damage and repair, defence bonus, destruction with 50% loot (owner's decision). |
+| 2026-12-30 | M7 | 14.3, 14.7 | Defence bonus in the combat formula; trophies need 5 units a side at one time. |
+| 2026-12-30 | M7 | 12.2, 12.3, 12.6 | Capitals and universities house units too; orders to station and attack; armies go inside on arrival. |
+| 2026-12-30 | M7 | 8.5, 8.6, 9.5, 11.1, 11.2 | Damage stops production, jobs and research at the moment of the first hit; saved research progress; new transaction types. |
+| 2026-12-30 | M7 | 2.1, 2.2, 6.5, 7.2, 7.3 | Every building can be destroyed, not only capitals (owner's decision). A lost last capital is replaced free. |
 | 2026-12-30 | After M6 | 6.6 | Alpha World is 128×128 tiles, with a new map. |
 | 2026-12-30 | After M6 | 17.7, 17.12, 20.7 | Pinch to zoom; graves and "Honor the fallen"; trophies tab; one panel at a time on small screens. |
 | 2026-12-30 | After M6 | 9.1, 14.7, 20.4 | Trophies for the victors: the first unique items besides buildings. |
@@ -3731,9 +3864,8 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
-- **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: garrisons take no part in battles; armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
-- **Hiding in a garrison.** An army beside a barracks or outpost can go inside at any time before a battle begins, and nothing can attack it there. To be settled with sieges in Milestone 7.
-- **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside the rest of the capital mechanics in Milestone 7. Not built yet.
+- **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
+- **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses.
 - **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). Planned for Milestone 9.
