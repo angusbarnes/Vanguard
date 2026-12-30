@@ -4,8 +4,6 @@
  * All game rules and calculations live here (spec 3.3). This package must not
  * import Phaser, React, Fastify, Socket.IO or database code: rules receive
  * plain data (including the current game time) and return plain data.
- *
- * Still to come: combat (M6).
  */
 export * from './definitions/registry';
 export * from './definitions/defaults';
@@ -16,6 +14,9 @@ export * from './economy/production';
 export * from './economy/recipes';
 export * from './research/research';
 export * from './military/movement';
+export * from './military/encounters';
+export * from './military/combat';
+export * from './military/simulation';
 export * from './buildings/placement';
 export * from './buildings/range';
 export * from './world/map';

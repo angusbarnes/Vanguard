@@ -174,6 +174,20 @@ export const gameConfigSchema = z.object({
     interactionRange: z.number().positive(),
     maxPerPlayer: z.number().int().positive(),
   }),
+  battle: z.object({
+    /** Armies of different players fight within this many tiles, and a battle is this wide. */
+    engagementRadius: z.number().positive(),
+    /** Game time between rounds. */
+    roundMinutes: z.number().positive(),
+    /** Part of a side's attack that is dealt as damage each round: how fast battles go. */
+    damageRate: z.number().positive(),
+    /** A unit with this much defence takes half the damage. */
+    defenceScale: z.number().positive(),
+    /** Units left behind when an army leaves a battle. */
+    retreatLossPercent: z.number().min(0).max(100),
+    /** How long an army that got away cannot be drawn into another battle. */
+    truceMinutes: z.number().nonnegative(),
+  }),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;

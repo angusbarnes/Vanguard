@@ -11,4 +11,13 @@ export const GAME_CONFIG = {
   maxJobQuantity: 100,
   /** Army movement and organisation (spec 12.3 to 12.5). */
   army: { baseSpeed: 8, sizeCoefficient: 0.05, interactionRange: 1, maxPerPlayer: 20 },
+  /** Battles (spec 13 to 15). */
+  battle: {
+    engagementRadius: 2,
+    roundMinutes: 5,
+    damageRate: 0.1,
+    defenceScale: 10,
+    retreatLossPercent: 5,
+    truceMinutes: 30,
+  },
 } as const satisfies GameConfig;
