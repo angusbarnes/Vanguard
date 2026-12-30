@@ -16,7 +16,13 @@ describe('recipes', () => {
 
   it('decide which buildings hold goods to collect', () => {
     const yielding = [...registry.buildings.values()].filter((b) => yieldsGoods(registry, b));
-    expect(yielding.map((b) => b.id).sort()).toEqual(['factory', 'lumbermill', 'mine', 'rig']);
+    expect(yielding.map((b) => b.id).sort()).toEqual([
+      'factory',
+      'lumbermill',
+      'mine',
+      'refinery',
+      'rig',
+    ]);
   });
 
   it('scale with quantity', () => {
