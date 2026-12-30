@@ -98,7 +98,8 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'refinery',
     name: 'Oil Refinery',
-    description: 'Turns petrochemicals into other petrochemicals.',
+    description:
+      'Turns petrochemicals into other petrochemicals. Works continuously: choose what to make, and it goes on while you have the inputs.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert', 'water'], deposit: null },
     construction: {
       cost: { wood: 80, iron: 150, copper: 100 },
@@ -106,6 +107,7 @@ export const BUILDING_DEFINITIONS = [
       freeFirst: false,
     },
     production: null,
+    recipeMode: 'continuous',
     effects: null,
     health: 200,
   },

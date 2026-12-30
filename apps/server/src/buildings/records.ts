@@ -242,6 +242,7 @@ export function toOwnedBuilding(
             completesAt: job.completesAt.toISOString(),
           }
         : null,
+    continuousRecipeId: b.continuousRecipeId,
     defensive: b.defensive,
   };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "buildings" ADD COLUMN "continuous_recipe_id" text;

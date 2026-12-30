@@ -46,6 +46,8 @@ export const startJob = (buildingId: string, request: StartJobRequest) =>
 export const nameBuilding = (buildingId: string, name: string) =>
   apiRequest<NameBuildingResponse>('POST', `/api/buildings/${buildingId}/name`, { name });
 
+export const setRecipe = (buildingId: string, recipeId: string | null) =>
+  apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/recipe`, { recipeId });
 export const repairBuilding = (buildingId: string) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/repair`);
 

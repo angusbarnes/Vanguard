@@ -119,6 +119,9 @@ function activity(
   if (b.job) {
     const name = definitions.recipes.get(b.job.recipeId)?.name ?? b.job.recipeId;
     parts.push(`${b.job.quantity} × ${name}, ${left(b.job.completesAt)}`);
+  } else if (b.continuousRecipeId) {
+    const recipe = definitions.recipes.get(b.continuousRecipeId);
+    parts.push(`Waiting for ${formatAmounts(recipe?.inputs ?? {})}`);
   } else if (makes) {
     parts.push('Idle');
   }

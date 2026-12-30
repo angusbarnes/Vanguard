@@ -40,6 +40,7 @@ import {
   type ArmyRecord,
 } from '../armies/records';
 import { getGameTime } from '../clock/service';
+import { resumeProduction } from '../buildings/jobs';
 import { loadBuildings, loadCurrentJobs } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
@@ -93,6 +94,7 @@ export async function withMilitary(
     .set({ militaryUpdatedAt: new Date(military.state.now) })
     .where(eq(worlds.id, worldId));
   await setAlarm(tx, military);
+  await resumeProduction(ctx, tx, worldId, military.state.now);
   return military;
 }
 

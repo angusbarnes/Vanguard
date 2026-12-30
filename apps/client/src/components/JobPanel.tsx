@@ -3,7 +3,7 @@ import { jobTotals, recipesFor, type GameClock } from '@vanguard/game-engine';
 import type { OwnedBuilding, RecipeDefinition } from '@vanguard/shared';
 import { isStopped } from '../game/contents';
 import { buildingDefinition, definitions, researchName } from '../game/definitions';
-import { formatDuration } from '../game/format';
+import { formatAmounts, formatDuration, minutesToMs } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { AmountList, AssetIcon } from './Assets';
@@ -20,6 +20,9 @@ export function JobPanel({
   clock: GameClock;
 }) {
   const { job } = building;
+  if (buildingDefinition(building.buildingType)?.recipeMode === 'continuous') {
+    return <ContinuousPanel building={building} game={game} clock={clock} />;
+  }
   const recruits = buildingDefinition(building.buildingType)?.garrison !== undefined;
   if (job) {
     const name = definitions.recipes.get(job.recipeId)?.name ?? job.recipeId;
@@ -52,6 +55,99 @@ export function JobPanel({
   );
 }
 
+/** A building that repeats one recipe: what it is set to, and what else it could make. */
+function ContinuousPanel({
+  building,
+  game,
+  clock,
+}: {
+  building: OwnedBuilding;
+  game: GameState;
+  clock: GameClock;
+}) {
+  const { busy, error, run } = useCommand();
+  const { job, continuousRecipeId } = building;
+  const chosen = definitions.recipes.get(continuousRecipeId ?? '');
+  const making = job && (definitions.recipes.get(job.recipeId)?.name ?? job.recipeId);
+  const stopped = isStopped(building);
+  return (
+    <>
+      {job && (
+        <ProgressLine
+          label={`Making ${making}`}
+          startedAt={job.startedAt}
+          completesAt={job.completesAt}
+          clock={clock}
+          stoppedAt={stopped && building.damagedAt ? Date.parse(building.damagedAt) : null}
+        />
+      )}
+      {!job && chosen && !stopped && (
+        <p className="warn">
+          Waiting for {formatAmounts(chosen.inputs)} to make {chosen.name.toLowerCase()}.
+        </p>
+      )}
+      {job && !chosen && <p className="muted">Stops when this is finished.</p>}
+      <ul className="build-menu">
+        {recipesFor(definitions, building.buildingType).map((recipe) => {
+          const active = recipe.id === continuousRecipeId;
+          const { requiresResearch } = recipe;
+          const locked = !isUnlocked(recipe, game);
+          return (
+            <li key={recipe.id} className={locked ? 'build-option unavailable' : 'build-option'}>
+              <RecipeHeading
+                recipe={recipe}
+                duration={`${formatDuration(minutesToMs(recipe.durationMinutes))} each`}
+              />
+              {locked && requiresResearch ? (
+                <p className="muted">Requires research: {researchName(requiresResearch)}</p>
+              ) : (
+                <div className="build-footer">
+                  <span className="recipe-line">
+                    <AmountList amounts={recipe.inputs} balances={game.balances} />
+                    <span className="recipe-result">
+                      <span aria-label="makes">→</span>
+                      <AmountList amounts={recipe.outputs} />
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      run(() => game.setRecipe(building.id, active ? null : recipe.id))
+                    }
+                  >
+                    {active ? 'Stop' : 'Start'}
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted">Keeps going, one at a time, while you have what it needs.</p>
+      {error && <p className="form-error">{error}</p>}
+    </>
+  );
+}
+
+const isUnlocked = ({ requiresResearch }: RecipeDefinition, game: GameState) =>
+  requiresResearch === null ||
+  !!game.research?.completed.some((c) => c.researchId === requiresResearch);
+
+function RecipeHeading({ recipe, duration }: { recipe: RecipeDefinition; duration: string }) {
+  return (
+    <div className="build-heading">
+      <span className="amount">
+        {Object.keys(recipe.outputs).map((id) => (
+          <AssetIcon key={id} id={id} />
+        ))}
+        <strong>{recipe.name}</strong>
+      </span>
+      <span className="muted">{duration}</span>
+    </div>
+  );
+}
+
 function RecipeOption({
   recipe,
   buildingId,
@@ -71,9 +167,7 @@ function RecipeOption({
   const { inputs, outputs, durationMs } = jobTotals(recipe, valid ? quantity : 1);
 
   const { requiresResearch } = recipe;
-  const locked =
-    requiresResearch !== null &&
-    !game.research?.completed.some((c) => c.researchId === requiresResearch);
+  const locked = !isUnlocked(recipe, game);
   const affordable = Math.min(
     max,
     ...Object.entries(recipe.inputs).map(([id, n]) => Math.floor((game.balances[id] ?? 0) / n)),
@@ -81,16 +175,8 @@ function RecipeOption({
 
   return (
     <li className={locked ? 'build-option unavailable' : 'build-option'}>
-      <div className="build-heading">
-        <span className="amount">
-          {Object.keys(outputs).map((id) => (
-            <AssetIcon key={id} id={id} />
-          ))}
-          <strong>{recipe.name}</strong>
-        </span>
-        <span className="muted">{formatDuration(durationMs)}</span>
-      </div>
-      {locked ? (
+      <RecipeHeading recipe={recipe} duration={formatDuration(durationMs)} />
+      {locked && requiresResearch ? (
         <p className="muted">Requires research: {researchName(requiresResearch)}</p>
       ) : (
         <>

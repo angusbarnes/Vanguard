@@ -158,6 +158,97 @@ describe('jobs', () => {
   });
 });
 
+describe('a building that works continuously', () => {
+  const set = (id: string, recipeId: string | null, p = alice) =>
+    p.request('POST', `/api/buildings/${id}/recipe`, { recipeId });
+  const oil = async () => (await alice.balances()).crude_oil ?? 0;
+  /** Whatever the recipe requires is known already. */
+  beforeEach(async () => {
+    const researchId = t.ctx.definitions.recipes.get('fuel_efficient')?.requiresResearch;
+    if (!researchId) return;
+    const at = t.clock.now();
+    await t.ctx.db.insert(playerResearch).values({
+      worldId,
+      playerId: alice.id,
+      researchId,
+      status: 'completed',
+      startedAt: at,
+      countedFrom: at,
+      completedAt: at,
+    });
+  });
+
+  it('makes one after another until the inputs run out, and goes on when there are more', async () => {
+    const refinery = await place('refinery', 5, 5);
+    expect(code(await set(refinery, 'fuel_efficient'))).toBe('BUILDING_NOT_READY');
+    t.clock.advanceHours(4);
+    await give(alice, { crude_oil: 70 - (await oil()) }); // Three times 20, and a rest.
+    const started = await set(refinery, 'fuel_efficient');
+    expect(started.statusCode).toBe(200);
+    expect(started.json()).toMatchObject({
+      balances: { crude_oil: 50 },
+      buildings: [{ continuousRecipeId: 'fuel_efficient', job: { quantity: 1 } }],
+    });
+
+    // Each delivery comes when it is due, not at the end.
+    t.clock.advanceHours(0.5);
+    await work();
+    expect(await view(refinery)).toMatchObject({ contents: { fuel: 15 }, job: { quantity: 1 } });
+    expect(await oil()).toBe(30);
+    t.clock.advanceHours(5);
+    await work();
+    expect(await view(refinery)).toMatchObject({
+      contents: { fuel: 45 },
+      job: null,
+      continuousRecipeId: 'fuel_efficient',
+    });
+    expect(await oil()).toBe(10);
+
+    // Whatever brings in oil sets it going again.
+    await give(alice, { crude_oil: 15 });
+    expect(await oil()).toBe(5);
+    expect((await view(refinery)).job?.startedAt).toBe(t.clock.now().toISOString());
+  });
+
+  it('loses no time when the worker is late, or when a command comes first', async () => {
+    const refinery = await place('refinery', 5, 5);
+    t.clock.advanceHours(4);
+    await set(refinery, 'fuel_efficient');
+    t.clock.advanceHours(10.1); // 30 times 20 minutes, and the 31st has begun.
+    expect((await collect(refinery)).json().collected).toEqual({ fuel: 450 });
+    expect((await view(refinery)).job?.completesAt).toBe('2030-01-01T14:20:00.000Z');
+    await work();
+    expect((await view(refinery)).contents).toEqual({});
+    t.clock.advanceHours(10);
+    await work();
+    expect((await view(refinery)).contents).toEqual({ fuel: 450 });
+  });
+
+  it('finishes what is paid for when it is stopped', async () => {
+    const refinery = await place('refinery', 5, 5);
+    t.clock.advanceHours(4);
+    await set(refinery, 'fuel_efficient');
+    const before = await oil();
+    expect((await set(refinery, null)).statusCode).toBe(200);
+    expect(await view(refinery)).toMatchObject({ continuousRecipeId: null, job: { quantity: 1 } });
+    t.clock.advanceHours(5);
+    await work();
+    expect(await view(refinery)).toMatchObject({ contents: { fuel: 15 }, job: null });
+    expect(await oil()).toBe(before);
+  });
+
+  it('takes no batches, and others take no fixed recipe', async () => {
+    const refinery = await place('refinery', 5, 5);
+    const factory = await place('factory', 6, 5);
+    t.clock.advanceHours(4);
+    expect(code(await make(refinery, 'fuel_efficient', 3))).toBe('WORKS_CONTINUOUSLY');
+    expect(code(await set(factory, 'fuel'))).toBe('WORKS_IN_BATCHES');
+    expect(code(await set(refinery, 'fuel'))).toBe('RECIPE_NOT_AVAILABLE');
+    expect(code(await set(refinery, 'gunpowder'))).toBe('UNKNOWN_RECIPE');
+    expect(code(await set(refinery, 'fuel_efficient', admin))).toBe('BUILDING_NOT_FOUND');
+  });
+});
+
 describe('research', () => {
   it('pays once, takes the time its points need, and completes while the owner is away', async () => {
     await place('university', 5, 5);

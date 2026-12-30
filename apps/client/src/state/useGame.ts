@@ -65,6 +65,8 @@ export interface GameState {
   /** Whether the units inside attack enemies who come close. */
   setDefensive: (buildingId: string, defensive: boolean) => Promise<void>;
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
+  /** What a continuous building makes from now on; null to stop it. */
+  setRecipe: (buildingId: string, recipeId: string | null) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
   startResearch: (researchId: string) => Promise<void>;
   /** Returns the id of the new army. */
@@ -253,6 +255,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const commands = useMemo(() => {
     const reportCollection = ({ collected, balances }: CollectResponse) => {
       setBalances(balances);
+      // A building that waited for these goods may have taken some already.
+      latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
       notify(
         Object.keys(collected).length > 0
           ? `Collected ${formatAmounts(collected)}.`
@@ -283,6 +287,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       },
       startJob: async (buildingId: string, request: StartJobRequest) => {
         setBalances((await gameApi.startJob(buildingId, request)).balances);
+        await refreshOwn();
+      },
+      setRecipe: async (buildingId: string, recipeId: string | null) => {
+        setBalances((await gameApi.setRecipe(buildingId, recipeId)).balances);
         await refreshOwn();
       },
       transferUnits: async (buildingId: string, request: TransferUnitsRequest) => {
@@ -331,7 +339,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await refreshArmies();
       },
     };
-  }, [notify, refreshOwn, refreshWorld, refreshResearch, refreshArmies]);
+  }, [notify, refreshOwn, refreshWorld, refreshResearch, refreshArmies, latestAssets]);
 
   return {
     connection,

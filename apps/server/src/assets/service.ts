@@ -17,7 +17,7 @@ import type {
   TransactionsResponse,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from './accounts';
@@ -152,14 +152,14 @@ export async function adjustPlayerAssets(
   if (!player) throw new AppError(404, 'PLAYER_NOT_FOUND', 'There is no such player.');
   const accountId = await ensurePlayerAccount(ctx, world, player.id);
 
-  return ctx.db.transaction(async (tx) => {
+  return runInWorld(ctx, world.id, async (tx, now) => {
     await postTransaction(tx, {
       worldId: world.id,
       type: 'ADMIN_ADJUSTMENT',
       actorPlayerId: adminId,
       reference: { type: 'player', id: player.id },
       description: request.reason,
-      gameTime: await getGameTime(ctx, tx, world.id),
+      gameTime: now,
       entries: transferEntries(
         await getSystemAccountId(tx, world.id, 'admin'),
         accountId,

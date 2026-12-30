@@ -64,6 +64,8 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   /** Everything inside at the time of the response: produced and manufactured goods, and units. */
   contents: assetBalancesSchema,
   job: buildingJobSchema.nullable(),
+  /** What a building that works continuously is set to make; null for all others. */
+  continuousRecipeId: z.string().nullable(),
   /** Whether the units inside attack enemies who come close. */
   defensive: z.boolean(),
 });
@@ -122,6 +124,9 @@ export const startJobRequestSchema = z.object({
   quantity: z.number().int().positive(),
 });
 
+/** For buildings that work continuously. Null stops them after the unit in progress. */
+export const setRecipeRequestSchema = z.object({ recipeId: definitionIdSchema.nullable() });
+
 /** A command that changed a building and the player's balances. */
 export const buildingCommandResponseSchema = z.object({
   buildings: z.array(ownedBuildingSchema),
@@ -162,6 +167,7 @@ export type OwnedBuilding = z.infer<typeof ownedBuildingSchema>;
 export type DepositRef = z.infer<typeof depositRefSchema>;
 export type BuildingJob = z.infer<typeof buildingJobSchema>;
 export type StartJobRequest = z.infer<typeof startJobRequestSchema>;
+export type SetRecipeRequest = z.infer<typeof setRecipeRequestSchema>;
 export type BuildingCommandResponse = z.infer<typeof buildingCommandResponseSchema>;
 export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
 export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;

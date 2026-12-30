@@ -6,6 +6,7 @@ import {
   constructBuildingRequestSchema,
   nameBuildingRequestSchema,
   setDefensiveRequestSchema,
+  setRecipeRequestSchema,
   startJobRequestSchema,
   transferUnitsRequestSchema,
   type BuildingCommandResponse,
@@ -26,7 +27,7 @@ import { collectFromAllBuildings, collectFromBuilding } from './collection';
 import { constructBuilding } from './construction';
 import { repairBuilding } from './damage';
 import { setDefensive } from './defence';
-import { startJob } from './jobs';
+import { setRecipe, startJob } from './jobs';
 import { nameBuilding } from './names';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
 import { transferUnits } from './transfers';
@@ -110,6 +111,13 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
       input,
     );
     return reply.status(201).send(body);
+  });
+
+  app.post('/api/buildings/:id/recipe', async (request): Promise<BuildingCommandResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const { recipeId } = parseInput(setRecipeRequestSchema, request.body);
+    return setRecipe(ctx, await currentWorld(), player.id, id, recipeId);
   });
 
   app.post('/api/buildings/:id/transfer-units', async (request): Promise<TransferUnitsResponse> => {
