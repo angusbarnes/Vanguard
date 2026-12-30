@@ -58,7 +58,8 @@
       "factory": 5,
       "barracks": 6,
       "outpost": 7,
-      "under_construction": 8
+      "under_construction": 8,
+      "refinery": 9
     }
   },
   "armies": {

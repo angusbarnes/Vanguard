@@ -96,6 +96,20 @@ export const BUILDING_DEFINITIONS = [
     health: 200,
   },
   {
+    id: 'refinery',
+    name: 'Oil Refinery',
+    description: 'Turns petrochemicals into other petrochemicals.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert', 'water'], deposit: null },
+    construction: {
+      cost: { wood: 80, iron: 150, copper: 100 },
+      durationMinutes: 240,
+      freeFirst: false,
+    },
+    production: null,
+    effects: null,
+    health: 200,
+  },
+  {
     id: 'barracks',
     name: 'Barracks',
     description: 'Recruits soldiers and houses your units.',

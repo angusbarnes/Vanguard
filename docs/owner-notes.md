@@ -2,7 +2,7 @@
 NOTE: If you are claude or another LLM agent, please ignore this file. These notes are incomplete and unhelpful.
 
 
-oil refinery, more pins, random color assignment, update battle colors assignment,update barracks defense UI to be toggle button with emoji
+oil refinery, more pins, random color assignment, update battle colors assignment,update barracks defense UI to be toggle button with emoji. Displayed dates should correspond to actual real world event time regardless of world speed. In world dates should be removed and replaced with a day counter. Army numbers should be largely cosmetic and not globally increment, choose the lowest available number greater than 0. Can be renamed. We should examine database clutter and the need for the ledger system. I don't want to be making useless or verbose logs beyond what the DB's can or should be handling
 
 For art, I propose a new approach: Each asset exists in the repo as its own single sprite file, but we have a command or build step that can generate the full sprite sheets. I suspect this will help when we want to add spritesheet animations. We can add a coresponding sprite_file.meta.json file which contains the sequence. This is how minecraft handles it, which I quite like. Also makes it easier for multiple artists to work on art simulataneously without conflicts
 - purge scheduled events when complete (batch removals)
