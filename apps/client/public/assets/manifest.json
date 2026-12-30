@@ -71,6 +71,19 @@
       "army_rival": 1
     }
   },
+  "builders": {
+    "image": "builders/builders.png",
+    "frameWidth": 16,
+    "frameHeight": 16,
+    "frames": {
+      "builder_own_stand": 0,
+      "builder_own_walk": 1,
+      "builder_own_work": 2,
+      "builder_rival_stand": 3,
+      "builder_rival_walk": 4,
+      "builder_rival_work": 5
+    }
+  },
   "battles": {
     "image": "battles/battles.png",
     "frameWidth": 32,

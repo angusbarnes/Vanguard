@@ -12,6 +12,7 @@ import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
 import { BattleLayer } from '../rendering/BattleLayer';
+import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
 import { NamePlates } from '../rendering/NamePlates';
 
@@ -29,6 +30,7 @@ const DEPTH = {
   flags: 16,
   progress: 17,
   alerts: 18,
+  builders: 19,
   hover: 20,
   selection: 30,
   graves: 33,
@@ -48,7 +50,7 @@ const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
- * regions, armies, battles, graves, name plates, hover and selection highlights. Purely
+ * regions, builders, armies, battles, graves, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
  */
@@ -70,6 +72,7 @@ export class WorldScene extends Phaser.Scene {
   private namePlates!: NamePlates;
   private armyLayer!: ArmyLayer;
   private battleLayer!: BattleLayer;
+  private builderLayer!: BuilderLayer;
   private graveLayer!: GraveLayer;
   private selectedBattle: string | null = null;
   private selectedArmy: string | null = null;
@@ -104,6 +107,7 @@ export class WorldScene extends Phaser.Scene {
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
     this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
     this.battleLayer = new BattleLayer(this, manifest, DEPTH.battles);
+    this.builderLayer = new BuilderLayer(this, manifest, DEPTH.builders);
     this.graveLayer = new GraveLayer(this, manifest, DEPTH.graves);
     this.namePlates = new NamePlates(this, this.tileSize, DEPTH.names);
 
@@ -142,6 +146,7 @@ export class WorldScene extends Phaser.Scene {
         this.buildings = buildings;
         this.drawBuildings(manifest);
         this.namePlates.setBuildings(buildings);
+        this.builderLayer.setBuildings(buildings);
       }),
       this.bridge.on('view.clock', (clock) => {
         this.clock = clock;
@@ -184,7 +189,10 @@ export class WorldScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
-    if (this.clock) this.armyLayer.draw(this.now(), this.selectedArmy, this.aim);
+    if (this.clock) {
+      this.armyLayer.draw(this.now(), this.selectedArmy, this.aim);
+      this.builderLayer.draw(this.now(), this.clock.paused);
+    }
     this.sinceProgressDrawn += delta;
     if (this.sinceProgressDrawn >= PROGRESS_REDRAW_MS) this.drawProgress();
   }
