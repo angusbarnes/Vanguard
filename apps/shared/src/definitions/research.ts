@@ -44,6 +44,16 @@ export const RESEARCH_DEFINITIONS = [
     prerequisites: [],
     productionBonus: null,
   },
+  {
+    id: 'military_logistics',
+    name: 'Military Logistics',
+    description: 'Better planning and supply trains for armies on the move.',
+    points: 60,
+    cost: { wood: 100, iron: 50 },
+    prerequisites: [],
+    productionBonus: null,
+    armySpeedPercent: 20,
+  },
 ] as const satisfies readonly ResearchDefinition[];
 
 export type ResearchId = (typeof RESEARCH_DEFINITIONS)[number]['id'];

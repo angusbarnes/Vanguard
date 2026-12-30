@@ -174,6 +174,7 @@ function effectText(definition: ResearchDefinition): string {
   return [
     bonus &&
       `+${bonus.percent}% ${bonus.resources.map((id) => assetName(id).toLowerCase()).join(', ')}`,
+    definition.armySpeedPercent && `+${definition.armySpeedPercent}% army speed`,
     unlocks.length > 0 && `Unlocks: ${unlocks.join(', ')}`,
   ]
     .filter(Boolean)

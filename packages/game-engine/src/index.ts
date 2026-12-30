@@ -5,7 +5,7 @@
  * import Phaser, React, Fastify, Socket.IO or database code: rules receive
  * plain data (including the current game time) and return plain data.
  *
- * Still to come: military movement (M5) and combat (M6).
+ * Still to come: combat (M6).
  */
 export * from './definitions/registry';
 export * from './definitions/defaults';
@@ -15,6 +15,7 @@ export * from './assets/journal';
 export * from './economy/production';
 export * from './economy/recipes';
 export * from './research/research';
+export * from './military/movement';
 export * from './buildings/placement';
 export * from './buildings/range';
 export * from './world/map';

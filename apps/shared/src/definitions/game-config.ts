@@ -9,4 +9,6 @@ export const GAME_CONFIG = {
   /** Keeps finished units from appearing instantly at the far end of the world (spec 12.2). */
   unitTransferRange: 6,
   maxJobQuantity: 100,
+  /** Army movement and organisation (spec 12.3 to 12.5). */
+  army: { baseSpeed: 8, sizeCoefficient: 0.05, interactionRange: 1, maxPerPlayer: 20 },
 } as const satisfies GameConfig;

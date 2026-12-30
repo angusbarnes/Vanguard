@@ -154,6 +154,8 @@ export const researchDefinitionSchema = z.object({
       percent: z.number().positive(),
     })
     .nullable(),
+  /** Makes every army of the player faster (spec 12.5). Bonuses add up. */
+  armySpeedPercent: z.number().positive().optional(),
 });
 
 export const gameConfigSchema = z.object({
@@ -163,6 +165,15 @@ export const gameConfigSchema = z.object({
   unitTransferRange: z.number().positive(),
   /** Largest quantity of a recipe in one job. */
   maxJobQuantity: z.number().int().positive(),
+  army: z.object({
+    /** Tiles per game hour for units of mobility 1, before the size of the army counts. */
+    baseSpeed: z.number().positive(),
+    /** How strongly a larger army is slowed down (spec 12.5). */
+    sizeCoefficient: z.number().nonnegative(),
+    /** Units change between an army and another army or a garrison within this many tiles. */
+    interactionRange: z.number().positive(),
+    maxPerPlayer: z.number().int().positive(),
+  }),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;
