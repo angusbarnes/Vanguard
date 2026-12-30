@@ -20,6 +20,7 @@ import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { runInWorld } from '../battles/military';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
@@ -197,8 +198,7 @@ export async function startResearch(
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
   try {
-    return await ctx.db.transaction(async (tx) => {
-      const now = await getGameTime(ctx, tx, world.id);
+    return await runInWorld(ctx, world.id, async (tx, now) => {
       const state = await loadPlayerResearch(ctx, tx, world.id, playerId);
       const completed = completedAt(state, now);
       if (completed.has(researchId)) {

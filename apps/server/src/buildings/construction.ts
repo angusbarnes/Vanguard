@@ -31,12 +31,11 @@ import {
   getSystemAccountId,
 } from '../assets/accounts';
 import { createUniqueAsset, postTransaction } from '../assets/ledger';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
-import { lockWorld } from '../world/service';
 import type { DueEvent } from '../scheduler/handlers';
 import {
   loadBuildings,
@@ -63,12 +62,9 @@ export async function constructBuilding(
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
   try {
-    return await ctx.db.transaction(async (tx) => {
-      // One construction at a time per world, so checks that look at the
-      // surroundings (capital radius, deposits) cannot race each other.
-      await lockWorld(tx, world.id);
-
-      const now = await getGameTime(ctx, tx, world.id);
+    // One at a time per world, so checks that look at the surroundings (capital
+    // radius, deposits) cannot race each other.
+    return await runInWorld(ctx, world.id, async (tx, now) => {
       const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);
 
       const free =

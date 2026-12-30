@@ -34,9 +34,9 @@ export async function getWorldByKey(db: DbExecutor, key: string): Promise<WorldR
 }
 
 /**
- * Commands that depend on what others are doing take turns, one per world:
- * placing a building, and everything about armies and battles. Always the
- * first lock of a transaction, so that nobody waits in a circle.
+ * Commands take turns, one per world: everything about buildings, research,
+ * armies and battles. Always the first lock of a transaction, so that nobody
+ * waits in a circle.
  */
 export async function lockWorld(tx: Transaction, worldId: string): Promise<void> {
   await tx

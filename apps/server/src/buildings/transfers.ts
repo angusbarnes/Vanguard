@@ -4,7 +4,7 @@ import { assetName, isWithinRadius, transferEntries } from '@vanguard/game-engin
 import type { TransferUnitsRequest, TransferUnitsResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { postTransaction } from '../assets/ledger';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { buildingName } from './construction';
@@ -28,7 +28,7 @@ export async function transferUnits(
       throw new AppError(400, 'UNKNOWN_UNIT', `"${id}" is not a unit.`);
     }
   }
-  return ctx.db.transaction(async (tx) => {
+  return runInWorld(ctx, world.id, async (tx, now) => {
     const both = inArray(buildings.id, [fromBuildingId, toBuildingId]);
     const locked = await loadBuildings(tx, and(both, eq(buildings.ownerPlayerId, playerId)), {
       lock: true,
@@ -37,7 +37,6 @@ export async function transferUnits(
     const to = locked.find((b) => b.id === toBuildingId);
     if (!from || !to) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
 
-    const now = await getGameTime(ctx, tx, world.id);
     if (locked.some((b) => statusAt(b, now) !== 'active')) {
       throw new AppError(409, 'BUILDING_NOT_READY', 'Both buildings must be finished.');
     }

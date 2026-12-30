@@ -49,6 +49,9 @@ import { awardTrophies } from './trophies';
  * world, brings the simulation up to the present, runs the command, and lets
  * the simulation react to it. A command therefore never sees a situation in
  * which something overdue has not happened yet, however late the worker is.
+ *
+ * Commands about buildings and research go through it as well, because armies
+ * can change what those commands depend on.
  */
 
 export interface Military {
@@ -66,14 +69,49 @@ export async function withMilitary(
   tx: Transaction,
   worldId: string,
   command: (military: Military) => Promise<void> = async () => undefined,
+  /** Game time (ms) that counts as the present, for events that are processed late. */
+  until?: number,
 ): Promise<Military> {
   await lockWorld(tx, worldId);
-  const military = await loadMilitary(ctx, tx, worldId);
+  const now = until ?? (await getGameTime(ctx, tx, worldId));
+  const military = await loadMilitary(ctx, tx, worldId, now);
   await catchUp(tx, military);
   await command(military);
   await catchUp(tx, military);
+  await setAlarm(tx, military);
+  return military;
+}
 
-  const next = nextMilitaryMoment(military.simulation, military.state);
+/**
+ * Runs a command about buildings or research in its own transaction, when it is
+ * its turn in the world and everything overdue has happened.
+ */
+export async function runInWorld<T>(
+  ctx: GameContext,
+  worldId: string,
+  command: (tx: Transaction, now: number) => Promise<T>,
+): Promise<T> {
+  return ctx.db.transaction(async (tx) => {
+    const result: { value?: T } = {};
+    await withMilitary(ctx, tx, worldId, async ({ now }) => {
+      result.value = await command(tx, now);
+    });
+    return result.value as T;
+  });
+}
+
+/** At start-up: makes sure that the simulation goes on, without running ahead of other events. */
+export async function resumeMilitary(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+): Promise<void> {
+  await lockWorld(tx, worldId);
+  await setAlarm(tx, await loadMilitary(ctx, tx, worldId, await getGameTime(ctx, tx, worldId)));
+}
+
+async function setAlarm(tx: Transaction, { simulation, state, worldId }: Military): Promise<void> {
+  const next = nextMilitaryMoment(simulation, state);
   if (next !== null) {
     // Only an alarm clock: what happens then is decided by the state.
     await scheduleEvent(tx, {
@@ -84,10 +122,14 @@ export async function withMilitary(
       dueGameTime: next,
     });
   }
-  return military;
 }
 
-async function loadMilitary(ctx: GameContext, tx: Transaction, worldId: string): Promise<Military> {
+async function loadMilitary(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+  now: number,
+): Promise<Military> {
   const loaded = await withUnits(tx, await loadArmies(tx, eq(armies.worldId, worldId)));
   const battleRows = await tx
     .select()
@@ -100,7 +142,7 @@ async function loadMilitary(ctx: GameContext, tx: Transaction, worldId: string):
   const owners = [...new Set(loaded.map(({ army }) => army.ownerPlayerId))];
   const research = await loadResearch(ctx.definitions, tx, worldId, owners);
   return {
-    now: await getGameTime(ctx, tx, worldId),
+    now,
     worldId,
     simulation: { registry: ctx.definitions, newId: randomUUID, newSeed: newBattleSeed },
     state: {

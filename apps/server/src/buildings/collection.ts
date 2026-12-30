@@ -22,7 +22,7 @@ import {
   getSystemAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
@@ -140,15 +140,13 @@ export async function collectFromBuilding(
   amounts?: AssetAmounts,
 ): Promise<CollectResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
-  return ctx.db.transaction(async (tx) => {
-    // The lock makes simultaneous collections take turns.
+  return runInWorld(ctx, world.id, async (tx, now) => {
     const [building] = await loadBuildings(
       tx,
       and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
       { lock: true },
     );
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-    const now = await getGameTime(ctx, tx, world.id);
     if (statusAt(building, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
     }
@@ -172,13 +170,12 @@ export async function collectFromAllBuildings(
   request: CollectAllRequest,
 ): Promise<CollectResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
-  return ctx.db.transaction(async (tx) => {
+  return runInWorld(ctx, world.id, async (tx, now) => {
     const owned = await loadBuildings(
       tx,
       and(eq(buildings.worldId, world.id), eq(buildings.ownerPlayerId, playerId)),
       { lock: true },
     );
-    const now = await getGameTime(ctx, tx, world.id);
     let sources = owned.filter((b) => isCollectable(ctx, b, now));
     if (request.capitalId) {
       const capital = owned.find((b) => b.id === request.capitalId);

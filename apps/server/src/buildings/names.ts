@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import type { CurrentPlayer, PublicBuilding } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
 import { loadBuildings, toPublicBuilding } from './records';
@@ -18,7 +18,7 @@ export async function nameBuilding(
   buildingId: string,
   name: string,
 ): Promise<PublicBuilding> {
-  return ctx.db.transaction(async (tx) => {
+  return runInWorld(ctx, world.id, async (tx, now) => {
     const [building] = await loadBuildings(
       tx,
       and(
@@ -34,10 +34,7 @@ export async function nameBuilding(
     }
     const change = { name: name || null };
     await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
-    const named = toPublicBuilding(
-      { ...building, ...change },
-      await getGameTime(ctx, tx, world.id),
-    );
+    const named = toPublicBuilding({ ...building, ...change }, now);
     await publishToWorld(tx, world.id, 'world.building.changed', named);
     return named;
   });

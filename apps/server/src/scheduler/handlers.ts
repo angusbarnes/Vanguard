@@ -25,19 +25,29 @@ export interface EventHandler {
   repeatEvery?: (ctx: GameContext) => number;
 }
 
+type Handle = EventHandler['handle'];
+
+/**
+ * Brings armies and battles up to the moment of the event before handling it.
+ * However late the worker is, everything then happens in its proper order.
+ */
+const inStep =
+  (handle: Handle): Handle =>
+  async (ctx, tx, event) => {
+    await withMilitary(ctx, tx, event.worldId, () => handle(ctx, tx, event), event.dueGameTime);
+  };
+
 export type EventHandlers = Record<ScheduledEventType, EventHandler>;
 
 export const eventHandlers: EventHandlers = {
-  BUILDING_CONSTRUCTION_COMPLETE: { handle: completeConstruction },
-  MANUFACTURING_COMPLETE: { handle: completeJob },
-  RESEARCH_COMPLETE: { handle: completeResearch },
-  ARMY_ARRIVAL: { handle: announceArrival },
-  // Runs up to the present in one go, however many rounds are overdue.
-  MILITARY_UPDATE: {
-    handle: async (ctx, tx, event) => void (await withMilitary(ctx, tx, event.worldId)),
-  },
+  BUILDING_CONSTRUCTION_COMPLETE: { handle: inStep(completeConstruction) },
+  MANUFACTURING_COMPLETE: { handle: inStep(completeJob) },
+  RESEARCH_COMPLETE: { handle: inStep(completeResearch) },
+  ARMY_ARRIVAL: { handle: inStep(announceArrival) },
+  // Being in step is all it takes. It also sets the alarm for what comes next.
+  MILITARY_UPDATE: { handle: inStep(async () => undefined) },
   AUTO_COLLECTION: {
-    handle: runAutoCollection,
+    handle: inStep(runAutoCollection),
     repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,
   },
 };

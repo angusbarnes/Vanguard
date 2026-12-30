@@ -12,7 +12,7 @@ import type { BuildingCommandResponse, StartJobRequest } from '@vanguard/shared'
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { getGameTime } from '../clock/service';
+import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
@@ -49,15 +49,13 @@ export async function startJob(
   }
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
-  return ctx.db.transaction(async (tx) => {
-    // The lock makes simultaneous requests for the same building take turns.
+  return runInWorld(ctx, world.id, async (tx, now) => {
     const [locked] = await loadBuildings(
       tx,
       and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
       { lock: true },
     );
     if (!locked) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-    const now = await getGameTime(ctx, tx, world.id);
     if (statusAt(locked, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
     }
