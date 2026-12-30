@@ -38,7 +38,7 @@ export const TERRAIN_DEFINITIONS = [
   {
     id: 'water',
     name: 'Water',
-    description: 'Lakes and seas. Nothing can be built here.',
+    description: 'Lakes and seas. Oil rigs may be constructed here.',
     constructionPolicy: 'restricted',
     naturalResources: ['crude_oil'],
   },
