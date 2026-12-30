@@ -120,7 +120,7 @@ function ResourcesTab({
               aria-label={`Show ${assetName(id)} in the top bar`}
               onClick={() => pinned.toggle(id)}
             >
-              {pinned.pins.includes(id) ? 'Pinned' : 'Pin'}
+              {pinned.pins.includes(id) ? '📍' : '📌'}
             </button>
           </td>
         </tr>
