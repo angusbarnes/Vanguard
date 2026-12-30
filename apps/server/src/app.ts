@@ -8,6 +8,7 @@ import type { AppContext, ServerEvents } from './context';
 import { registerErrorHandling } from './api/errors';
 import { healthRoutes } from './api/health';
 import { adminRoutes } from './administration/routes';
+import { armyRoutes } from './armies/routes';
 import { assetRoutes } from './assets/routes';
 import { authenticationRoutes } from './authentication/routes';
 import { buildingRoutes } from './buildings/routes';
@@ -63,6 +64,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await assetRoutes(app, ctx);
   await buildingRoutes(app, ctx);
   await researchRoutes(app, ctx);
+  await armyRoutes(app, ctx);
   await adminRoutes(app, ctx);
 
   const io = await attachRealtime(app, ctx, options.connection.listen);

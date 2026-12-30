@@ -1,0 +1,55 @@
+import type { FastifyInstance } from 'fastify';
+import {
+  armyIdParamsSchema,
+  createArmyRequestSchema,
+  moveArmyRequestSchema,
+  transferArmyUnitsRequestSchema,
+  type ArmyListResponse,
+  type ArmyResponse,
+} from '@vanguard/shared';
+import { parseInput } from '../api/errors';
+import { requireAuth } from '../authentication/routes';
+import type { AppContext } from '../context';
+import { getWorldByKey } from '../world/service';
+import { listArmies, moveArmy, stopArmy } from './service';
+import { createArmy, transferArmyUnits } from './units';
+
+/** Army routes (spec 20.6). */
+export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  const currentWorld = () => getWorldByKey(ctx.db, ctx.config.WORLD_KEY);
+
+  app.get('/api/armies', async (request): Promise<ArmyListResponse> => {
+    const { player } = requireAuth(request);
+    return { armies: await listArmies(ctx, await currentWorld(), player.id) };
+  });
+
+  app.post('/api/armies', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const input = parseInput(createArmyRequestSchema, request.body);
+    const body: ArmyResponse = {
+      army: await createArmy(ctx, await currentWorld(), player.id, input),
+    };
+    return reply.status(201).send(body);
+  });
+
+  app.post('/api/armies/transfer', async (request): Promise<ArmyListResponse> => {
+    const { player } = requireAuth(request);
+    const input = parseInput(transferArmyUnitsRequestSchema, request.body);
+    const world = await currentWorld();
+    await transferArmyUnits(ctx, world, player.id, input);
+    return { armies: await listArmies(ctx, world, player.id) };
+  });
+
+  app.post('/api/armies/:id/move', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const destination = parseInput(moveArmyRequestSchema, request.body);
+    return { army: await moveArmy(ctx, await currentWorld(), player.id, id, destination) };
+  });
+
+  app.post('/api/armies/:id/stop', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    return { army: await stopArmy(ctx, await currentWorld(), player.id, id) };
+  });
+}

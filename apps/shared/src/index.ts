@@ -16,6 +16,7 @@ export * from './schemas/clock';
 export * from './schemas/assets';
 export * from './schemas/buildings';
 export * from './schemas/research';
+export * from './schemas/armies';
 export * from './schemas/world';
 
 // Types

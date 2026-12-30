@@ -1,5 +1,6 @@
 import type { Transaction } from '@vanguard/db';
 import { MINUTE_MS } from '@vanguard/game-engine';
+import { announceArrival } from '../armies/service';
 import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection } from '../buildings/collection';
 import { completeJob } from '../buildings/jobs';
@@ -29,6 +30,7 @@ export const eventHandlers: EventHandlers = {
   BUILDING_CONSTRUCTION_COMPLETE: { handle: completeConstruction },
   MANUFACTURING_COMPLETE: { handle: completeJob },
   RESEARCH_COMPLETE: { handle: completeResearch },
+  ARMY_ARRIVAL: { handle: announceArrival },
   AUTO_COLLECTION: {
     handle: runAutoCollection,
     repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,

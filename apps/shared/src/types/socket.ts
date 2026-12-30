@@ -1,3 +1,4 @@
+import type { Army } from '../schemas/armies';
 import type { AssetBalances } from '../schemas/assets';
 import type { CurrentPlayer } from '../schemas/auth';
 import type { PublicBuilding } from '../schemas/buildings';
@@ -24,6 +25,10 @@ export interface PlayerResearchChangedPayload {
   researchId: string;
 }
 
+export interface WorldArmyRemovedPayload {
+  armyId: string;
+}
+
 export interface PlayerAssetsChangedPayload {
   balances: AssetBalances;
 }
@@ -42,6 +47,10 @@ export interface ServerToClientEvents {
   'world.clock.changed': (payload: ClockState) => void;
   'world.building.created': (payload: PublicBuilding) => void;
   'world.building.completed': (payload: PublicBuilding) => void;
+  /** A new army, new orders or another size. `units` is always null: the owner reloads. */
+  'world.army.changed': (payload: Army) => void;
+  /** The army was disbanded. */
+  'world.army.removed': (payload: WorldArmyRemovedPayload) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet

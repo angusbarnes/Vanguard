@@ -36,6 +36,13 @@
       "when": 1798590925363,
       "tag": "0004_research_and_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798595767241,
+      "tag": "0005_armies",
+      "breakpoints": true
     }
   ]
 }

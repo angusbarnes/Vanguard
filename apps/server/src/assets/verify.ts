@@ -49,6 +49,13 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
       join asset_instances i on i.id = b.asset_instance_id
       join asset_accounts a on a.id = i.account_id
       where b.status <> 'destroyed' and a.owner_player_id is distinct from b.owner_player_id`,
+    sql`
+      select 'army ' || r.id || ' is ' || r.status || ' but holds '
+             || coalesce(sum(b.quantity), 0) || ' units' as problem
+      from armies r
+      left join asset_balances b on b.account_id = r.inventory_account_id
+      group by r.id, r.status
+      having (r.status = 'active') <> (coalesce(sum(b.quantity), 0) > 0)`,
   ];
   const problems: string[] = [];
   for (const check of checks) {

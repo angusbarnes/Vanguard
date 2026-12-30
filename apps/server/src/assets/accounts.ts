@@ -51,10 +51,21 @@ export async function getSystemAccountId(
   return account.id;
 }
 
-export async function createBuildingAccount(tx: Transaction, worldId: string): Promise<string> {
+export const createBuildingAccount = (tx: Transaction, worldId: string) =>
+  createHolderAccount(tx, worldId, 'BUILDING');
+
+export const createArmyAccount = (tx: Transaction, worldId: string) =>
+  createHolderAccount(tx, worldId, 'ARMY');
+
+/** An account that belongs to whoever owns the building or army it was made for. */
+async function createHolderAccount(
+  tx: Transaction,
+  worldId: string,
+  accountType: 'BUILDING' | 'ARMY',
+): Promise<string> {
   const [account] = await tx
     .insert(assetAccounts)
-    .values({ worldId, accountType: 'BUILDING' })
+    .values({ worldId, accountType })
     .returning({ id: assetAccounts.id });
   if (!account) throw new Error('Account insert returned no row');
   return account.id;
