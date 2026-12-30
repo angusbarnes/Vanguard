@@ -715,6 +715,8 @@ Defence bonus: +20%
 
 These are balancing parameters, not permanent rules.
 
+**Names (Milestone 6).** A player can name a capital by selecting it on the map. Names have at most 24 characters, are visible to everyone and can be changed at any time; an empty name removes it. Administrators can rename any capital. Names do not have to be unique.
+
 ### Mine
 
 Generates:
@@ -1098,11 +1100,11 @@ If an administrative correction is necessary, record a new adjustment transactio
 **Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that writes balances, ownership, transactions or journal entries.
 
 - **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
-- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), and since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
+- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs), and since Milestone 6 `battle` (units lost in battle). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`.
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`.
 - **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
@@ -1329,7 +1331,7 @@ These statistics are examples and should be configurable.
 
 Unit definitions are shared between the asset and combat systems.
 
-**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. Mobility decides army speed (12.5). The other statistics are shown to players but have no effect until combat arrives in Milestone 6. A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
+**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. Mobility decides army speed (12.5). Health, attack and defence decide battles (14.3). A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
 
 | Unit | Health | Attack | Defence | Mobility | Siege power |
 |---|---|---|---|---|---|
@@ -1486,7 +1488,7 @@ The MVP should support:
 
 A movement order is always server-authoritative.
 
-**Implementation (Milestone 5).** Move, redirect, stop and inspect. Joining, retreating and pursuing need battles and follow in Milestone 6.
+**Implementation (Milestone 5).** Move, redirect, stop and inspect. Joining, retreating and pursuing came with battles (Milestone 6; see 13.4, 15.1 and 15.2).
 
 - **Redirecting** starts a new leg from where the army is at that moment. No distance is lost or gained.
 - **Stopping** makes the army stand where it is. It does not turn back.
@@ -1539,6 +1541,22 @@ The implementation should also consider the movement segments between scans, so 
 
 For the alpha, a simple pairwise scan is acceptable for a small world. Use coordinate bucketing or a spatial index if army numbers grow.
 
+**Implementation (Milestone 6): encounters are calculated, not scanned.** An army moves in a straight line at constant speed, so the moment two of them come within 2 tiles has an exact answer. `firstContact` in `packages/game-engine/src/military/encounters.ts` solves it. Nothing can slip through between two scans, at any game speed.
+
+Everything military runs in one pure function, `advanceMilitary` (`military/simulation.ts`). It repeats:
+
+1. Find what happens next: an army leaves a battle, an army reaches a battle, two armies meet, or a round is due. That is also the order in which simultaneous things happen.
+2. If that is later than the present, stop.
+3. Apply it at the exact moment it happens.
+
+`withMilitary` (`apps/server/src/battles/military.ts`) connects it to the database and is the only way to change an army or battle:
+
+- **It locks the world**, brings the simulation up to the present, runs the player's command, and lets the simulation react. A command therefore never acts on a state in which an overdue battle has not started yet.
+- **The state decides, not events.** The scheduled event `MILITARY_UPDATE` is only an alarm clock for the next thing. A late worker gives the same result as a punctual one, which the tests check.
+- **One lock per world** costs parallelism that 16 players do not need, and rules out deadlocks and races between armies of several players.
+
+This is a deliberate choice for the MVP and will change. Path finding turns one leg into several. A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](backlog.md).
+
 ## 13.3 Battle formation
 
 When a new encounter occurs:
@@ -1569,6 +1587,15 @@ Rules:
 - A player can withdraw individual armies from their side without necessarily ending the battle.
 
 This supports temporary cooperation without introducing a full diplomacy system.
+
+**Implementation (Milestone 6).**
+
+- Any two armies of different players fight when they meet. There is no choice and no diplomacy. **Units in a garrison are not involved**, neither as attackers nor as targets.
+- The battle is placed halfway between the two armies. Side 1 is the army that had been on its course or spot for longer.
+- **An arriving army takes a side** by the first rule that applies: its owner's side; the side it was ordered to join; the side against the army it is pursuing; the side against the nearest army there.
+- A player can never be on both sides. An order to join the other side is refused.
+- An army in a battle cannot be split, merged or stationed.
+- **Winners leave each other alone** for as long as none of them gets an order. An army that gets one has 30 game minutes in which nobody can draw it into a battle, enough to walk away. Without this rule, winning together would start a battle between the winners.
 
 # 14. Battle resolution
 
@@ -1658,6 +1685,31 @@ If a small random combat modifier is later introduced, it must be seeded and rec
 
 The purpose of the initial formula is to provide tunable combat behaviour, not realistic military simulation.
 
+**Implementation (Milestone 6).** `packages/game-engine/src/military/combat.ts`:
+
+```text
+damage dealt by a side = sum(units * attack) of its armies that are not retreating * damageRate
+share of a unit type   = its part of the receiving side's health
+damage taken           = share * defenceScale / (defenceScale + defence)
+units lost             = whole multiples of the unit's health in the damage taken so far
+```
+
+- Both sides strike at the same time, with the numbers they had before the round.
+- **Damage that does not cost a whole unit is kept as wounds** until the next round. Otherwise small armies could never hurt each other, because every loss would round down to zero. Wounds disappear when the army leaves the battle.
+- No luck, terrain or capital bonus. The same armies always give the same result. Two identical armies destroy each other, and nobody wins.
+- **Pace:** 20 against 10 infantry takes about 2 game hours, 100 against 80 about 3.5, and two equal armies 11 or more. `damageRate` alone controls this.
+
+The numbers are in `GAME_CONFIG.battle`:
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `engagementRadius` | 2 | Tiles within which armies fight, and the size of a battle |
+| `roundMinutes` | 5 | Game time between rounds |
+| `damageRate` | 0.1 | Part of the attack dealt as damage per round |
+| `defenceScale` | 10 | A unit with this much defence takes half the damage |
+| `retreatLossPercent` | 5 | Units left behind when leaving a battle |
+| `truceMinutes` | 30 | Time in which an army that got away cannot be drawn into a battle |
+
 ## 14.4 Casualty allocation
 
 Casualties are deducted from the participating armies.
@@ -1672,6 +1724,8 @@ When allocating casualties across multiple armies:
 - Never produce negative unit quantities.
 
 The server must persist the resulting compositions.
+
+**Implementation (Milestone 6).** Losses are allocated by health over every unit type of every army at once, so there is no second step per army. They leave the game through the ledger, in one transaction per round, to the system account `battle`. An army without units is disbanded.
 
 ## 14.5 Battle reinforcement
 
@@ -1743,6 +1797,14 @@ This should be configurable.
 
 The penalty is applied once per army, not every time a proximity scan runs.
 
+**Implementation (Milestone 6).**
+
+- **Any move order given in a battle is a retreat.** The destination must be more than 2 tiles from the centre of the battle.
+- On the way out the army takes damage but deals none. When it leaves, it loses 5% of its units, rounded up, but never its last one.
+- Afterwards it cannot be drawn into a battle for 30 game minutes. Its enemies are still within 2 tiles at that moment, so without this it would be back in a battle at once.
+- Stopping during a retreat means turning around to fight. There is no penalty for that.
+- If the last enemy falls or leaves first, the army is on the winning side, keeps walking and pays no penalty.
+
 ## 15.2 Pursuit
 
 Players can order an army to pursue another army.
@@ -1760,6 +1822,8 @@ If the pursuer is slower, the target may successfully escape.
 No complex pathfinding is required.
 
 This mechanic should use the same movement calculations and proximity detection as ordinary movement.
+
+**Implementation (Milestone 6).** `interceptLeg` aims at the point where the army can **meet** its target, not at where the target is now. The course changes only when the target's does, so nothing has to run in between. A target that cannot be caught on the way is followed to its destination. While a truce lasts, the pursuer waits beside its target. If the target disbands or enters a garrison, the pursuer finishes its walk.
 
 ## 15.3 Avoiding infinite battle duplication
 
@@ -1933,6 +1997,8 @@ Selecting the battle opens a detailed interface containing:
 
 The client can animate battle indicators or provide simple graphical effects, but these visuals must not determine the actual outcome.
 
+How this was built is in 17.11.
+
 ## 17.5 Future graphical simulation
 
 The architecture should eventually allow battle presentation to be replaced with:
@@ -1955,12 +2021,13 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `battles/battles.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
 - **Armies** (Milestone 5) are 32 × 32 px banners with two frames, `army_own` and `army_rival`. The foot of the pole stands on the army's position. The banner says whose army it is, not what is in it, because composition is private.
+- **Battles** (Milestone 6) have one 32 × 32 px frame, `battle`, centred on the place of the battle.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. It only writes files that do not exist yet, so real art is safe. Delete a file to have it generated again.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
 - **Menus use the same art as the map** (Milestone 4). React cuts icons out of the spritesheets listed in the manifest, so new art changes both. Item and unit icons are 16 × 16 px.
@@ -2027,6 +2094,17 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are saved in the browser.
 - **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed.
 - **GameBridge** gained `view.armies`, `view.targeting`, `view.selectArmy`, `army.selected`, `army.aimed` and `army.targeted`.
+
+## 17.11 Battles and capital names (Milestone 6)
+
+- **Battles on the map** (`game/rendering/BattleLayer.ts`): one marker per battle in progress, with a bar that compares the two forces. It stands for every army fighting in it. Retreating armies are drawn as usual. The marker never gets smaller than 26 px on screen.
+- **Colours:** gold for the player's side and red for the other. Battles between others are blue and violet.
+- **Selecting:** a battle comes before armies, and armies before the tile. Clicking again goes to the next.
+- **Battle panel:** time to the next round, both sides with their armies, losses, the latest rounds, and sending one's own armies. Players who are not involved choose a side; participants can only reinforce their own.
+- **Army panel:** Retreat (choose a destination, or right-click the map) and "Turn and fight" in a battle. On another player's army: Pursue. A truce is shown with its remaining time.
+- **Military menu:** also lists all battles in progress and the player's last 20 finished ones.
+- **Capital names** (`game/rendering/NamePlates.ts`): a plate above each named capital that is the same size at every zoom level. Plates are drawn below armies, which often stand beside a capital. Plates of capitals close together can overlap when zoomed out.
+- **GameBridge** gained `view.battles`, `view.selectBattle` and `battle.selected`.
 
 # 18. Database design
 
@@ -2271,6 +2349,7 @@ This should support future building bonuses without hardcoding every interaction
 - The tile index is **unique** among buildings that are not destroyed, and so is `deposit_id`.
 - `owner_player_id` is a copy of the asset instance's holder, for fast queries. The two must change in the same transaction; `ledger:verify` checks that they agree.
 - `building_effects` is not needed: effects come from the definitions.
+- Milestone 6 (migration `0006_building_names`) adds `name`, used for capitals only.
 
 ## 18.5 Military tables
 
@@ -2324,9 +2403,10 @@ The unit quantities are maintained using the asset account balances.
 
 - `number` is unique per player and world; `status` is `active` or `disbanded`.
 - There is no `movement_status`, since it follows from the times (12.4), and no `asset_instance_id`, because armies cannot be traded and are not in the list of unique assets (9.1).
-- `active_battle_id` and `pursuit_target_army_id` follow in Milestone 6.
 - The times are game time, and a check ensures that arrival is not before departure.
 - `pnpm ledger:verify` also checks that every active army has units and no disbanded one does.
+
+**Implementation notes (Milestone 6, migration `0007_battles`).** `armies` gains `battle_id`, `engageable_from` (the end of a truce), `pursuit_target_army_id`, `join_battle_id` with `join_side`, and `victory_battle_id` (allies who won together).
 
 ## 18.6 Battle tables
 
@@ -2385,6 +2465,16 @@ created_at_game_time
 ```
 
 Battle event data should be structured and suitable for future client-side visualisation.
+
+**Implementation notes (Milestone 6, migration `0007_battles`).**
+
+- `battles` has `round` (rounds fought) and `winner` (1, 2, or null for nobody).
+- `battle_sides` is not needed: a side is the number 1 or 2.
+- `battle_events` is not needed: when armies joined and left is on `battle_participants`, and the rest is in `battle_rounds`.
+- `battle_participants` has one row per army and battle, also if the army left and came back: side, status (`fighting`, `retreating`, `retreated`, `destroyed`, `survived`), times, the units it brought in, losses and wounds.
+- `battle_rounds` stores the losses of each army and the units left on each side.
+- Units and losses here are history. The ledger remains the truth about what an army has.
+- `pnpm ledger:verify` also checks that armies and battles agree about who is fighting.
 
 ## 18.7 Research and manufacturing tables
 
@@ -2517,7 +2607,7 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, and since Milestone 5 `ARMY_ARRIVAL`.
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2).
 
 ## 18.10 Administrative tables
 
@@ -2735,6 +2825,8 @@ A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_R
 - Transfer refusals: `UNITS_GARRISONED`, `NOT_A_GARRISON`, `OUT_OF_RANGE`, `BUILDING_NOT_READY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_UNIT` (400).
 - Asking to collect units is refused with `UNITS_NOT_COLLECTABLE`.
 
+**Implementation (Milestone 6).** `POST /api/buildings/:id/name` with `{ name }` names a capital (7.2). Other buildings are refused with `NOT_A_CAPITAL`.
+
 ## 20.4 Assets
 
 ```text
@@ -2782,6 +2874,8 @@ POST /api/armies/:id/pursue
 
 `from` and `to` are `{ type: "building" \| "army", id }`. `transfer` replaces the suggested `reinforce`, and `stop` replaces `cancel-movement`. Error codes include `ARMY_MOVING`, `OUT_OF_RANGE`, `NOT_A_GARRISON`, `ARMY_LIMIT_REACHED`, `ARMY_WOULD_BE_EMPTY`, `OUTSIDE_WORLD` and `ALREADY_THERE`.
 
+**Implementation (Milestone 6).** `POST /api/armies/:id/pursue` with `{ targetArmyId }`. There is no `retreat` route: `move` in a battle is a retreat, and `stop` ends it. Armies now carry `battleId` and `engageableFrom`; `pursuingArmyId` and `joiningBattleId` are shown to the owner only. New error codes: `ARMY_IN_BATTLE`, `INSIDE_BATTLE`, `TARGET_NOT_FOUND` and `OWN_ARMY`.
+
 ## 20.7 Battles
 
 ```text
@@ -2791,6 +2885,16 @@ POST /api/battles/:id/join
 POST /api/battles/:id/retreat
 GET  /api/battles/:id/history
 ```
+
+**Implementation (Milestone 6).** `apps/server/src/battles/routes.ts`.
+
+| Endpoint | Body | Purpose |
+|---|---|---|
+| `GET /api/battles` | – | Battles in progress, then the player's own last 20 finished ones |
+| `GET /api/battles/:id` | – | One battle with its rounds |
+| `POST /api/battles/:id/join` | `{ armyId, side }` | Go there and fight on that side |
+
+Everyone sees the players, sizes and rounds of a battle. Unit compositions and losses by type are null unless the player took part. Error codes: `BATTLE_NOT_FOUND`, `OTHER_SIDE` and `ARMY_IN_BATTLE`.
 
 ## 20.8 Research
 
@@ -2892,6 +2996,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Implementation (Milestone 4).** Two private events: `player.building.changed` (a job started or finished, or units moved) and `player.research.changed`. They carry only an id, and the client then loads the new state.
 
 **Implementation (Milestone 5).** Two world events: `world.army.changed` (a new army, new orders or another size) and `world.army.removed`. The first carries the public view, so everyone can draw the army at once. The owner's client then loads the composition, which is never broadcast. Arrival is an ordinary `player.notification`.
+
+**Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed.
 
 # 22. Administration and debugging
 
@@ -3307,6 +3413,15 @@ Acceptance criteria:
 
 Two or more players can fight a persistent battle, reinforce it, retreat and pursue opposing armies, with the results persisting through server restarts.
 
+**Status: complete (2026-12-30).** Delivered:
+- battles that begin where armies meet, with several players per side (13);
+- deterministic rounds with losses in the ledger (14);
+- joining a side, retreat, truces and pursuit (13.4, 15);
+- battles on the map, battle panel and history (17.11);
+- named capitals (7.2).
+
+Encounters are calculated rather than scanned for (13.2). The decisions behind the rules are in the [Milestone 6 plan](milestone-6-plan.md).
+
 ## Milestone 7: Capitals and protection
 
 Implement:
@@ -3491,6 +3606,13 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-30 | M6 | 26, 30.1 | Milestone 6 complete. The question of how to find encounters is settled; new open questions about battles. |
+| 2026-12-30 | M6 | 17.4, 17.6, 17.11 | Battles on the map, battle sheet, battle panel, capital name plates. |
+| 2026-12-30 | M6 | 9.5, 18.4, 18.5, 18.6, 18.9, 20.3, 20.6, 20.7, 21 | Battle tables, `MILITARY_UPDATE`, `BATTLE_LOSSES`, battle, pursuit and naming routes, and events. |
+| 2026-12-30 | M6 | 15 | Moving in a battle is a retreat; losses, truce, turning around; pursuit by interception. |
+| 2026-12-30 | M6 | 14 | Round formula with wounds; values of `GAME_CONFIG.battle`. |
+| 2026-12-30 | M6 | 12.6, 13 | Encounters are calculated instead of scanned; how armies take sides; peace between winners. |
+| 2026-12-30 | M6 | 7.2 | Named capitals. |
 | 2026-12-30 | M5 | 26, 30.1 | Milestone 5 complete. Open question on how to find encounters. |
 | 2026-12-30 | M5 | 17.3, 17.6, 17.10 | Armies on the map, orders, army sheet, pinned resources and the full storage mark. Corrected: the placeholder generator never overwrites existing art. |
 | 2026-12-30 | M5 | 18.5, 18.9, 20.6, 21 | `armies` table, `ARMY_ARRIVAL`, army endpoints and events. |
@@ -3541,7 +3663,8 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
-- **Finding encounters (13, 19.3).** The spec suggests scanning all armies periodically. Because armies move in straight lines at constant speed, the moment two come within range can instead be calculated when an order is given and scheduled as an event. That misses nothing, even when the worker is late or the game runs fast. To be decided in the Milestone 6 plan.
+- **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: garrisons take no part in battles; armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
+- **Hiding in a garrison.** An army beside a barracks or outpost can go inside at any time before a battle begins, and nothing can attack it there. To be settled with sieges in Milestone 7.
 - **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside the rest of the capital mechanics in Milestone 7. Not built yet.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses. In particular, a player who spends everything without building a mine or lumbermill has no income and needs an admin adjustment.

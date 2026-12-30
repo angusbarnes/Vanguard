@@ -15,7 +15,7 @@ Acceptance criterion (spec 26):
 | B1  | How are encounters found?                  | **Calculated, not scanned** (agreed with the owner). Armies move in straight lines at constant speed, so the moment two of them meet has an exact answer. See section 2.                                                           |
 | B2  | When does a battle start?                  | When two armies of different players come within **2 tiles** (the spec's example). There is no choice and no diplomacy. Units inside a garrison are safe and take no part.                                                         |
 | B3  | How is a round calculated?                 | One formula, no luck, no terrain, no capital bonus (Milestone 7). See section 3.                                                                                                                                                   |
-| B4  | How long do battles last?                  | A round every 5 game minutes. Equal armies need several hours; 2 against 1 takes about an hour or two. One number, `damageRate`, controls this.                                                                                    |
+| B4  | How long do battles last?                  | A round every 5 game minutes. 2 against 1 takes about 2 hours, close matches 4, equal armies 11 or more. One number, `damageRate`, controls this.                                                                                  |
 | B5  | Whose side does an arriving army take?     | Its owner's side, if they are already in the battle. Otherwise the side it was ordered to join, or the side against the army it pursues. Otherwise it is hostile to the nearest army there.                                        |
 | B6  | How does an army retreat?                  | Any **move order given in a battle is a retreat**. The destination must be outside the battle. Until it is 2 tiles from the centre it takes damage but deals none. On leaving it loses 5% of its units (at least one, never all).  |
 | B7  | Can a beaten army be caught again at once? | Not for **30 game minutes** after it gets away. Without this, it would be back in battle in the same instant, because the enemy is still next to it.                                                                               |
@@ -29,7 +29,7 @@ Not included: sieges and the capital defence bonus (Milestone 7), alliances, ani
 
 ## 2. Encounters and the military simulation
 
-All of it is one function, `advance(until)`. It holds the armies and battles of a world and repeats:
+All of it is one function, `advanceMilitary(ctx, state, until)`, called `advance` below. It holds the armies and battles of a world and repeats:
 
 1. Find the earliest thing that happens next: an army leaves a battle, armies meet, an army reaches a battle, or a round is due.
 2. If that is later than `until`, stop.
