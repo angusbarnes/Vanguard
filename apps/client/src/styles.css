@@ -396,6 +396,10 @@ input[aria-invalid='true'] {
 .resource-wood {
   background: #8b5a2b;
 }
+.resource-crude_oil {
+  background: #1d1a26;
+  border-color: #e9dfc4;
+}
 .grade {
   font-size: 12px;
   color: var(--muted);

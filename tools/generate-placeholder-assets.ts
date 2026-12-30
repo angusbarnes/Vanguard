@@ -3,15 +3,16 @@
  *
  *   pnpm assets:placeholder
  *
- * Outputs (overwritten):
+ * Outputs (files that already exist are skipped, so real art is never overwritten):
  *   apps/client/public/assets/tiles/terrain.png     one 32x32 tile per terrain
  *   apps/client/public/assets/icons/resources.png   one 16x16 icon per resource
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
- * To use real art, replace the PNGs and edit manifest.json; there is no need
- * to run this script again (it would overwrite them).
+ * To use real art, replace the PNGs and edit manifest.json. To regenerate a
+ * placeholder sheet after adding a definition, delete that sheet and
+ * manifest.json first, since the frame numbers may change.
  */
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -90,6 +91,7 @@ const resourceColours: Record<string, string> = {
   copper: '#d97a3a',
   gold: '#f2c94c',
   wood: '#8b5a2b',
+  crude_oil: '#1d1a26',
 };
 
 function skipIfExists(path: string) {
@@ -137,7 +139,13 @@ RESOURCE_DEFINITIONS.forEach((resource, i) => {
   const ox = i * ICON;
   const colour = resourceColours[resource.id] ?? '#ff00ff';
   iconSheet.fillCircle(ox + 8, 8, 7, hex('#1b1a12'));
-  if (resource.category === 'organic') {
+  if (resource.id === 'crude_oil') {
+    // A dark drop on a pale disc, so that it stands out against water.
+    iconSheet.fillCircle(ox + 8, 8, 6, hex('#e9dfc4'));
+    iconSheet.fillTriangle(ox + 5, 9, ox + 8, 3, ox + 11, 9, hex(colour));
+    iconSheet.fillCircle(ox + 8, 10, 3, hex(colour));
+    iconSheet.set(ox + 7, 10, hex('#8d86a8'));
+  } else if (resource.category === 'organic') {
     iconSheet.fillCircle(ox + 8, 8, 6, hex(colour));
     iconSheet.fillCircle(ox + 8, 8, 3, hex('#c8955a'));
     iconSheet.fillCircle(ox + 8, 8, 1.5, hex(colour));
@@ -167,6 +175,18 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 10, 16, 12, 12, hex('#6b4a2b'));
     c.fillRect(ox + 12, 18, 8, 10, hex('#15120f'));
     c.fillRect(ox + 9, 14, 14, 2, hex('#8b5a2b'));
+  },
+  rig: (c, ox) => {
+    // Legs in the water, a platform, a derrick and a cabin that hides the deposit icon.
+    for (const x of [6, 14, 23]) c.fillRect(ox + x, 21, 3, 9, hex('#2b2620'));
+    c.fillRect(ox + 3, 18, 26, 5, hex('#2b2620'));
+    c.fillRect(ox + 4, 19, 24, 3, hex('#d9a441'));
+    c.fillRect(ox + 9, 8, 18, 10, hex('#2b2620'));
+    c.fillRect(ox + 10, 9, 16, 9, hex('#7d8a94'));
+    c.fillRect(ox + 21, 12, 3, 3, hex('#f2d98a'));
+    c.fillTriangle(ox + 6, 18, ox + 13, 2, ox + 20, 18, hex('#2b2620'));
+    c.fillTriangle(ox + 8, 18, ox + 13, 6, ox + 18, 18, hex('#c4513c'));
+    for (const y of [10, 14]) c.fillRect(ox + 8, y, 10, 1, hex('#2b2620'));
   },
   lumbermill: (c, ox) => {
     c.fillRect(ox + 4, 14, 19, 14, hex('#2b2620'));
