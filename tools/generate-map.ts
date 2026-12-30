@@ -2,7 +2,7 @@
  * Generates a world map and writes it as a Tiled map that references
  * maps/<key>/terrain.tsj (create that first with `pnpm assets:placeholder`).
  *
- *   pnpm map:generate [--key alpha-world] [--width 64] [--height 64] [--seed <n|text>]
+ *   pnpm map:generate [--key alpha-world] [--width 128] [--height 128] [--seed <n|text>]
  *
  * The output can be opened and hand-edited in Tiled, then imported with
  * `pnpm world:import`. Generation is deterministic: the default seed is derived
@@ -15,8 +15,8 @@ import { parseSeed, writeGeneratedMap } from './map-file';
 const { values } = parseArgs({
   options: {
     key: { type: 'string', default: 'alpha-world' },
-    width: { type: 'string', default: '64' },
-    height: { type: 'string', default: '64' },
+    width: { type: 'string', default: '128' },
+    height: { type: 'string', default: '128' },
     seed: { type: 'string' },
   },
 });

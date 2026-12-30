@@ -74,7 +74,7 @@ describe('world import', () => {
 
   it('imports the committed Alpha World map file', async () => {
     const result = await importWorldFromFile(t.ctx.db, t.ctx.definitions, { key: 'alpha-world' });
-    expect(result?.tiles).toBe(64 * 64);
+    expect(result?.tiles).toBe(128 * 128);
     const [world] = await t.ctx.db.select().from(worlds).where(eq(worlds.key, 'alpha-world'));
     expect(world?.name).toBe('Alpha World');
     // Second call with onlyIfMissing is a no-op.

@@ -56,7 +56,7 @@ async function reset(): Promise<void> {
   const definitions = loadDefaultDefinitions();
   if (newMap) {
     const seed = values.seed ? parseSeed(values.seed) : randomInt(2 ** 32);
-    const size = mapFileSize(key) ?? { width: 64, height: 64 };
+    const size = mapFileSize(key) ?? { width: 128, height: 128 };
     writeGeneratedMap(definitions, { key, ...size, seed });
     console.log(`Generated a ${size.width}x${size.height} map from seed ${seed}.`);
   }
