@@ -192,7 +192,7 @@ describe('changing armies', () => {
 
     expect((await transfer(ref(second), ref(first), 7)).statusCode).toBe(200);
     expect(await sizes()).toEqual({ 1: 15 });
-    expect((await mustCreate(barracks, 5)).number).toBe(3); // Numbers are not reused.
+    expect((await mustCreate(barracks, 5)).number).toBe(2); // Free again.
   });
 
   it('refuses what makes no sense', async () => {

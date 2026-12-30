@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { earnsTrophy, largestForces } from './forces';
+import { earnsTrophy, largestForces, lowestFreeNumber } from './forces';
 
 const sideOf = (armyId: string) => (armyId.startsWith('a') ? 1 : 2);
 const forces = (...rounds: [Record<string, number>, [number, number]][]) =>
@@ -38,4 +38,10 @@ it('gives trophies only if both sides were large enough', () => {
   const n = registry.config.battle.trophyMinimumForce;
   expect(earnsTrophy(registry, [n, n])).toBe(true);
   expect(earnsTrophy(registry, [100, n - 1])).toBe(false);
+});
+
+it('gives a new army the lowest number that is free', () => {
+  expect(lowestFreeNumber([])).toBe(1);
+  expect(lowestFreeNumber([1, 2])).toBe(3);
+  expect(lowestFreeNumber([4, 1, 3])).toBe(2);
 });

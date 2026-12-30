@@ -1,10 +1,11 @@
-import { and, eq, inArray, max } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { armies, buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   addUnits,
   assetName,
   distanceBetween,
   isMoving,
+  lowestFreeNumber,
   positionAt,
   removeArmy,
   standingAt,
@@ -195,22 +196,28 @@ async function insertArmy(
   return army;
 }
 
-/** Adds the row and the account of an army, with the owner's next number. */
+/** Adds the row and the account of an army, with the lowest number that the owner has free. */
 export async function insertArmyRow(
   tx: Transaction,
   { records, worldId }: Military,
   army: Omit<typeof armies.$inferInsert, 'worldId' | 'number' | 'inventoryAccountId'>,
 ): Promise<ArmyRecord> {
-  const [last] = await tx
-    .select({ number: max(armies.number) })
+  const active = await tx
+    .select({ number: armies.number })
     .from(armies)
-    .where(and(eq(armies.worldId, worldId), eq(armies.ownerPlayerId, army.ownerPlayerId)));
+    .where(
+      and(
+        eq(armies.worldId, worldId),
+        eq(armies.ownerPlayerId, army.ownerPlayerId),
+        eq(armies.status, 'active'),
+      ),
+    );
   const [created] = await tx
     .insert(armies)
     .values({
       ...army,
       worldId,
-      number: (last?.number ?? 0) + 1,
+      number: lowestFreeNumber(active.map((a) => a.number)),
       inventoryAccountId: await createArmyAccount(tx, worldId),
     })
     .returning({ id: armies.id });

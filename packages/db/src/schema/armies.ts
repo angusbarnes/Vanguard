@@ -7,7 +7,7 @@ import {
   pgTable,
   smallint,
   timestamp,
-  unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { assetAccounts } from './assets';
@@ -40,7 +40,7 @@ export const armies = pgTable(
     ownerPlayerId: uuid('owner_player_id')
       .notNull()
       .references(() => players.id),
-    /** Counts up per player and is never reused: "Army 3". */
+    /** Its name, "Army 3": the lowest one free among the owner's active armies. */
     number: integer('number').notNull(),
     /** Holds the units. */
     inventoryAccountId: uuid('inventory_account_id')
@@ -73,7 +73,10 @@ export const armies = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('armies_number_unique').on(t.worldId, t.ownerPlayerId, t.number),
+    // A disbanded army gives its number back.
+    uniqueIndex('armies_number_unique')
+      .on(t.worldId, t.ownerPlayerId, t.number)
+      .where(sql`${t.status} = 'active'`),
     check('armies_arrive_after_departure', sql`${t.arrivalAt} >= ${t.departureAt}`),
     check(
       'armies_target_has_order',

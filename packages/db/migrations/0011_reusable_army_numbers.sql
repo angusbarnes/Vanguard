@@ -1,0 +1,2 @@
+ALTER TABLE "armies" DROP CONSTRAINT "armies_number_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "armies_number_unique" ON "armies" USING btree ("world_id","owner_player_id","number") WHERE "armies"."status" = 'active';
