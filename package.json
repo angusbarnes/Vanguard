@@ -18,6 +18,7 @@
     "format:check": "prettier --check .",
     "assets:placeholder": "tsx tools/generate-placeholder-assets.ts",
     "map:generate": "tsx tools/generate-map.ts",
+    "reset": "tsx --env-file-if-exists=.env tools/reset.ts",
     "db:generate": "pnpm --filter @vanguard/db generate",
     "db:migrate": "pnpm --filter @vanguard/db migrate",
     "db:seed": "pnpm --filter @vanguard/server seed",

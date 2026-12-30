@@ -45,8 +45,7 @@ export class WorldInUseError extends Error {
   constructor(key: string) {
     super(
       `World "${key}" contains player assets and cannot be replaced. ` +
-        'To start over in development, recreate the database: "docker compose down -v", ' +
-        '"docker compose up -d db", "pnpm db:migrate", "pnpm db:seed" (this deletes all accounts).',
+        'To start over in development, run "pnpm reset" (this deletes all accounts and progress).',
     );
     this.name = 'WorldInUseError';
   }

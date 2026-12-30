@@ -8,18 +8,10 @@
  * `pnpm world:import`. Generation is deterministic: the default seed is derived
  * from the map key, so re-running reproduces the same map.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import {
-  generateWorldMap,
-  loadDefaultDefinitions,
-  seedFromString,
-  toTiledMap,
-} from '@vanguard/game-engine';
+import { loadDefaultDefinitions } from '@vanguard/game-engine';
+import { parseSeed, writeGeneratedMap } from './map-file';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
   options: {
     key: { type: 'string', default: 'alpha-world' },
@@ -29,34 +21,13 @@ const { values } = parseArgs({
   },
 });
 
-const key = values.key;
 const width = Number(values.width);
 const height = Number(values.height);
-const seedText = values.seed ?? key;
-const seed = /^\d+$/.test(seedText) ? Number(seedText) : seedFromString(seedText);
-
-const tilesetPath = resolve(ROOT, 'maps', key, 'terrain.tsj');
-const tileset = JSON.parse(readFileSync(tilesetPath, 'utf8')) as {
-  tilewidth: number;
-  tileheight: number;
-  tiles: { id: number; properties?: { name: string; value: unknown }[] }[];
-};
-const terrainTileIds: Record<string, number> = {};
-for (const tile of tileset.tiles) {
-  const terrain = tile.properties?.find((p) => p.name === 'terrain')?.value;
-  if (typeof terrain === 'string') terrainTileIds[terrain] = tile.id;
-}
-
-const registry = loadDefaultDefinitions();
-const map = generateWorldMap({ width, height, seed }, registry);
-const tiled = toTiledMap(map, {
-  tileWidth: tileset.tilewidth,
-  tileHeight: tileset.tileheight,
-  tilesetSource: 'terrain.tsj',
-  terrainTileIds,
-  properties: { generator: 'vanguard', seed },
+const seed = parseSeed(values.seed ?? values.key);
+const { file, deposits } = writeGeneratedMap(loadDefaultDefinitions(), {
+  key: values.key,
+  width,
+  height,
+  seed,
 });
-
-const out = resolve(ROOT, 'maps', key, `${key}.tmj`);
-writeFileSync(out, `${JSON.stringify(tiled)}\n`);
-console.log(`Wrote ${out} (${width}x${height}, seed ${seed}, ${map.deposits.length} deposits).`);
+console.log(`Wrote ${file} (${width}x${height}, seed ${seed}, ${deposits} deposits).`);
