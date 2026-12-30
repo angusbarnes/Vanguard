@@ -36,6 +36,15 @@ export const RESEARCH_DEFINITIONS = [
     productionBonus: null,
   },
   {
+    id: 'petrochemicals',
+    name: 'Petrochemical Manufacturing',
+    description: 'The first step towards your Saudi-Maxing Dreams',
+    points: 80,
+    cost: { copper: 80, gold: 100, crude_oil: 300 },
+    prerequisites: [],
+    productionBonus: null,
+  },
+  {
     id: 'cavalry_training',
     name: 'Cavalry Training',
     description: 'Teaches your barracks to train mounted troops.',
