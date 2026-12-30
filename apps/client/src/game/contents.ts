@@ -1,4 +1,10 @@
-import { accrueProduction, splitContents, storageFullAt, workedUntil } from '@vanguard/game-engine';
+import {
+  accrueProduction,
+  recipesFor,
+  splitContents,
+  storageFullAt,
+  workedUntil,
+} from '@vanguard/game-engine';
 import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
 import { buildingDefinition, definitions } from './definitions';
 
@@ -10,9 +16,16 @@ export const workedAt = (building: PublicBuilding, now: number): number =>
     now,
   );
 
-/** Whether it stands still until it is repaired. */
-export const isStopped = (building: PublicBuilding): boolean =>
-  workedAt(building, Infinity) < Infinity;
+/** Whether its work stands still until it is repaired. Some buildings only house units. */
+export function isStopped(building: PublicBuilding): boolean {
+  const definition = buildingDefinition(building.buildingType);
+  const works =
+    definition &&
+    (definition.production ||
+      definition.research ||
+      recipesFor(definitions, building.buildingType).length > 0);
+  return !!works && workedAt(building, Infinity) < Infinity;
+}
 
 /** What is left of a building, from 0 to 1. */
 export const healthOf = (building: PublicBuilding): number =>
