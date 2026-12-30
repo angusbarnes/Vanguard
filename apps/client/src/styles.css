@@ -377,29 +377,6 @@ input[aria-invalid='true'] {
 .deposit-name {
   flex: 1;
 }
-.resource-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1px solid #1b1a12;
-  background: var(--muted);
-}
-.resource-iron {
-  background: #9aa3ad;
-}
-.resource-copper {
-  background: #d97a3a;
-}
-.resource-gold {
-  background: #f2c94c;
-}
-.resource-wood {
-  background: #8b5a2b;
-}
-.resource-crude_oil {
-  background: #1d1a26;
-  border-color: #e9dfc4;
-}
 .grade {
   font-size: 12px;
   color: var(--muted);
@@ -414,7 +391,7 @@ input[aria-invalid='true'] {
   position: absolute;
   top: 12px;
   left: 12px;
-  width: 380px;
+  width: 420px;
   max-height: calc(100% - 74px);
   overflow-y: auto;
   background: var(--panel);
@@ -443,6 +420,23 @@ input[aria-invalid='true'] {
 .data-table th {
   padding: 6px 8px 6px 0;
   border-bottom: 1px solid var(--panel-border);
+}
+.data-table .link {
+  white-space: nowrap;
+}
+.data-table .numeric {
+  text-align: right;
+}
+.data-table .table-section {
+  padding-top: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.warn {
+  color: var(--warn);
+}
+.side-panel .tabs {
+  margin: 8px 0 12px;
 }
 .data-table td:last-child {
   padding-right: 0;
@@ -503,8 +497,12 @@ button.small {
   align-items: center;
   gap: 6px;
 }
-.resource-dot {
+.asset-icon {
   display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
 }
 .amount-list {
   display: inline-flex;
@@ -539,6 +537,42 @@ button.small {
 }
 .build-footer {
   margin-top: 6px;
+}
+.recipe-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.recipe-result {
+  display: inline-flex;
+  gap: 10px;
+}
+form.inline-form {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.inline-form input {
+  width: 68px;
+  font-size: 13px;
+  padding: 4px 6px;
+}
+.not-possible {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.not-possible summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.not-possible li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.not-possible ul {
+  margin-top: 8px;
 }
 select {
   font: inherit;
@@ -606,6 +640,10 @@ progress {
   .hover-readout,
   .nav-item.upcoming {
     display: none;
+  }
+  .resource-bar {
+    flex-wrap: wrap;
+    gap: 4px 14px;
   }
   .hud {
     flex-wrap: wrap;

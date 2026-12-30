@@ -1,4 +1,4 @@
-import { loadDefaultDefinitions } from '@vanguard/game-engine';
+import { assetName as fungibleName, loadDefaultDefinitions } from '@vanguard/game-engine';
 import type { TerrainDefinition } from '@vanguard/shared';
 
 /**
@@ -16,11 +16,13 @@ export const gradeDefinition = (id: string) => definitions.abundanceGrades.get(i
 export const gradeName = (id: string) => definitions.abundanceGrades.get(id)?.name ?? id;
 export const buildingDefinition = (id: string) => definitions.buildings.get(id);
 export const buildingName = (id: string) => definitions.buildings.get(id)?.name ?? id;
-/** Name of any asset, whether a resource or a building. */
+export const researchName = (id: string) => definitions.research.get(id)?.name ?? id;
+/** Name of any asset: resource, item, unit or building. */
 export const assetName = (id: string) =>
-  definitions.resources.get(id)?.name ?? definitions.buildings.get(id)?.name ?? id;
+  definitions.buildings.get(id)?.name ?? fungibleName(definitions, id);
 
 export const RESOURCE_IDS = [...definitions.resources.keys()];
+export const ITEM_IDS = [...definitions.items.keys()];
 
 export const CONSTRUCTION_POLICY_LABEL: Record<TerrainDefinition['constructionPolicy'], string> = {
   general: 'Most buildings can be built here',

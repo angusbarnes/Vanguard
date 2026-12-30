@@ -9,6 +9,9 @@ import type {
   OwnedBuilding,
   PublicBuilding,
   RealtimeEvent,
+  ResearchResponse,
+  StartJobRequest,
+  TransferUnitsRequest,
 } from '@vanguard/shared';
 import * as gameApi from '../api/game';
 import { fetchWorldBuildings } from '../api/world';
@@ -30,10 +33,15 @@ export interface GameState {
   worldBuildings: readonly PublicBuilding[];
   ownBuildings: readonly OwnedBuilding[];
   freeConstructions: readonly string[];
+  /** Null until loaded. */
+  research: ResearchResponse | null;
   toasts: readonly Toast[];
   build: (request: ConstructBuildingRequest) => Promise<void>;
   collect: (buildingId: string) => Promise<void>;
   collectAll: (capitalId?: string) => Promise<void>;
+  startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
+  transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
+  startResearch: (researchId: string) => Promise<void>;
 }
 
 const TOAST_MS = 5_000;
@@ -69,12 +77,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [clock, setClock] = useState<GameClock | null>(null);
   const [balances, setBalances] = useState<AssetBalances>({});
   const [own, setOwn] = useState<BuildingListResponse>(NO_BUILDINGS);
+  const [research, setResearch] = useState<ResearchResponse | null>(null);
   const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
   const latestOwn = useLatest();
   const latestWorld = useLatest();
   const latestAssets = useLatest();
+  const latestResearch = useLatest();
 
   const notify = useCallback((message: string) => {
     const id = nextToastId.current++;
@@ -94,6 +104,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestWorld],
   );
 
+  const refreshResearch = useCallback(
+    () => latestResearch(gameApi.fetchResearch, setResearch).catch(console.warn),
+    [latestResearch],
+  );
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
       case 'session.ready':
@@ -101,6 +116,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         setClock(toLocalClock(payload.clock));
         void refreshOwn();
         void refreshWorld();
+        void refreshResearch();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
       case 'world.clock.changed':
@@ -110,12 +126,22 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void latestAssets(async () => payload.balances, setBalances);
         void refreshOwn();
         return;
+      case 'player.building.changed':
+        void refreshOwn();
+        return;
+      case 'player.research.changed':
+        void refreshResearch();
+        void refreshOwn(); // Production rates may have changed.
+        return;
       case 'world.building.created':
       case 'world.building.completed':
         setWorldBuildings((all) => [...all.filter((b) => b.id !== payload.id), payload]);
         // Also discards any world refresh still in flight, which may predate this event.
         void refreshWorld();
-        if (payload.ownerId === playerId) void refreshOwn();
+        if (payload.ownerId === playerId) {
+          void refreshOwn();
+          void refreshResearch(); // It may be a university.
+        }
         return;
       case 'player.notification':
         notify(payload.message);
@@ -142,8 +168,20 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       collect: async (id: string) => reportCollection(await gameApi.collectFromBuilding(id)),
       collectAll: async (capitalId?: string) =>
         reportCollection(await gameApi.collectFromAll(capitalId)),
+      startJob: async (buildingId: string, request: StartJobRequest) => {
+        setBalances((await gameApi.startJob(buildingId, request)).balances);
+        await refreshOwn();
+      },
+      transferUnits: async (buildingId: string, request: TransferUnitsRequest) => {
+        await gameApi.transferUnits(buildingId, request);
+        await refreshOwn();
+      },
+      startResearch: async (researchId: string) => {
+        setBalances((await gameApi.startResearch(researchId)).balances);
+        await refreshResearch();
+      },
     };
-  }, [notify, refreshOwn]);
+  }, [notify, refreshOwn, refreshResearch]);
 
   return {
     connection,
@@ -152,6 +190,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     worldBuildings,
     ownBuildings: own.buildings,
     freeConstructions: own.freeConstructions,
+    research,
     toasts,
     ...commands,
   };

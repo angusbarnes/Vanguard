@@ -7,7 +7,7 @@ import { formatDuration, minutesToMs } from '../game/format';
 import type { WorldMapData } from '../game/map/WorldMapData';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
-import { AmountList } from './Assets';
+import { AmountList, AssetIcon } from './Assets';
 
 interface BuildMenuProps {
   tile: TileCoordinate;
@@ -18,44 +18,61 @@ interface BuildMenuProps {
 
 /** What can be built on an empty tile, and why not. */
 export function BuildMenu(props: BuildMenuProps) {
+  const plans = [...definitions.buildings.values()].map((definition) => ({
+    definition,
+    ...planPlacement(definition, props),
+  }));
+  const possible = plans.filter((p) => p.result.ok);
+  const impossible = plans.filter((p) => !p.result.ok);
   return (
-    <ul className="build-menu">
-      {[...definitions.buildings.values()].map((definition) => (
-        <BuildOption key={definition.id} definition={definition} {...props} />
-      ))}
-    </ul>
+    <>
+      <ul className="build-menu">
+        {possible.map(({ definition, deposits }) => (
+          <BuildOption key={definition.id} definition={definition} options={deposits} {...props} />
+        ))}
+      </ul>
+      {impossible.length > 0 && (
+        <details className="not-possible" open={possible.length === 0}>
+          <summary>Not possible here ({impossible.length})</summary>
+          <ul className="build-menu">
+            {impossible.map(({ definition, result }) => (
+              <li key={definition.id}>
+                <span className="amount">
+                  <AssetIcon id={definition.id} />
+                  {definition.name}
+                </span>
+                {!result.ok && <span className="muted">{result.message}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 
 const depositKey = (d: DepositRef) => `${d.x},${d.y},${d.resourceId}`;
 
-function BuildOption({
-  definition,
-  tile,
-  world,
-  game,
-  playerId,
-}: BuildMenuProps & { definition: BuildingDefinition }) {
-  const { busy, error, run } = useCommand();
-  const [chosenKey, setChosenKey] = useState<string | null>(null);
-
+/** Checks the placement rules, and lists the free deposits the building could work, best first. */
+function planPlacement(
+  definition: BuildingDefinition,
+  { tile, world, game, playerId }: BuildMenuProps,
+) {
   // Rival lumbermills are not known to be using a deposit; the server will say so.
   const inUse = new Set(game.ownBuildings.map((b) => b.deposit && depositKey(b.deposit)));
-  const deposits = world
+  const nearby = world
     .depositsNear(tile.x, tile.y, definition.placement.deposit?.range ?? 0)
     .map((d) => ({ ...d, inUse: inUse.has(depositKey(d)) }));
-  const options = bestFirst(definition, workableDeposits(definition, tile, deposits)).filter(
+  const deposits = bestFirst(definition, workableDeposits(definition, tile, nearby)).filter(
     (d) => !d.inUse,
   );
-  const deposit = options.find((d) => depositKey(d) === chosenKey) ?? options[0] ?? null;
-
-  const placement = validatePlacement(
+  const result = validatePlacement(
     {
       definition,
       tile: { ...tile, terrainId: world.terrainAt(tile.x, tile.y) ?? '' },
       tileOccupied: false,
-      chosenDeposit: deposit,
-      deposits,
+      chosenDeposit: deposits[0] ?? null,
+      deposits: nearby,
       rivalCapitals: game.worldBuildings.flatMap((b) => {
         const effects = buildingDefinition(b.buildingType)?.effects;
         return effects && b.ownerId !== playerId && b.status === 'active'
@@ -65,71 +82,83 @@ function BuildOption({
     },
     definitions,
   );
+  return { result, deposits };
+}
+
+function BuildOption({
+  definition,
+  options,
+  tile,
+  game,
+}: BuildMenuProps & {
+  definition: BuildingDefinition;
+  options: (PositionedDeposit & { inUse: boolean })[];
+}) {
+  const { busy, error, run } = useCommand();
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const deposit = options.find((d) => depositKey(d) === chosenKey) ?? options[0] ?? null;
   const profile = productionProfile(definitions, definition, deposit);
   const free = game.freeConstructions.includes(definition.id);
   const { cost, durationMinutes } = definition.construction;
   const affordable = free || Object.entries(cost).every(([id, n]) => (game.balances[id] ?? 0) >= n);
 
   return (
-    <li className={placement.ok ? 'build-option' : 'build-option unavailable'}>
+    <li className="build-option">
       <div className="build-heading">
-        <strong>{definition.name}</strong>
+        <span className="amount">
+          <AssetIcon id={definition.id} size={24} />
+          <strong>{definition.name}</strong>
+        </span>
         <span className="muted">
           {free ? 'Instant' : formatDuration(minutesToMs(durationMinutes))}
         </span>
       </div>
-      {!placement.ok ? (
-        <p className="muted">{placement.message}</p>
-      ) : (
-        <>
-          <p className="muted">{definition.description}</p>
-          {options.length > 1 && deposit && (
-            <label>
-              Deposit
-              <select value={depositKey(deposit)} onChange={(e) => setChosenKey(e.target.value)}>
-                {options.map((d) => (
-                  <option key={depositKey(d)} value={depositKey(d)}>
-                    {resourceName(d.resourceId)}, {gradeName(d.abundanceGradeId).toLowerCase()}
-                    {(d.x !== tile.x || d.y !== tile.y) && ` at (${d.x}, ${d.y})`}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {profile && (
-            <p className="note">
-              {profile.ratePerHour} {resourceName(profile.assetId).toLowerCase()}/hour, stores{' '}
-              {profile.capacity}
-            </p>
-          )}
-          <div className="build-footer">
-            {free ? (
-              <span className="grade-rich">Your first is free</span>
-            ) : (
-              <AmountList amounts={cost} balances={game.balances} />
-            )}
-            <button
-              type="button"
-              disabled={busy || !affordable}
-              title={affordable ? undefined : 'Not enough resources'}
-              onClick={() =>
-                run(() =>
-                  game.build({
-                    buildingType: definition.id,
-                    ...tile,
-                    ...(deposit && {
-                      deposit: { x: deposit.x, y: deposit.y, resourceId: deposit.resourceId },
-                    }),
-                  }),
-                )
-              }
-            >
-              {free ? 'Found' : 'Build'}
-            </button>
-          </div>
-          {error && <p className="form-error">{error}</p>}
-        </>
+      <p className="muted">{definition.description}</p>
+      {options.length > 1 && deposit && (
+        <label>
+          Deposit
+          <select value={depositKey(deposit)} onChange={(e) => setChosenKey(e.target.value)}>
+            {options.map((d) => (
+              <option key={depositKey(d)} value={depositKey(d)}>
+                {resourceName(d.resourceId)}, {gradeName(d.abundanceGradeId).toLowerCase()}
+                {(d.x !== tile.x || d.y !== tile.y) && ` at (${d.x}, ${d.y})`}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
+      {profile && (
+        <p className="note">
+          {profile.ratePerHour} {resourceName(profile.assetId).toLowerCase()}/hour, stores{' '}
+          {profile.capacity}
+        </p>
+      )}
+      <div className="build-footer">
+        {free ? (
+          <span className="grade-rich">Your first is free</span>
+        ) : (
+          <AmountList amounts={cost} balances={game.balances} />
+        )}
+        <button
+          type="button"
+          disabled={busy || !affordable}
+          title={affordable ? undefined : 'Not enough resources'}
+          onClick={() =>
+            run(() =>
+              game.build({
+                buildingType: definition.id,
+                ...tile,
+                ...(deposit && {
+                  deposit: { x: deposit.x, y: deposit.y, resourceId: deposit.resourceId },
+                }),
+              }),
+            )
+          }
+        >
+          {free ? 'Found' : 'Build'}
+        </button>
+      </div>
+      {error && <p className="form-error">{error}</p>}
     </li>
   );
 }

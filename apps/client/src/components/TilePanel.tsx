@@ -9,7 +9,7 @@ import {
 } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
 import type { GameState } from '../state/useGame';
-import { ResourceDot } from './Assets';
+import { AssetIcon } from './Assets';
 import { BuildingDetails } from './BuildingDetails';
 import { BuildMenu } from './BuildMenu';
 
@@ -61,7 +61,7 @@ export function TilePanel({ tile, world, game, playerId, onClose }: TilePanelPro
           <ul className="deposit-list">
             {deposits.map((d) => (
               <li key={d.resourceId}>
-                <ResourceDot id={d.resourceId} />
+                <AssetIcon id={d.resourceId} />
                 <span className="deposit-name">{resourceName(d.resourceId)}</span>
                 <span className={`grade grade-${d.abundanceGradeId}`}>
                   {gradeName(d.abundanceGradeId)} ×

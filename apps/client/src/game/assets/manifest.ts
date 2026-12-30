@@ -17,6 +17,9 @@ export const assetManifestSchema = z.object({
   tileSize: z.number().int().positive(),
   terrain: sheetSchema,
   resources: sheetSchema,
+  /** Icons for the interface; the map does not draw these yet. */
+  items: sheetSchema,
+  units: sheetSchema,
   /** One frame per building type, plus CONSTRUCTION_FRAME. */
   buildings: sheetSchema,
 });

@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { CurrentPlayer } from '@vanguard/shared';
 import { ResourceBar } from '../components/Assets';
-import { BuildingsPanel } from '../components/BuildingsPanel';
-import { EconomyPanel } from '../components/EconomyPanel';
 import { GameClockDisplay } from '../components/GameClockDisplay';
+import { InventoryPanel } from '../components/InventoryPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
+import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
@@ -185,10 +185,10 @@ function WorldView({ world, game, playerId, section, onClosePanel }: WorldViewPr
           onReset={() => bridge.emit('view.reset', undefined)}
         />
       </div>
-      {section === 'buildings' && (
-        <BuildingsPanel game={game} onShowTile={selectTile} onClose={onClosePanel} />
+      {section === 'inventory' && (
+        <InventoryPanel game={game} onShowTile={selectTile} onClose={onClosePanel} />
       )}
-      {section === 'economy' && <EconomyPanel balances={game.balances} onClose={onClosePanel} />}
+      {section === 'research' && <ResearchPanel game={game} onClose={onClosePanel} />}
       {selected && (
         <TilePanel
           key={`${selected.x},${selected.y}`}

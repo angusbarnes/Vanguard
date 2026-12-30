@@ -1,12 +1,18 @@
 import type {
   AssetAmounts,
+  BuildingCommandResponse,
   BuildingListResponse,
   ClockState,
   CollectResponse,
   ConstructBuildingRequest,
   ConstructBuildingResponse,
   PlayerAssetsResponse,
+  ResearchResponse,
+  StartJobRequest,
+  StartResearchResponse,
   TransactionsResponse,
+  TransferUnitsRequest,
+  TransferUnitsResponse,
   UpdateClockRequest,
 } from '@vanguard/shared';
 import { apiRequest } from './http';
@@ -30,6 +36,17 @@ export const collectFromBuilding = (id: string, assets?: AssetAmounts) =>
 /** Collects everywhere, or only within range of one capital. */
 export const collectFromAll = (capitalId?: string) =>
   apiRequest<CollectResponse>('POST', '/api/buildings/collect-all', capitalId ? { capitalId } : {});
+
+export const startJob = (buildingId: string, request: StartJobRequest) =>
+  apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/jobs`, request);
+
+export const transferUnits = (buildingId: string, request: TransferUnitsRequest) =>
+  apiRequest<TransferUnitsResponse>('POST', `/api/buildings/${buildingId}/transfer-units`, request);
+
+export const fetchResearch = () => apiRequest<ResearchResponse>('GET', '/api/research');
+
+export const startResearch = (researchId: string) =>
+  apiRequest<StartResearchResponse>('POST', '/api/research/start', { researchId });
 
 /** Administrators only. */
 export const updateClock = (change: UpdateClockRequest) =>

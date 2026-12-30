@@ -27,6 +27,24 @@
       "crude_oil": 4
     }
   },
+  "items": {
+    "image": "icons/items.png",
+    "frameWidth": 16,
+    "frameHeight": 16,
+    "frames": {
+      "fuel": 0
+    }
+  },
+  "units": {
+    "image": "icons/units.png",
+    "frameWidth": 16,
+    "frameHeight": 16,
+    "frames": {
+      "infantry": 0,
+      "cavalry": 1,
+      "tank": 2
+    }
+  },
   "buildings": {
     "image": "buildings/buildings.png",
     "frameWidth": 32,
@@ -36,7 +54,11 @@
       "mine": 1,
       "rig": 2,
       "lumbermill": 3,
-      "under_construction": 4
+      "university": 4,
+      "factory": 5,
+      "barracks": 6,
+      "outpost": 7,
+      "under_construction": 8
     }
   }
 }

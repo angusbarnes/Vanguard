@@ -72,7 +72,7 @@ export function validatePlacement(
   ) {
     return fail(
       'TERRAIN_NOT_ALLOWED',
-      `A ${definition.name.toLowerCase()} cannot be built on ${terrain?.name.toLowerCase() ?? 'this terrain'}.`,
+      `${definition.name} cannot be built on ${terrain?.name.toLowerCase() ?? 'this terrain'}.`,
     );
   }
 

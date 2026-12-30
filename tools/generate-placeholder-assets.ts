@@ -6,6 +6,8 @@
  * Outputs (files that already exist are skipped, so real art is never overwritten):
  *   apps/client/public/assets/tiles/terrain.png     one 32x32 tile per terrain
  *   apps/client/public/assets/icons/resources.png   one 16x16 icon per resource
+ *   apps/client/public/assets/icons/items.png       one 16x16 icon per manufactured item
+ *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
@@ -17,7 +19,13 @@
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, TERRAIN_DEFINITIONS } from '@vanguard/shared';
+import {
+  BUILDING_DEFINITIONS,
+  ITEM_DEFINITIONS,
+  RESOURCE_DEFINITIONS,
+  TERRAIN_DEFINITIONS,
+  UNIT_DEFINITIONS,
+} from '@vanguard/shared';
 import { createRandom } from '@vanguard/game-engine';
 import { hex, PixelCanvas, type Rgba } from './png';
 
@@ -157,6 +165,73 @@ RESOURCE_DEFINITIONS.forEach((resource, i) => {
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/icons/resources.png'), iconSheet);
 
+// --- Item and unit icons ---
+type IconPainter = (c: PixelCanvas, ox: number) => void;
+const INK = hex('#1b1a12');
+
+const itemPainters: Record<string, IconPainter> = {
+  fuel: (c, ox) => {
+    // A jerrycan.
+    c.fillRect(ox + 3, 4, 10, 11, INK);
+    c.fillRect(ox + 4, 5, 8, 9, hex('#c4513c'));
+    c.fillRect(ox + 4, 1, 4, 3, INK);
+    c.fillRect(ox + 9, 2, 4, 2, INK);
+    for (let i = 0; i < 6; i++) {
+      c.set(ox + 5 + i, 7 + i, hex('#e88a72'));
+      c.set(ox + 10 - i, 7 + i, hex('#e88a72'));
+    }
+  },
+};
+
+const unitPainters: Record<string, IconPainter> = {
+  infantry: (c, ox) => {
+    c.fillRect(ox + 4, 7, 8, 8, INK);
+    c.fillRect(ox + 5, 8, 6, 7, hex('#5f7f4a'));
+    c.fillCircle(ox + 8, 5, 3.5, INK);
+    c.fillCircle(ox + 8, 5, 2.5, hex('#e0b48c'));
+    c.fillRect(ox + 5, 1, 6, 3, hex('#465f36'));
+    c.fillRect(ox + 12, 2, 1, 12, hex('#c9bfa8'));
+  },
+  cavalry: (c, ox) => {
+    // A horse's head.
+    c.fillRect(ox + 5, 6, 7, 9, INK);
+    c.fillTriangle(ox + 1, 9, ox + 9, 1, ox + 12, 9, INK);
+    c.fillRect(ox + 6, 7, 5, 8, hex('#a8733f'));
+    c.fillTriangle(ox + 3, 8, ox + 9, 3, ox + 11, 8, hex('#a8733f'));
+    c.fillRect(ox + 11, 3, 2, 10, hex('#4a2f1a'));
+    c.set(ox + 8, 6, INK);
+  },
+  tank: (c, ox) => {
+    c.fillRect(ox, 9, 16, 6, INK);
+    c.fillRect(ox + 1, 10, 14, 2, hex('#6d7a56'));
+    for (const x of [2, 6, 10, 13]) c.fillRect(ox + x, 13, 2, 1, hex('#9aa597'));
+    c.fillRect(ox + 3, 4, 8, 6, INK);
+    c.fillRect(ox + 4, 5, 6, 4, hex('#82916a'));
+    c.fillRect(ox + 10, 6, 6, 2, INK);
+  },
+};
+
+/** Draws one icon per definition in a row and returns the frame of each. */
+function writeIcons(
+  file: string,
+  kind: string,
+  definitions: readonly { id: string }[],
+  iconPainters: Record<string, IconPainter>,
+): Record<string, number> {
+  const sheet = new PixelCanvas(ICON * definitions.length, ICON);
+  const frames: Record<string, number> = {};
+  definitions.forEach(({ id }, i) => {
+    const paint = iconPainters[id];
+    if (!paint) throw new Error(`No placeholder painter for ${kind} "${id}"`);
+    paint(sheet, i * ICON);
+    frames[id] = i;
+  });
+  writePng(resolve(ROOT, 'apps/client/public/assets/icons', file), sheet);
+  return frames;
+}
+const itemFrames = writeIcons('items.png', 'item', ITEM_DEFINITIONS, itemPainters);
+const unitFrames = writeIcons('units.png', 'unit', UNIT_DEFINITIONS, unitPainters);
+
 // --- Building sprites (transparent background, drawn over terrain) ---
 const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
   capital: (c, ox) => {
@@ -202,6 +277,46 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
       c.fillCircle(ox + x, y, 2, hex('#c8955a'));
     }
   },
+  university: (c, ox) => {
+    // Steps, columns and a domed roof.
+    c.fillCircle(ox + 16, 11, 8, hex('#2b2620'));
+    c.fillCircle(ox + 16, 11, 7, hex('#5b86a8'));
+    c.fillRect(ox + 2, 11, 28, 18, hex('#2b2620'));
+    c.fillRect(ox + 3, 12, 26, 3, hex('#ded5bf'));
+    c.fillRect(ox + 4, 16, 24, 10, hex('#8f8672'));
+    for (const x of [5, 11, 18, 24]) c.fillRect(ox + x, 16, 3, 10, hex('#ded5bf'));
+    c.fillRect(ox + 3, 26, 26, 2, hex('#c9bfa8'));
+  },
+  factory: (c, ox) => {
+    for (const x of [20, 25]) {
+      c.fillRect(ox + x, 3, 4, 14, hex('#2b2620'));
+      c.fillRect(ox + x + 1, 4, 2, 13, hex('#a35240'));
+    }
+    c.fillRect(ox + 2, 15, 28, 14, hex('#2b2620'));
+    for (const x of [2, 8, 14])
+      c.fillTriangle(ox + x, 16, ox + x, 9, ox + x + 7, 16, hex('#2b2620'));
+    c.fillRect(ox + 3, 16, 26, 12, hex('#8a8f94'));
+    for (const x of [5, 11, 17]) c.fillRect(ox + x, 18, 4, 3, hex('#f2d98a'));
+    c.fillRect(ox + 22, 20, 6, 8, hex('#4a4f55'));
+  },
+  barracks: (c, ox) => {
+    c.fillRect(ox + 25, 2, 1, 14, hex('#2b2620'));
+    c.fillTriangle(ox + 26, 2, ox + 31, 4, ox + 26, 7, hex('#c4513c'));
+    c.fillRect(ox + 3, 15, 26, 14, hex('#2b2620'));
+    c.fillRect(ox + 4, 16, 24, 12, hex('#7d8a5c'));
+    c.fillTriangle(ox + 1, 16, ox + 16, 7, ox + 31, 16, hex('#46523a'));
+    c.fillRect(ox + 13, 20, 6, 8, hex('#2b2620'));
+    for (const x of [6, 22]) c.fillRect(ox + x, 19, 4, 3, hex('#f2d98a'));
+  },
+  outpost: (c, ox) => {
+    // A wooden watchtower behind a palisade.
+    for (const x of [10, 20]) c.fillRect(ox + x, 12, 2, 14, hex('#5a3620'));
+    c.fillRect(ox + 8, 8, 16, 7, hex('#2b2620'));
+    c.fillRect(ox + 9, 9, 14, 5, hex('#a8733f'));
+    c.fillTriangle(ox + 6, 9, ox + 16, 2, ox + 26, 9, hex('#46523a'));
+    c.fillRect(ox + 3, 22, 26, 7, hex('#2b2620'));
+    for (let x = 4; x < 28; x += 4) c.fillRect(ox + x, 21, 3, 7, hex('#8b5a2b'));
+  },
 };
 const CONSTRUCTION_FRAME = 'under_construction';
 const buildingSheet = new PixelCanvas(TILE * (BUILDING_DEFINITIONS.length + 1), TILE);
@@ -238,6 +353,18 @@ writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
     frameWidth: ICON,
     frameHeight: ICON,
     frames: resourceFrames,
+  },
+  items: {
+    image: 'icons/items.png',
+    frameWidth: ICON,
+    frameHeight: ICON,
+    frames: itemFrames,
+  },
+  units: {
+    image: 'icons/units.png',
+    frameWidth: ICON,
+    frameHeight: ICON,
+    frames: unitFrames,
   },
   buildings: {
     image: 'buildings/buildings.png',

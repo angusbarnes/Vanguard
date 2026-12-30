@@ -1,20 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { AssetBalances, LedgerTransaction } from '@vanguard/shared';
 import { fetchTransactions } from '../api/game';
-import { assetName, RESOURCE_IDS } from '../game/definitions';
+import { assetName } from '../game/definitions';
 import { formatGameTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
-import { ResourceDot } from './Assets';
-import { Panel } from './Panel';
 
-/** Balances and the ledger history behind them. */
-export function EconomyPanel({
-  balances,
-  onClose,
-}: {
-  balances: AssetBalances;
-  onClose: () => void;
-}) {
+/** The ledger history of the player's central inventory. */
+export function HistoryTab({ balances }: { balances: AssetBalances }) {
   const [transactions, setTransactions] = useState<readonly LedgerTransaction[] | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const { busy, error, run } = useCommand();
@@ -42,18 +34,7 @@ export function EconomyPanel({
     });
 
   return (
-    <Panel title="Economy" onClose={onClose}>
-      <h3>Resources</h3>
-      <ul className="deposit-list">
-        {RESOURCE_IDS.map((id) => (
-          <li key={id}>
-            <ResourceDot id={id} />
-            <span className="deposit-name">{assetName(id)}</span>
-            <span className="number">{(balances[id] ?? 0).toLocaleString()}</span>
-          </li>
-        ))}
-      </ul>
-      <h3>Transactions</h3>
+    <>
       {error && <p className="form-error">{error}</p>}
       <ul className="transaction-list">
         {transactions?.map((t) => (
@@ -76,6 +57,6 @@ export function EconomyPanel({
           Load older
         </button>
       )}
-    </Panel>
+    </>
   );
 }

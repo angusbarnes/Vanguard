@@ -1,14 +1,13 @@
-export type NavSection = 'map' | 'buildings' | 'economy';
+export type NavSection = 'map' | 'inventory' | 'research';
 
 const SECTIONS: readonly { id: NavSection; label: string }[] = [
   { id: 'map', label: 'World map' },
-  { id: 'buildings', label: 'Buildings' },
-  { id: 'economy', label: 'Economy' },
+  { id: 'inventory', label: 'Inventory' },
+  { id: 'research', label: 'Research' },
 ];
 
 /** Placeholders until their milestones land. */
 const UPCOMING = [
-  { label: 'Research', milestone: 4 },
   { label: 'Military', milestone: 5 },
   { label: 'Trading', milestone: 8 },
 ] as const;
