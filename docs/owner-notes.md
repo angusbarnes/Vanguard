@@ -2,6 +2,8 @@
 NOTE: If you are claude or another LLM agent, please ignore this file. These notes are incomplete and unhelpful.
 
 
+oil refinery, more pins, random color assignment, update battle colors assignment,update barracks defense UI to be toggle button with emoji
+
 For art, I propose a new approach: Each asset exists in the repo as its own single sprite file, but we have a command or build step that can generate the full sprite sheets. I suspect this will help when we want to add spritesheet animations. We can add a coresponding sprite_file.meta.json file which contains the sequence. This is how minecraft handles it, which I quite like. Also makes it easier for multiple artists to work on art simulataneously without conflicts
 - purge scheduled events when complete (batch removals)
 - Re-build UI menu's to allow building selection first and placement second
