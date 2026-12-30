@@ -5,7 +5,6 @@ import {
   assetTransactions,
   buildings,
   tileResourceDeposits,
-  worlds,
   worldTiles,
   type DbExecutor,
   type Transaction,
@@ -37,6 +36,7 @@ import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
+import { lockWorld } from '../world/service';
 import type { DueEvent } from '../scheduler/handlers';
 import {
   loadBuildings,
@@ -66,11 +66,7 @@ export async function constructBuilding(
     return await ctx.db.transaction(async (tx) => {
       // One construction at a time per world, so checks that look at the
       // surroundings (capital radius, deposits) cannot race each other.
-      await tx
-        .select({ id: worlds.id })
-        .from(worlds)
-        .where(eq(worlds.id, world.id))
-        .for('no key update');
+      await lockWorld(tx, world.id);
 
       const now = await getGameTime(ctx, tx, world.id);
       const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);

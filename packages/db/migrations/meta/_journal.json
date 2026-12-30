@@ -50,6 +50,13 @@
       "when": 1798598244781,
       "tag": "0006_building_names",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798598570059,
+      "tag": "0007_battles",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { and, asc, eq, type SQL } from 'drizzle-orm';
 import { armies, players, playerSettings, type ArmyRow, type DbExecutor } from '@vanguard/db';
-import { positionAt, type MapPoint, type MovementLeg } from '@vanguard/game-engine';
+import type { MovementLeg } from '@vanguard/game-engine';
 import type { Army, AssetBalances } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 
@@ -9,17 +9,9 @@ export interface ArmyRecord extends ArmyRow {
   ownerName: string;
 }
 
-/**
- * Loads active armies, ordered by id. With `lock`, the army rows are locked
- * for update. Commands lock buildings first, then armies, each in order of
- * id, so that they cannot block each other forever.
- */
-export async function loadArmies(
-  db: DbExecutor,
-  where: SQL | undefined,
-  options: { lock?: boolean } = {},
-): Promise<ArmyRecord[]> {
-  const query = db
+/** Loads active armies, ordered by id. Changing them requires `withMilitary`. */
+export async function loadArmies(db: DbExecutor, where: SQL | undefined): Promise<ArmyRecord[]> {
+  const rows = await db
     .select({
       army: armies,
       username: players.username,
@@ -30,7 +22,6 @@ export async function loadArmies(
     .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
     .where(and(eq(armies.status, 'active'), where))
     .orderBy(asc(armies.id));
-  const rows = await (options.lock ? query.for('update', { of: armies }) : query);
   return rows.map((r) => ({ ...r.army, ownerName: r.displayName ?? r.username }));
 }
 
@@ -42,8 +33,6 @@ export const legOf = (army: ArmyRow): MovementLeg => ({
   departureAt: army.departureAt.getTime(),
   arrivalAt: army.arrivalAt.getTime(),
 });
-
-export const armyPosition = (army: ArmyRow, now: number): MapPoint => positionAt(legOf(army), now);
 
 export const legColumns = ({ start, destination, departureAt, arrivalAt }: MovementLeg) => ({
   startX: start.x,
@@ -69,11 +58,15 @@ export function toArmy(army: ArmyRecord, units: AssetBalances, forOwner: boolean
     destination,
     departureAt: army.departureAt.toISOString(),
     arrivalAt: army.arrivalAt.toISOString(),
+    battleId: army.battleId,
+    engageableFrom: army.engageableFrom.toISOString(),
+    pursuingArmyId: forOwner ? army.pursuitTargetArmyId : null,
+    joiningBattleId: forOwner ? army.joinBattleId : null,
     units: forOwner ? units : null,
   };
 }
 
-/** Adds the units of each army. Call after locking, never before. */
+/** Adds the units of each army. */
 export async function withUnits(
   db: DbExecutor,
   records: readonly ArmyRecord[],

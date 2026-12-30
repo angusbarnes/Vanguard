@@ -6,7 +6,8 @@ export type ScheduledEventType =
   | 'AUTO_COLLECTION'
   | 'MANUFACTURING_COMPLETE'
   | 'RESEARCH_COMPLETE'
-  | 'ARMY_ARRIVAL';
+  | 'ARMY_ARRIVAL'
+  | 'MILITARY_UPDATE';
 
 export interface NewScheduledEvent {
   worldId: string;

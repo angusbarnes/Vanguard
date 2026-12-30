@@ -5,11 +5,13 @@ import {
   integer,
   pgEnum,
   pgTable,
+  smallint,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { assetAccounts } from './assets';
+import { battles } from './battles';
 import { players } from './players';
 import { worlds } from './world';
 
@@ -49,6 +51,17 @@ export const armies = pgTable(
     destinationY: doublePrecision('destination_y').notNull(),
     departureAt: timestamp('departure_at', { withTimezone: true }).notNull(),
     arrivalAt: timestamp('arrival_at', { withTimezone: true }).notNull(),
+    /** The battle it is in, also while retreating from it. */
+    battleId: uuid('battle_id').references(() => battles.id),
+    /** Cannot be drawn into a battle before this moment. */
+    engageableFrom: timestamp('engageable_from', { withTimezone: true })
+      .notNull()
+      .default(sql`'epoch'`),
+    pursuitTargetArmyId: uuid('pursuit_target_army_id'),
+    joinBattleId: uuid('join_battle_id').references(() => battles.id),
+    joinSide: smallint('join_side').$type<1 | 2>(),
+    /** Armies that won together leave each other alone until one gets an order. */
+    victoryBattleId: uuid('victory_battle_id').references(() => battles.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

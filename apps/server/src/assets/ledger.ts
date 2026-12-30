@@ -34,6 +34,7 @@ export type TransactionType =
   | 'UNIT_TRANSFER'
   | 'ARMY_DEPLOYED'
   | 'ARMY_UNITS_MOVED'
+  | 'BATTLE_LOSSES'
   | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerPosting {

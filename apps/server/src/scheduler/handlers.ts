@@ -1,6 +1,7 @@
 import type { Transaction } from '@vanguard/db';
 import { MINUTE_MS } from '@vanguard/game-engine';
-import { announceArrival } from '../armies/service';
+import { announceArrival } from '../armies/orders';
+import { withMilitary } from '../battles/military';
 import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection } from '../buildings/collection';
 import { completeJob } from '../buildings/jobs';
@@ -31,6 +32,10 @@ export const eventHandlers: EventHandlers = {
   MANUFACTURING_COMPLETE: { handle: completeJob },
   RESEARCH_COMPLETE: { handle: completeResearch },
   ARMY_ARRIVAL: { handle: announceArrival },
+  // Runs up to the present in one go, however many rounds are overdue.
+  MILITARY_UPDATE: {
+    handle: async (ctx, tx, event) => void (await withMilitary(ctx, tx, event.worldId)),
+  },
   AUTO_COLLECTION: {
     handle: runAutoCollection,
     repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,

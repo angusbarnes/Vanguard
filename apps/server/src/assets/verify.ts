@@ -56,6 +56,13 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
       left join asset_balances b on b.account_id = r.inventory_account_id
       group by r.id, r.status
       having (r.status = 'active') <> (coalesce(sum(b.quantity), 0) > 0)`,
+    sql`
+      select 'army ' || r.id || ' and its battles disagree about whether it is fighting' as problem
+      from armies r
+      left join battle_participants p
+        on p.army_id = r.id and p.status in ('fighting', 'retreating')
+      left join battles b on b.id = p.battle_id and b.status = 'active'
+      where r.battle_id is distinct from b.id or (p.army_id is not null and b.id is null)`,
   ];
   const problems: string[] = [];
   for (const check of checks) {

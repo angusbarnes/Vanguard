@@ -5,6 +5,7 @@ import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
 import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
+import { withMilitary } from '../battles/military';
 import { getGameTime } from '../clock/service';
 import { scheduleEvent } from '../scheduler/events';
 import { findWorldByKey } from './service';
@@ -74,4 +75,6 @@ export async function prepareGameData(ctx: GameContext, config: ServerConfig): P
       gameSpeed: config.INITIAL_GAME_SPEED,
     }),
   );
+  // Sets the alarm for the next battle, in case none is pending.
+  await ctx.db.transaction((tx) => withMilitary(ctx, tx, world.id));
 }

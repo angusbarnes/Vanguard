@@ -29,6 +29,11 @@ export interface WorldArmyRemovedPayload {
   armyId: string;
 }
 
+/** Tells everyone to reload a battle that began, changed or ended. */
+export interface WorldBattleChangedPayload {
+  battleId: string;
+}
+
 export interface PlayerAssetsChangedPayload {
   balances: AssetBalances;
 }
@@ -51,8 +56,9 @@ export interface ServerToClientEvents {
   'world.building.changed': (payload: PublicBuilding) => void;
   /** A new army, new orders or another size. `units` is always null: the owner reloads. */
   'world.army.changed': (payload: Army) => void;
-  /** The army was disbanded. */
+  /** The army was disbanded or destroyed. */
   'world.army.removed': (payload: WorldArmyRemovedPayload) => void;
+  'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet

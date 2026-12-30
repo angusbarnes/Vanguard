@@ -22,6 +22,13 @@ export const armySchema = z.object({
   destination: mapPointSchema,
   departureAt: z.string(),
   arrivalAt: z.string(),
+  /** The battle it is in. An army that moves while in a battle is retreating. */
+  battleId: z.string().uuid().nullable(),
+  /** It cannot be drawn into a battle before this moment. */
+  engageableFrom: z.string(),
+  /** Orders, for the owner only: the army it is after, or the battle it was sent to. */
+  pursuingArmyId: z.string().uuid().nullable(),
+  joiningBattleId: z.string().uuid().nullable(),
   /** Composition, for the owner only; null for everybody else. */
   units: assetBalancesSchema.nullable(),
 });
@@ -54,7 +61,10 @@ export const transferArmyUnitsRequestSchema = z
   )
   .refine(({ from, to }) => from.id !== to.id, 'Choose two different places');
 
+/** In a battle, moving means retreating. */
 export const moveArmyRequestSchema = mapPointSchema;
+
+export const pursueArmyRequestSchema = z.object({ targetArmyId: z.string().uuid() });
 
 export const armyIdParamsSchema = z.object({ id: z.string().uuid() });
 
@@ -66,4 +76,5 @@ export type UnitHolder = z.infer<typeof unitHolderSchema>;
 export type CreateArmyRequest = z.infer<typeof createArmyRequestSchema>;
 export type TransferArmyUnitsRequest = z.infer<typeof transferArmyUnitsRequestSchema>;
 export type MoveArmyRequest = z.infer<typeof moveArmyRequestSchema>;
+export type PursueArmyRequest = z.infer<typeof pursueArmyRequestSchema>;
 export type ArmyResponse = z.infer<typeof armyResponseSchema>;

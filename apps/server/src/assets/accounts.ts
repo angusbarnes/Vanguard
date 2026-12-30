@@ -12,6 +12,7 @@ import { postTransaction } from './ledger';
  * - construction: sink for construction costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
+ * - battle: sink for units lost in battle
  * - grants: source of starting resources
  * - admin: counterpart of administrative adjustments
  */
@@ -20,6 +21,7 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'construction',
   'manufacturing',
   'research',
+  'battle',
   'grants',
   'admin',
 ] as const;

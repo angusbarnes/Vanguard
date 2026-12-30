@@ -11,6 +11,7 @@ import { adminRoutes } from './administration/routes';
 import { armyRoutes } from './armies/routes';
 import { assetRoutes } from './assets/routes';
 import { authenticationRoutes } from './authentication/routes';
+import { battleRoutes } from './battles/routes';
 import { buildingRoutes } from './buildings/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { worldRoutes } from './world/routes';
@@ -65,6 +66,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await buildingRoutes(app, ctx);
   await researchRoutes(app, ctx);
   await armyRoutes(app, ctx);
+  await battleRoutes(app, ctx);
   await adminRoutes(app, ctx);
 
   const io = await attachRealtime(app, ctx, options.connection.listen);
