@@ -1249,6 +1249,7 @@ Avoid a complicated research tree.
 | Deep Mining | 100 | 100 iron, 50 copper | Improved Mining | +25% iron, copper and gold |
 | Advanced Manufacturing | 60 | 50 copper, 25 gold | – | Unlocks tanks |
 | Cavalry Training | 40 | 50 wood, 20 gold | – | Unlocks cavalry |
+| Military Logistics (Milestone 5) | 60 | 100 wood, 50 iron | – | +20% army speed |
 
 - **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start.
 - **One project at a time per player**, and all universities work on it. The database enforces this. Projects cannot be cancelled or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
@@ -1256,7 +1257,7 @@ Avoid a complicated research tree.
 - **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
 - **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
 - **Unlocks live on the thing unlocked:** a recipe names its `requiresResearch`. The research definition does not repeat it.
-- Military Logistics and Defensive Engineering follow in Milestones 5 and 7, when there is something for them to affect.
+- Defensive Engineering follows in Milestone 7, when there is something for it to affect.
 
 ## 11.2 Manufacturing
 
@@ -1328,7 +1329,7 @@ These statistics are examples and should be configurable.
 
 Unit definitions are shared between the asset and combat systems.
 
-**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. The statistics are shown to players but nothing uses them yet: movement arrives in Milestone 5 and combat in Milestone 6. A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
+**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. Mobility decides army speed (12.5). The other statistics are shown to players but have no effect until combat arrives in Milestone 6. A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
 
 | Unit | Health | Attack | Defence | Mobility | Siege power |
 |---|---|---|---|---|---|
@@ -1351,7 +1352,7 @@ There is no separate global troop inventory.
 - Recruitment is a production job at a barracks (11.2), so soldiers appear in its garrison directly.
 - A **garrison** is any building whose definition says so: barracks and outposts. It has no capacity limit yet.
 - **Transfer:** units finished at a factory can be moved to an own garrison within 6 tiles (`unitTransferRange`). It is instant and free. The short range stops tanks from appearing at the far end of the world.
-- **Units in a garrison stay there** until Milestone 5: leaving one is what armies are for.
+- **Units leave a garrison as an army** (12.3).
 - The logistics of goods and units will be reviewed as a whole after the MVP ([register](backlog.md), G2).
 
 ## 12.3 Army formation
@@ -1370,6 +1371,16 @@ The server:
 6. Records the deployment operation.
 
 Army composition can be changed through valid transfer operations when the army is in an appropriate state.
+
+**Implementation (Milestone 5).** `apps/server/src/armies/units.ts`.
+
+- **Deploy, split, reinforce, merge and station are one operation:** units go from one holder to another, where a holder is a garrison or an army and at least one side is an army. There is one set of rules, and one place that writes the ledger.
+- **Conditions:** the player owns both sides, buildings are finished garrisons, armies are standing still, and the two are within 1 tile (`army.interactionRange`). Distance to a building is measured from the centre of its tile.
+- **An army left without units is disbanded.** Its row is kept, because the ledger refers to it. Splitting off everything is refused, since it would only rename the army.
+- **Limit:** 20 armies per player (`army.maxPerPlayer`). They are named "Army 1", "Army 2" and so on, and numbers are never reused.
+- **Entering a garrison is an order**, not something that happens on arrival. An army waits beside the building until it is told to go in.
+- **Locks** are always taken in the same order: the player's account (only when creating an army), then buildings, then armies, each by id. Two commands can therefore never block each other for good.
+- Composition is private. Other players see the owner, position, route and total size, and the server never sends them more than that.
 
 ## 12.4 Army movement
 
@@ -1406,6 +1417,14 @@ The resulting progress is clamped between zero and one.
 
 The server only needs to update an army when a significant event occurs, such as arrival, interception, retreat or battle formation.
 
+**Implementation (Milestone 5).** Rules in `packages/game-engine/src/military/movement.ts`, orders in `apps/server/src/armies/service.ts`.
+
+- **Positions are in tiles, with decimals.** The centre of tile (3, 4) is (3.5, 4.5).
+- **Only the current leg is stored:** start, destination, departure and arrival. A standing army has a leg from its position to itself, so there is no movement status that could disagree with the clock. "Moving" means that the arrival time has not passed.
+- **Server and browser use the same function** for the position, so nothing is sent or saved while an army travels.
+- **An army has arrived when the clock says so**, even if the worker is late. The `ARMY_ARRIVAL` event only notifies the owner. An event left over from a replaced order no longer matches the arrival time, and does nothing.
+- **Terrain has no effect.** Armies cross water and mountains in a straight line ([register](backlog.md), G17).
+
 ## 12.5 Army movement speed
 
 Movement speed is influenced by:
@@ -1440,6 +1459,19 @@ It also creates an incentive to deploy several smaller groups and assemble them 
 
 All speed parameters should be exposed through game definitions.
 
+**Implementation (Milestone 5).** The model above, with a base speed of 8 tiles per game hour and a size coefficient of 0.05 (`army` in the game configuration), multiplied by research bonuses (11.1).
+
+| Army | Tiles per game hour |
+|---|---|
+| 1 infantry | 7.7 |
+| 20 infantry | 6.9 |
+| 100 infantry | 6.5 |
+| 20 cavalry | 12.5 |
+| 20 tanks | 4.9 |
+
+- **Speed is fixed when the order is given.** Research finished during a journey counts from the next order.
+- Mobility is an average, so cavalry speeds tanks up. The alternative, the pace of the slowest unit, is in the [register](backlog.md) (G20).
+
 ## 12.6 Army commands
 
 The MVP should support:
@@ -1453,6 +1485,12 @@ The MVP should support:
 - Pursue another army.
 
 A movement order is always server-authoritative.
+
+**Implementation (Milestone 5).** Move, redirect, stop and inspect. Joining, retreating and pursuing need battles and follow in Milestone 6.
+
+- **Redirecting** starts a new leg from where the army is at that moment. No distance is lost or gained.
+- **Stopping** makes the army stand where it is. It does not turn back.
+- Destinations must be inside the world, and can be any point, not only the centre of a tile.
 
 # 13. Battle formation and proximity detection
 
@@ -1867,7 +1905,7 @@ Army icons should support:
 - Current status indicators.
 - Owner identification.
 
-Clicking an army opens a composition panel.
+Clicking an army opens a composition panel. How this was built is in 17.10.
 
 ## 17.4 Battle representation
 
@@ -1917,12 +1955,13 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
-- **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. Running it overwrites the PNGs, manifest and Tiled tileset, so do not run it after real art is in place.
+- **Armies** (Milestone 5) are 32 × 32 px banners with two frames, `army_own` and `army_rival`. The foot of the pole stands on the army's position. The banner says whose army it is, not what is in it, because composition is private.
+- **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. It only writes files that do not exist yet, so real art is safe. Delete a file to have it generated again.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
 - **Menus use the same art as the map** (Milestone 4). React cuts icons out of the spritesheets listed in the manifest, so new art changes both. Item and unit icons are 16 × 16 px.
 
@@ -1975,6 +2014,19 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Research** shows the current project with its progress, and every project with its cost, estimated time, effect and what it still needs.
 - **Tile inspector:** a factory or barracks lists its recipes with a quantity field and a Max button, or shows the running job. A factory holding units offers to move them to a garrison in range. On an empty tile, buildings that cannot stand there are folded away under "Not possible here".
 - Progress bars and estimates run on the game clock in the browser. They use the engine's own functions, and the server still decides every command.
+
+## 17.10 Armies, resource bar and storage alerts (Milestone 5)
+
+- **Armies on the map** (`game/rendering/ArmyLayer.ts`) are banners, gold for own and red for others. Each keeps its sprite and is moved every frame. Size grows with the logarithm of the unit count, with a minimum on screen so that armies stay visible when zoomed out.
+- **Routes** are lines to the destination, shown for all own moving armies and for any selected one.
+- **Selecting:** armies come before the tile beneath them. Several can stand in one place, so clicking again goes to the next army and finally to the tile. The inspector of a tile also lists the armies on it.
+- **Orders:** press Move and click the map, or right-click the map with an own army selected. While choosing, a line follows the pointer and the panel shows distance and travel time. Escape cancels. Clicking a tile with a building aims at its centre, so that the army ends up close enough to go inside.
+- **Army panel:** units, speed, time left, and one form that splits, merges or stations. Other players' armies show owner, size and route.
+- **Garrison:** the inspector of a barracks or outpost sends units out as a new army or as reinforcements, and shows the speed of the result.
+- **Military** in the main menu lists the player's armies. The Units tab of the inventory includes them in its totals.
+- **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are saved in the browser.
+- **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed.
+- **GameBridge** gained `view.armies`, `view.targeting`, `view.selectArmy`, `army.selected`, `army.aimed` and `army.targeted`.
 
 # 18. Database design
 
@@ -2268,6 +2320,14 @@ The unit quantities are maintained using the asset account balances.
 
 **Implementation notes (Milestone 4).** `unit_definitions` and `military_building_data` are not needed. Units are defined in code, and a garrison is simply the building's inventory account.
 
+**Implementation notes (Milestone 5, migration `0005_armies`).** `armies` differs from the suggestion:
+
+- `number` is unique per player and world; `status` is `active` or `disbanded`.
+- There is no `movement_status`, since it follows from the times (12.4), and no `asset_instance_id`, because armies cannot be traded and are not in the list of unique assets (9.1).
+- `active_battle_id` and `pursuit_target_army_id` follow in Milestone 6.
+- The times are game time, and a check ensures that arrival is not before departure.
+- `pnpm ledger:verify` also checks that every active army has units and no disbanded one does.
+
 ## 18.6 Battle tables
 
 ### battles
@@ -2457,7 +2517,7 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`.
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, and since Milestone 5 `ARMY_ARRIVAL`.
 
 ## 18.10 Administrative tables
 
@@ -2710,6 +2770,18 @@ POST /api/armies/:id/retreat
 POST /api/armies/:id/pursue
 ```
 
+**Implementation (Milestone 5).** `apps/server/src/armies/routes.ts`.
+
+| Endpoint | Body | Purpose |
+|---|---|---|
+| `GET /api/armies` | – | Every army in the world. `units` is null for other players' armies |
+| `POST /api/armies` | `{ from, units }` | New army from a garrison, or split off another army |
+| `POST /api/armies/transfer` | `{ from, to, units }` | Reinforce, merge or station |
+| `POST /api/armies/:id/move` | `{ x, y }` | Move or redirect |
+| `POST /api/armies/:id/stop` | – | Stand still here |
+
+`from` and `to` are `{ type: "building" \| "army", id }`. `transfer` replaces the suggested `reinforce`, and `stop` replaces `cancel-movement`. Error codes include `ARMY_MOVING`, `OUT_OF_RANGE`, `NOT_A_GARRISON`, `ARMY_LIMIT_REACHED`, `ARMY_WOULD_BE_EMPTY`, `OUTSIDE_WORLD` and `ALREADY_THERE`.
+
 ## 20.7 Battles
 
 ```text
@@ -2818,6 +2890,8 @@ Clients can animate movement locally using authoritative timestamps.
 - Events are hints, not a reliable log: a client that was offline reloads its state when it reconnects.
 
 **Implementation (Milestone 4).** Two private events: `player.building.changed` (a job started or finished, or units moved) and `player.research.changed`. They carry only an id, and the client then loads the new state.
+
+**Implementation (Milestone 5).** Two world events: `world.army.changed` (a new army, new orders or another size) and `world.army.removed`. The first carries the public view, so everyone can draw the army at once. The owner's client then loads the composition, which is never broadcast. Arrival is an ordinary `player.notification`.
 
 # 22. Administration and debugging
 
@@ -3205,6 +3279,15 @@ Acceptance criteria:
 
 Players can form different army compositions, deploy groups from military buildings and observe them moving around the world.
 
+**Status: complete (2026-12-30).** Delivered:
+- armies that deploy, split, merge, reinforce and are stationed (12.3);
+- movement in straight lines with redirecting and stopping (12.4, 12.6), and speed by size and composition (12.5);
+- Military Logistics research (11.1);
+- armies on the map, army panel and Military menu (17.10);
+- pinned resources and the full storage mark (17.10).
+
+Joining battles, retreat and pursuit from 12.6 are part of Milestone 6.
+
 ## Milestone 6: Battles
 
 Implement:
@@ -3408,6 +3491,11 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-30 | M5 | 26, 30.1 | Milestone 5 complete. Open question on how to find encounters. |
+| 2026-12-30 | M5 | 17.3, 17.6, 17.10 | Armies on the map, orders, army sheet, pinned resources and the full storage mark. Corrected: the placeholder generator never overwrites existing art. |
+| 2026-12-30 | M5 | 18.5, 18.9, 20.6, 21 | `armies` table, `ARMY_ARRIVAL`, army endpoints and events. |
+| 2026-12-30 | M5 | 12.1–12.6 | Rules for forming, changing and moving armies; only the current leg is stored; speed values. |
+| 2026-12-30 | M5 | 11.1 | Military Logistics. |
 | 2026-12-30 | M4 | 6.6 | `pnpm reset` for starting over, optionally with a new map. |
 | 2026-12-30 | M4 | 7.2 | University, factory, barracks and outpost defined; the oil rig added to the Milestone 3 table. |
 | 2026-12-30 | M4 | 8.3, 8.5, 9.5 | Units are never collected; research bonuses on production; new transaction types and system accounts. |
@@ -3453,6 +3541,7 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
+- **Finding encounters (13, 19.3).** The spec suggests scanning all armies periodically. Because armies move in straight lines at constant speed, the moment two come within range can instead be calculated when an order is given and scheduled as an event. That misses nothing, even when the worker is late or the game runs fast. To be decided in the Milestone 6 plan.
 - **Territory claims (6.4, 18.2, 20.2) have no milestone.** They appear in the API spec and the MVP definition of done (#8) but in no milestone's list. Proposed: implement alongside the rest of the capital mechanics in Milestone 7. Not built yet.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses. In particular, a player who spends everything without building a mine or lumbermill has no income and needs an admin adjustment.
