@@ -68,7 +68,7 @@ export const RESEARCH_DEFINITIONS = [
     name: 'Military Logistics II',
     description: 'Better planning and supply trains for armies on the move.',
     points: 100,
-    cost: { wood: 1000, iron: 500, fuel: 600 },
+    cost: { wood: 1000, iron: 500, crude_oil: 600 },
     prerequisites: ['military_logistics'],
     productionBonus: null,
     armySpeedPercent: 10,
