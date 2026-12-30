@@ -14,6 +14,16 @@ export interface PlayerNotificationPayload {
   message: string;
 }
 
+/** Tells the owner to reload a building's private state (contents, current job). */
+export interface PlayerBuildingChangedPayload {
+  buildingId: string;
+}
+
+/** Tells the player to reload their research, which also affects production. */
+export interface PlayerResearchChangedPayload {
+  researchId: string;
+}
+
 export interface PlayerAssetsChangedPayload {
   balances: AssetBalances;
 }
@@ -24,6 +34,10 @@ export interface ServerToClientEvents {
   'player.notification': (payload: PlayerNotificationPayload) => void;
   /** Private: the player's balances after any change to them. */
   'player.assets.changed': (payload: PlayerAssetsChangedPayload) => void;
+  /** Private: a building's contents or job changed. */
+  'player.building.changed': (payload: PlayerBuildingChangedPayload) => void;
+  /** Private: research started or completed. */
+  'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** An administrator changed the game speed or paused the game. */
   'world.clock.changed': (payload: ClockState) => void;
   'world.building.created': (payload: PublicBuilding) => void;

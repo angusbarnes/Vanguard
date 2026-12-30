@@ -1,5 +1,6 @@
 import { and, between, eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
+import { splitContents } from '@vanguard/game-engine';
 import type {
   BuildingDetailResponse,
   BuildingInventoryResponse,
@@ -8,11 +9,17 @@ import type {
   TileBounds,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { getBalances, getBalancesByAccount } from '../assets/accounts';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { listFreeConstructions } from './construction';
-import { loadBuildings, productionAt, toOwnedBuilding, toPublicBuilding } from './records';
+import {
+  loadBuildings,
+  loadBuildingStates,
+  loadOwnedBuildings,
+  toOwnedBuilding,
+  toPublicBuilding,
+  type BuildingRecord,
+} from './records';
 
 /**
  * Building queries (spec 20.3). Looking at a building calculates its current
@@ -42,24 +49,12 @@ export async function listOwnedBuildings(
   world: WorldRow,
   playerId: string,
 ): Promise<BuildingListResponse> {
-  const [now, records, freeConstructions] = await Promise.all([
-    getGameTime(ctx, ctx.db, world.id),
-    loadBuildings(
-      ctx.db,
-      and(eq(buildings.worldId, world.id), eq(buildings.ownerPlayerId, playerId)),
-    ),
+  const now = await getGameTime(ctx, ctx.db, world.id);
+  const [owned, freeConstructions] = await Promise.all([
+    loadOwnedBuildings(ctx, ctx.db, world.id, eq(buildings.ownerPlayerId, playerId), now),
     listFreeConstructions(ctx, world.id, playerId),
   ]);
-  const inventories = await getBalancesByAccount(
-    ctx.db,
-    records.map((b) => b.inventoryAccountId),
-  );
-  return {
-    buildings: records.map((b) =>
-      toOwnedBuilding(ctx.definitions, b, inventories.get(b.inventoryAccountId) ?? {}, now),
-    ),
-    freeConstructions,
-  };
+  return { buildings: owned, freeConstructions };
 }
 
 export async function getBuilding(
@@ -72,11 +67,10 @@ export async function getBuilding(
   if (building.ownerPlayerId !== playerId) {
     return { owned: false, building: toPublicBuilding(building, now) };
   }
-  const inventory = await getBalances(ctx.db, building.inventoryAccountId);
-  return { owned: true, building: toOwnedBuilding(ctx.definitions, building, inventory, now) };
+  return { owned: true, building: await ownedView(ctx, building, now) };
 }
 
-/** What could be collected right now. Owner only. */
+/** What could be collected right now, which excludes units. Owner only. */
 export async function getBuildingInventory(
   ctx: GameContext,
   world: WorldRow,
@@ -85,12 +79,18 @@ export async function getBuildingInventory(
 ): Promise<BuildingInventoryResponse> {
   const { building, now } = await findBuilding(ctx, world, buildingId);
   if (building.ownerPlayerId !== playerId) throw buildingNotFound();
-  const balances = await getBalances(ctx.db, building.inventoryAccountId);
-  const production = productionAt(ctx.definitions, building, balances, now);
-  if (production) {
-    balances[production.profile.assetId] = production.stored + production.produced;
-  }
-  return { accountId: building.inventoryAccountId, balances };
+  const { contents } = await ownedView(ctx, building, now);
+  return {
+    accountId: building.inventoryAccountId,
+    balances: splitContents(ctx.definitions, contents).goods,
+  };
+}
+
+async function ownedView(ctx: GameContext, building: BuildingRecord, now: number) {
+  const states = await loadBuildingStates(ctx, ctx.db, building.worldId, [building]);
+  const state = states.get(building.id);
+  if (!state) throw new Error(`No state loaded for building ${building.id}`);
+  return toOwnedBuilding(ctx.definitions, building, state, now);
 }
 
 async function findBuilding(ctx: GameContext, world: WorldRow, buildingId: string) {

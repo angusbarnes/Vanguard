@@ -8,7 +8,7 @@ import {
 import { nextOccurrence } from '@vanguard/game-engine';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
-import { scheduleEvent, type ScheduledEventType } from './events';
+import { scheduleEvent, type NewScheduledEvent, type ScheduledEventType } from './events';
 import { eventHandlers, type EventHandlers } from './handlers';
 
 /**
@@ -110,7 +110,7 @@ async function scheduleRepeat(
   await scheduleEvent(tx, {
     worldId: event.worldId,
     type,
-    entityType: event.entityType as 'building' | 'world',
+    entityType: event.entityType as NewScheduledEvent['entityType'],
     entityId: event.entityId,
     dueGameTime: nextOccurrence(event.dueGameTime.getTime(), interval),
   });

@@ -26,9 +26,9 @@ export const depositRefSchema = z.object({
 });
 
 /**
- * Production state. `stored` is what was in storage at `lastProductionAt`;
- * the client can extrapolate from there with the engine's production maths.
- * `available` is the server's own figure at the time of the response.
+ * Production state at the time of the response. `stored` is what the building
+ * held at `lastProductionAt`; the client extrapolates from there with the
+ * engine's production maths.
  */
 export const buildingProductionSchema = z.object({
   assetId: z.string(),
@@ -36,7 +36,16 @@ export const buildingProductionSchema = z.object({
   capacity: z.number().int(),
   stored: z.number().int(),
   lastProductionAt: z.string().nullable(),
-  available: z.number().int(),
+});
+
+/** What a building is making right now. */
+export const buildingJobSchema = z.object({
+  id: z.string().uuid(),
+  recipeId: z.string(),
+  quantity: z.number().int().positive(),
+  outputs: assetAmountsSchema,
+  startedAt: z.string(),
+  completesAt: z.string(),
 });
 
 /** What the owner sees. */
@@ -44,6 +53,9 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   inventoryAccountId: z.string().uuid(),
   deposit: depositRefSchema.extend({ abundanceGradeId: z.string() }).nullable(),
   production: buildingProductionSchema.nullable(),
+  /** Everything inside at the time of the response: produced and manufactured goods, and units. */
+  contents: assetBalancesSchema,
+  job: buildingJobSchema.nullable(),
 });
 
 export const buildingListResponseSchema = z.object({
@@ -95,12 +107,35 @@ export const collectResponseSchema = z.object({
   balances: assetBalancesSchema,
 });
 
+export const startJobRequestSchema = z.object({
+  recipeId: definitionIdSchema,
+  quantity: z.number().int().positive(),
+});
+
+/** A command that changed a building and the player's balances. */
+export const buildingCommandResponseSchema = z.object({
+  buildings: z.array(ownedBuildingSchema),
+  balances: assetBalancesSchema,
+});
+
+export const transferUnitsRequestSchema = z.object({
+  toBuildingId: z.string().uuid(),
+  units: assetAmountsSchema.refine((u) => Object.keys(u).length > 0, 'Choose at least one unit'),
+});
+
+export const transferUnitsResponseSchema = z.object({ buildings: z.array(ownedBuildingSchema) });
+
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export type BuildingStatus = z.infer<typeof buildingStatusSchema>;
 export type PublicBuilding = z.infer<typeof publicBuildingSchema>;
 export type OwnedBuilding = z.infer<typeof ownedBuildingSchema>;
 export type DepositRef = z.infer<typeof depositRefSchema>;
+export type BuildingJob = z.infer<typeof buildingJobSchema>;
+export type StartJobRequest = z.infer<typeof startJobRequestSchema>;
+export type BuildingCommandResponse = z.infer<typeof buildingCommandResponseSchema>;
+export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
+export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;
 export type PublicBuildingListResponse = z.infer<typeof publicBuildingListResponseSchema>;
 export type BuildingDetailResponse = z.infer<typeof buildingDetailResponseSchema>;

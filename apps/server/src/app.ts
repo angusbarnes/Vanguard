@@ -14,6 +14,7 @@ import { buildingRoutes } from './buildings/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { worldRoutes } from './world/routes';
 import { prepareGameData } from './world/state';
+import { researchRoutes } from './research/routes';
 import { attachRealtime, type RealtimeServer } from './realtime/socket';
 
 export interface BuildAppOptions {
@@ -61,6 +62,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await worldRoutes(app, ctx);
   await assetRoutes(app, ctx);
   await buildingRoutes(app, ctx);
+  await researchRoutes(app, ctx);
   await adminRoutes(app, ctx);
 
   const io = await attachRealtime(app, ctx, options.connection.listen);

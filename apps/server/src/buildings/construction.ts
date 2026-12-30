@@ -35,12 +35,13 @@ import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { scheduleCompletion } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
 import {
   loadBuildings,
+  loadOwnedBuildings,
   statusAt,
-  toOwnedBuilding,
   toPublicBuilding,
   type BuildingRecord,
 } from './records';
@@ -132,12 +133,23 @@ export async function constructBuilding(
         });
       }
 
+      // Another university brings the current research project forward.
+      if (definition.research) await scheduleCompletion(ctx, tx, world.id, playerId);
+
       const [record] = await loadBuildings(tx, eq(buildings.id, buildingId));
       if (!record) throw new Error('New building could not be read back');
       const balances = await getBalances(tx, playerAccountId);
       await publishToWorld(tx, world.id, 'world.building.created', toPublicBuilding(record, now));
       await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
-      return { building: toOwnedBuilding(ctx.definitions, record, {}, now), balances };
+      const [building] = await loadOwnedBuildings(
+        ctx,
+        tx,
+        world.id,
+        eq(buildings.id, buildingId),
+        now,
+      );
+      if (!building) throw new Error('New building could not be read back');
+      return { building, balances };
     });
   } catch (error) {
     // Backstops; the world lock should make these unreachable.

@@ -1,0 +1,34 @@
+import { z } from 'zod';
+import { assetBalancesSchema } from './assets';
+import { definitionIdSchema } from './definitions';
+
+/** Research API contracts (spec 20.8). All timestamps are game time (ISO 8601). */
+
+export const researchResponseSchema = z.object({
+  completed: z.array(z.object({ researchId: z.string(), completedAt: z.string() })),
+  project: z
+    .object({
+      researchId: z.string(),
+      startedAt: z.string(),
+      /** Null while no university works on it. */
+      completesAt: z.string().nullable(),
+    })
+    .nullable(),
+  /**
+   * Every university, including unfinished ones, with the moment it starts
+   * contributing. Progress at any time follows from this and the project's
+   * start, using the engine's `researchPointsAt`.
+   */
+  universities: z.array(z.object({ activeFrom: z.string(), pointsPerHour: z.number() })),
+});
+
+export const startResearchRequestSchema = z.object({ researchId: definitionIdSchema });
+
+export const startResearchResponseSchema = z.object({
+  research: researchResponseSchema,
+  balances: assetBalancesSchema,
+});
+
+export type ResearchResponse = z.infer<typeof researchResponseSchema>;
+export type StartResearchRequest = z.infer<typeof startResearchRequestSchema>;
+export type StartResearchResponse = z.infer<typeof startResearchResponseSchema>;

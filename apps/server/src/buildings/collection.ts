@@ -1,6 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
-import { isWithinRadius, transferEntries, type JournalEntry } from '@vanguard/game-engine';
+import {
+  assetName,
+  isWithinRadius,
+  splitContents,
+  transferEntries,
+  yieldsGoods,
+  type JournalEntry,
+} from '@vanguard/game-engine';
 import type {
   AssetAmounts,
   AssetBalances,
@@ -12,7 +19,6 @@ import {
   ensurePlayerAccount,
   findPlayerAccountId,
   getBalances,
-  getBalancesByAccount,
   getSystemAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -20,8 +26,15 @@ import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
-import { buildingName, finishConstruction } from './construction';
-import { loadBuildings, productionAt, statusAt, type BuildingRecord } from './records';
+import { buildingName } from './construction';
+import { settleBuildings } from './jobs';
+import {
+  loadBuildings,
+  loadBuildingStates,
+  productionAt,
+  statusAt,
+  type BuildingRecord,
+} from './records';
 
 /** Resource collection (spec 8.3 - 8.5). */
 
@@ -39,29 +52,29 @@ interface CollectInput {
 }
 
 /**
- * Brings production up to date and moves it to the player, as one ledger
- * transaction. Writes nothing if there is nothing to collect.
+ * Brings production up to date and moves all goods to the player, as one
+ * ledger transaction. Writes nothing if there is nothing to collect.
  */
 async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   const { now, playerAccountId } = input;
-  const inventories = await getBalancesByAccount(
-    tx,
-    input.buildings.map((b) => b.inventoryAccountId),
-  );
+  const settled = await settleBuildings(ctx, tx, input.buildings, now);
+  const states = await loadBuildingStates(ctx, tx, input.worldId, settled);
   const productionAccountId = await getSystemAccountId(tx, input.worldId, 'production');
 
   const entries: JournalEntry[] = [];
   const collected: AssetBalances = {};
   const sources: BuildingRecord[] = [];
-  for (const locked of input.buildings) {
-    const building = await finishConstruction(tx, locked, buildingName(ctx, locked));
+  for (const building of settled) {
     const accountId = building.inventoryAccountId;
-    const available = { ...inventories.get(accountId) };
+    const state = states.get(building.id);
+    if (!state) throw new Error(`No state loaded for building ${building.id}`);
+    // Units stay where they are (spec 12.2); only goods go to the player.
+    const available = splitContents(ctx.definitions, state.inventory).goods;
 
-    const production = productionAt(ctx.definitions, building, available, now);
+    const production = productionAt(ctx.definitions, building, state, now);
     if (production) {
       const { assetId } = production.profile;
-      available[assetId] = production.stored + production.produced;
+      available[assetId] = (available[assetId] ?? 0) + production.produced;
       entries.push(
         ...transferEntries(productionAccountId, accountId, { [assetId]: production.produced }),
       );
@@ -75,11 +88,14 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
 
     const taken = input.amounts ?? available;
     for (const [assetId, quantity] of Object.entries(taken)) {
+      if (ctx.definitions.units.has(assetId)) {
+        throw new AppError(409, 'UNITS_NOT_COLLECTABLE', 'Units must be moved to a garrison.');
+      }
       if (quantity > (available[assetId] ?? 0)) {
         throw new AppError(
           409,
           'INSUFFICIENT_ASSETS',
-          `This building only holds ${available[assetId] ?? 0} ${assetId}.`,
+          `This building only holds ${available[assetId] ?? 0} ${assetName(ctx.definitions, assetId).toLowerCase()}.`,
         );
       }
       collected[assetId] = (collected[assetId] ?? 0) + quantity;
@@ -223,9 +239,11 @@ export async function runAutoCollection(
   }
 }
 
-const isCollectable = (ctx: GameContext, b: BuildingRecord, now: number) =>
-  statusAt(b, now) === 'active' &&
-  Boolean(ctx.definitions.buildings.get(b.buildingType)?.production);
+/** Whether a finished building holds goods, which excludes garrisons. */
+const isCollectable = (ctx: GameContext, b: BuildingRecord, now: number) => {
+  const definition = ctx.definitions.buildings.get(b.buildingType);
+  return statusAt(b, now) === 'active' && !!definition && yieldsGoods(ctx.definitions, definition);
+};
 
 /** The building's own collection radius, if it is an active capital. */
 const collectionRadius = (ctx: GameContext, b: BuildingRecord, now: number) =>

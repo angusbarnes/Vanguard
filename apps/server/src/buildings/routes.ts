@@ -4,11 +4,15 @@ import {
   collectAllRequestSchema,
   collectRequestSchema,
   constructBuildingRequestSchema,
+  startJobRequestSchema,
+  transferUnitsRequestSchema,
+  type BuildingCommandResponse,
   type BuildingDetailResponse,
   type BuildingInventoryResponse,
   type BuildingListResponse,
   type CollectResponse,
   type ConstructBuildingResponse,
+  type TransferUnitsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
@@ -16,7 +20,9 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { collectFromAllBuildings, collectFromBuilding } from './collection';
 import { constructBuilding } from './construction';
+import { startJob } from './jobs';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
+import { transferUnits } from './transfers';
 
 /** Building routes (spec 20.3). */
 export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
@@ -62,5 +68,27 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const { assets } = parseInput(collectRequestSchema, request.body ?? {});
     return collectFromBuilding(ctx, await currentWorld(), player.id, id, assets);
+  });
+
+  // Manufacturing and recruitment.
+  app.post('/api/buildings/:id/jobs', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const input = parseInput(startJobRequestSchema, request.body);
+    const body: BuildingCommandResponse = await startJob(
+      ctx,
+      await currentWorld(),
+      player.id,
+      id,
+      input,
+    );
+    return reply.status(201).send(body);
+  });
+
+  app.post('/api/buildings/:id/transfer-units', async (request): Promise<TransferUnitsResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const input = parseInput(transferUnitsRequestSchema, request.body);
+    return transferUnits(ctx, await currentWorld(), player.id, id, input);
   });
 }

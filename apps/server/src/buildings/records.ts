@@ -1,18 +1,21 @@
-import { and, asc, eq, ne, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, type SQL } from 'drizzle-orm';
 import {
   buildings,
   players,
   playerSettings,
+  productionJobs,
   tileResourceDeposits,
   worldTiles,
   type BuildingRow,
   type DbExecutor,
+  type ProductionJobRow,
 } from '@vanguard/db';
 import {
-  accrueProduction,
+  produce,
   productionProfile,
+  type CompletedResearch,
   type DefinitionRegistry,
-  type ProductionProfile,
+  type ProductionState,
 } from '@vanguard/game-engine';
 import type {
   AssetBalances,
@@ -21,6 +24,9 @@ import type {
   OwnedBuilding,
   PublicBuilding,
 } from '@vanguard/shared';
+import { getBalancesByAccount } from '../assets/accounts';
+import type { GameContext } from '../context';
+import { knownCompletions, loadResearch } from '../research/service';
 
 /** A building row together with its owner's name and the deposit it works. */
 export interface BuildingRecord extends BuildingRow {
@@ -85,34 +91,82 @@ export function statusAt(b: BuildingRow, now: number): BuildingStatus {
     : b.status;
 }
 
-export interface StorageState {
-  profile: ProductionProfile;
-  /** Already in the building's account. */
-  stored: number;
-  /** Produced since, not yet written to the ledger. */
-  produced: number;
-  lastProductionAt: number;
+/** What only the owner may know about a building, as stored. */
+export interface BuildingState {
+  inventory: AssetBalances;
+  job: ProductionJobRow | null;
+  /** Research of the owner, including the predicted completion of the current project. */
+  research: readonly CompletedResearch[];
+}
+
+export const isJobDue = (job: ProductionJobRow, now: number) => job.completesAt.getTime() <= now;
+
+/**
+ * Jobs in progress, by building id. Deliberately not a join in
+ * `loadBuildings`: a locking query that had to wait still returns joined rows
+ * as they were before the wait. A separate query afterwards sees the present.
+ */
+export async function loadCurrentJobs(
+  db: DbExecutor,
+  buildingIds: readonly string[],
+): Promise<Map<string, ProductionJobRow>> {
+  if (buildingIds.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(productionJobs)
+    .where(
+      and(
+        inArray(productionJobs.buildingId, [...buildingIds]),
+        eq(productionJobs.status, 'in_progress'),
+      ),
+    );
+  return new Map(rows.map((job) => [job.buildingId, job]));
+}
+
+/** Private state of buildings in one world, by building id. */
+export async function loadBuildingStates(
+  ctx: GameContext,
+  db: DbExecutor,
+  worldId: string,
+  records: readonly BuildingRecord[],
+): Promise<Map<string, BuildingState>> {
+  const inventories = await getBalancesByAccount(
+    db,
+    records.map((b) => b.inventoryAccountId),
+  );
+  const jobs = await loadCurrentJobs(
+    db,
+    records.map((b) => b.id),
+  );
+  const research = await loadResearch(ctx.definitions, db, worldId, [
+    ...new Set(records.map((b) => b.ownerPlayerId)),
+  ]);
+  return new Map(
+    records.map((b) => [
+      b.id,
+      {
+        inventory: inventories.get(b.inventoryAccountId) ?? {},
+        job: jobs.get(b.id) ?? null,
+        research: knownCompletions(research.get(b.ownerPlayerId)),
+      },
+    ]),
+  );
 }
 
 /** Production of a building up to `now`; null if it does not produce or is unfinished. */
 export function productionAt(
   registry: DefinitionRegistry,
   b: BuildingRecord,
-  inventory: AssetBalances,
+  { inventory, research }: BuildingState,
   now: number,
-): StorageState | null {
+): ProductionState | null {
   const definition = registry.buildings.get(b.buildingType);
-  const profile = definition && productionProfile(registry, definition, b.deposit);
-  if (!profile || statusAt(b, now) !== 'active') return null;
-  const stored = inventory[profile.assetId] ?? 0;
-  const accrual = accrueProduction({
-    ratePerHour: profile.ratePerHour,
-    capacity: profile.capacity,
-    stored,
+  if (!definition || statusAt(b, now) !== 'active') return null;
+  return produce(registry, definition, b.deposit, research, {
+    stored: b.deposit ? (inventory[b.deposit.resourceId] ?? 0) : 0,
     lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
     now,
   });
-  return { profile, stored, ...accrual };
 }
 
 export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding {
@@ -129,17 +183,28 @@ export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding
   };
 }
 
+/** A building as its owner sees it: everything due by `now` counts as done. */
 export function toOwnedBuilding(
   registry: DefinitionRegistry,
   b: BuildingRecord,
-  inventory: AssetBalances,
+  state: BuildingState,
   now: number,
 ): OwnedBuilding {
   const definition = registry.buildings.get(b.buildingType);
-  const profile = definition && productionProfile(registry, definition, b.deposit);
-  const state = productionAt(registry, b, inventory, now);
-  const started =
-    b.lastProductionAt ?? (statusAt(b, now) === 'active' ? b.constructionCompletesAt : null);
+  const produced = productionAt(registry, b, state, now);
+  // An unfinished building already shows the rate it will have.
+  const profile =
+    produced?.profile ?? (definition && productionProfile(registry, definition, b.deposit));
+
+  const contents: AssetBalances = { ...state.inventory };
+  const add = (id: string, n: number) => {
+    if (n > 0) contents[id] = (contents[id] ?? 0) + n;
+  };
+  if (produced) add(produced.profile.assetId, produced.produced);
+  const { job } = state;
+  const jobDue = job !== null && isJobDue(job, now);
+  if (jobDue) Object.entries(job.outputs).forEach(([id, n]) => add(id, n));
+
   return {
     ...toPublicBuilding(b, now),
     inventoryAccountId: b.inventoryAccountId,
@@ -147,10 +212,37 @@ export function toOwnedBuilding(
     production: profile
       ? {
           ...profile,
-          stored: inventory[profile.assetId] ?? 0,
-          lastProductionAt: started?.toISOString() ?? null,
-          available: state ? state.stored + state.produced : 0,
+          stored: contents[profile.assetId] ?? 0,
+          lastProductionAt: produced ? new Date(produced.lastProductionAt).toISOString() : null,
         }
       : null,
+    contents,
+    job:
+      job && !jobDue
+        ? {
+            id: job.id,
+            recipeId: job.recipeId,
+            quantity: job.quantity,
+            outputs: job.outputs,
+            startedAt: job.startedAt.toISOString(),
+            completesAt: job.completesAt.toISOString(),
+          }
+        : null,
   };
+}
+
+/** Loads buildings the way their owner sees them. */
+export async function loadOwnedBuildings(
+  ctx: GameContext,
+  db: DbExecutor,
+  worldId: string,
+  where: SQL | undefined,
+  now: number,
+): Promise<OwnedBuilding[]> {
+  const records = await loadBuildings(db, and(eq(buildings.worldId, worldId), where));
+  const states = await loadBuildingStates(ctx, db, worldId, records);
+  return records.flatMap((b) => {
+    const state = states.get(b.id);
+    return state ? [toOwnedBuilding(ctx.definitions, b, state, now)] : [];
+  });
 }

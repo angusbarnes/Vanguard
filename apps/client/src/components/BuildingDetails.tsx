@@ -55,7 +55,7 @@ export function ConstructionProgress({
 /** Contents of a production building right now, estimated with the server's own formula. */
 export function estimateAvailable(building: OwnedBuilding, now: number): number {
   const p = building.production;
-  if (!p?.lastProductionAt) return p?.available ?? 0;
+  if (!p?.lastProductionAt) return 0;
   const lastProductionAt = Date.parse(p.lastProductionAt);
   return p.stored + accrueProduction({ ...p, lastProductionAt, now }).produced;
 }

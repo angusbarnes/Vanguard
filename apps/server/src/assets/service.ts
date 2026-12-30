@@ -136,8 +136,9 @@ export async function adjustPlayerAssets(
   request: AdjustAssetsRequest,
 ): Promise<AssetBalances> {
   for (const assetId of Object.keys(request.assets)) {
-    if (!ctx.definitions.resources.has(assetId)) {
-      throw new AppError(400, 'UNKNOWN_ASSET', `"${assetId}" is not a fungible asset.`);
+    // Units are left out: they live in garrisons, not in the central inventory.
+    if (!ctx.definitions.resources.has(assetId) && !ctx.definitions.items.has(assetId)) {
+      throw new AppError(400, 'UNKNOWN_ASSET', `"${assetId}" is not a resource or item.`);
     }
   }
   const [player] = await ctx.db

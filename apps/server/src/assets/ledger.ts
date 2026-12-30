@@ -24,7 +24,15 @@ import { AppError } from '../api/errors';
  */
 
 export type TransactionType =
-  'GRANT' | 'CONSTRUCTION' | 'FOUNDING' | 'COLLECTION' | 'ADMIN_ADJUSTMENT';
+  | 'GRANT'
+  | 'CONSTRUCTION'
+  | 'FOUNDING'
+  | 'COLLECTION'
+  | 'JOB_STARTED'
+  | 'JOB_COMPLETED'
+  | 'RESEARCH_STARTED'
+  | 'UNIT_TRANSFER'
+  | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerPosting {
   worldId: string;
@@ -115,7 +123,11 @@ async function applyBalanceChanges(tx: Transaction, entries: readonly JournalEnt
         )
         .returning({ accountId: assetBalances.accountId });
       if (debited.length === 0) {
-        throw new AppError(409, 'INSUFFICIENT_ASSETS', `Not enough ${assetId}.`);
+        throw new AppError(
+          409,
+          'INSUFFICIENT_ASSETS',
+          `Not enough ${assetId.replaceAll('_', ' ')}.`,
+        );
       }
     }
   }

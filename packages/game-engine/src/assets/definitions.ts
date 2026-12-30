@@ -40,6 +40,10 @@ export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinit
   ];
 }
 
+/** Display name of anything fungible, for messages and ledger descriptions. */
+export const assetName = (registry: DefinitionRegistry, id: string): string =>
+  (registry.resources.get(id) ?? registry.items.get(id) ?? registry.units.get(id))?.name ?? id;
+
 /**
  * Splits a building's contents into goods, which a player may collect, and
  * units, which never enter the central inventory (spec 12.2).

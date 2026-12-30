@@ -10,10 +10,19 @@ import { postTransaction } from './ledger';
  * SYSTEM accounts: where value enters and leaves the game.
  * - production: source of everything buildings produce
  * - construction: sink for construction costs, source of new buildings
+ * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
+ * - research: sink for research costs
  * - grants: source of starting resources
  * - admin: counterpart of administrative adjustments
  */
-export const SYSTEM_ACCOUNT_KEYS = ['production', 'construction', 'grants', 'admin'] as const;
+export const SYSTEM_ACCOUNT_KEYS = [
+  'production',
+  'construction',
+  'manufacturing',
+  'research',
+  'grants',
+  'admin',
+] as const;
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
 
 export async function createSystemAccounts(tx: Transaction, worldId: string): Promise<void> {

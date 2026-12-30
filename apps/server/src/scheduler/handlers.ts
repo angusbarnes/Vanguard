@@ -2,7 +2,9 @@ import type { Transaction } from '@vanguard/db';
 import { MINUTE_MS } from '@vanguard/game-engine';
 import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection } from '../buildings/collection';
+import { completeJob } from '../buildings/jobs';
 import type { GameContext } from '../context';
+import { completeResearch } from '../research/service';
 import type { ScheduledEventType } from './events';
 
 export interface DueEvent {
@@ -25,6 +27,8 @@ export type EventHandlers = Record<ScheduledEventType, EventHandler>;
 
 export const eventHandlers: EventHandlers = {
   BUILDING_CONSTRUCTION_COMPLETE: { handle: completeConstruction },
+  MANUFACTURING_COMPLETE: { handle: completeJob },
+  RESEARCH_COMPLETE: { handle: completeResearch },
   AUTO_COLLECTION: {
     handle: runAutoCollection,
     repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,

@@ -84,7 +84,7 @@ describe('construction', () => {
     expect((await row())?.status).toBe('active');
     // ...but production counts from the scheduled time.
     const [mine] = (await alice.buildings()).buildings;
-    expect(mine?.production).toMatchObject({ ratePerHour: 10, capacity: 120, available: 29 });
+    expect(mine?.production).toMatchObject({ ratePerHour: 10, capacity: 120, stored: 29 });
   });
 
   it('reports a due building as active before the worker has run', async () => {
@@ -180,7 +180,7 @@ describe('collection', () => {
     expect(code(await collect(alice, id, { iron: 51 }))).toBe('INSUFFICIENT_ASSETS');
     expect((await collect(alice, id, { iron: 30 })).json().collected).toEqual({ iron: 30 });
     const [mine] = (await alice.buildings()).buildings;
-    expect(mine?.production).toMatchObject({ stored: 20, available: 20 });
+    expect(mine?.production).toMatchObject({ stored: 20 });
   });
 
   it('pays out once when collected several times at the same moment', async () => {
@@ -265,7 +265,7 @@ describe('capitals', () => {
     await runWorker(t, worldId);
     expect((await alice.balances()).iron).toBe(start + 250);
     const remote = (await alice.buildings()).buildings.find((b) => b.x === 25);
-    expect(remote?.production?.available).toBe(120);
+    expect(remote?.production?.stored).toBe(120);
   });
 
   it('collect-all takes everything, or only what one capital can reach', async () => {

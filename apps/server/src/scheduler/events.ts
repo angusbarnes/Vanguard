@@ -1,12 +1,16 @@
 import { scheduledEvents, type Transaction } from '@vanguard/db';
 
 /** Scheduled game events (spec 18.9). Due times are game time. */
-export type ScheduledEventType = 'BUILDING_CONSTRUCTION_COMPLETE' | 'AUTO_COLLECTION';
+export type ScheduledEventType =
+  | 'BUILDING_CONSTRUCTION_COMPLETE'
+  | 'AUTO_COLLECTION'
+  | 'MANUFACTURING_COMPLETE'
+  | 'RESEARCH_COMPLETE';
 
 export interface NewScheduledEvent {
   worldId: string;
   type: ScheduledEventType;
-  entityType: 'building' | 'world';
+  entityType: 'building' | 'world' | 'production_job' | 'player_research';
   entityId: string;
   /** Game time, ms. */
   dueGameTime: number;
