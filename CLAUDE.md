@@ -52,7 +52,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 
 ## Current status
 Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing) complete, 2026-12-30.
-Next: Milestone 5 (military movement), not started. The proposal in docs/milestone-5-plan.md awaits the owner's decisions.
+In progress: Milestone 5 (military movement). The approved plan is docs/milestone-5-plan.md.
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
 Open questions are tracked in spec 30.1. Anything postponed beyond the MVP goes in docs/backlog.md, the long-term register.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.

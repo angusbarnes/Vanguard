@@ -1,6 +1,8 @@
 # Milestone 5 proposal: military movement
 
-Status: **proposed 2026-12-30, awaiting the owner's decisions.** Nothing here is built.
+Status: **approved 2026-12-30.** Kept as a historical record; [specification.md](specification.md) describes what was actually built.
+
+The owner accepted every recommendation, with one change to D8: the counts already shown in the inventory are enough, so a full building gets **a small icon on the map and nothing else**. There is no count in the menu and no reordering of the Buildings tab (section 9). Animated collection to capitals goes in the [long-term register](backlog.md).
 
 Relevant spec sections: 12.3 to 12.6, 17.2, 17.3, 18.5, 20.6 and 21. It also covers two items from the [long-term register](backlog.md): **U3** (shorter resource bar) and **U4** (full storage alerts).
 
