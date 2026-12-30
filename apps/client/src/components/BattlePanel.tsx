@@ -21,7 +21,7 @@ interface BattlePanelProps {
   playerId: string;
   /** Whether its grave still stands on the player's map. */
   hasGrave: boolean;
-  onHonor: () => void;
+  onHonor: () => Promise<void>;
   /** Shows where it took place. */
   onShowPlace: () => void;
   onShowArmy: (id: string) => void;
@@ -40,6 +40,7 @@ export function BattlePanel({
   onShowArmy,
   onClose,
 }: BattlePanelProps) {
+  const honoring = useCommand();
   return (
     <aside className="inspector" aria-label="Selected battle">
       <header className="panel-header">
@@ -67,10 +68,16 @@ export function BattlePanel({
         </p>
       )}
       {hasGrave && (
-        <button type="button" className="primary honor" onClick={onHonor}>
+        <button
+          type="button"
+          className="primary honor"
+          disabled={honoring.busy}
+          onClick={() => honoring.run(onHonor)}
+        >
           Honor the fallen
         </button>
       )}
+      {honoring.error && <p className="form-error">{honoring.error}</p>}
       <ForceBar battle={battle} playerId={playerId} />
       {SIDES.map((side) => (
         <Side

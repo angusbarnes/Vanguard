@@ -8,6 +8,7 @@ import type {
   ConstructBuildingRequest,
   ConstructBuildingResponse,
   PlayerAssetsResponse,
+  Preferences,
   ResearchResponse,
   StartJobRequest,
   StartResearchResponse,
@@ -51,6 +52,11 @@ export const fetchResearch = () => apiRequest<ResearchResponse>('GET', '/api/res
 
 export const startResearch = (researchId: string) =>
   apiRequest<StartResearchResponse>('POST', '/api/research/start', { researchId });
+
+export const fetchPreferences = () => apiRequest<Preferences>('GET', '/api/preferences');
+
+export const savePreferences = (preferences: Preferences) =>
+  apiRequest<Preferences>('PUT', '/api/preferences', preferences);
 
 /** Administrators only. */
 export const updateClock = (change: UpdateClockRequest) =>

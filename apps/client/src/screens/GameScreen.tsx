@@ -21,9 +21,7 @@ import type { ConnectionStatus } from '../sockets/useRealtime';
 import { useAuth } from '../state/auth';
 import { useGame, type GameState } from '../state/useGame';
 import { useBattle } from '../state/useBattle';
-import { useHonoredGraves } from '../state/useHonoredGraves';
 import { useIsNarrow } from '../state/useIsNarrow';
-import { usePinnedResources, type PinnedResources } from '../state/usePinnedResources';
 import { useWorld } from '../state/useWorld';
 
 // Phaser is large (~1 MB); load it only once the player is logged in.
@@ -54,7 +52,6 @@ function GameShell({ player }: { player: CurrentPlayer }) {
   const game = useGame(player.id, retry);
   const [section, setSection] = useState<NavSection>('map');
   const [inventoryTab, setInventoryTab] = useState<InventoryTab>('resources');
-  const pinned = usePinnedResources(player.id);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const onLogout = async () => {
@@ -73,7 +70,7 @@ function GameShell({ player }: { player: CurrentPlayer }) {
         {world.status === 'ready' && <span className="world-name">{world.world.summary.name}</span>}
         <ResourceBar
           balances={game.balances}
-          pins={pinned.pins}
+          pins={game.pinned.pins}
           onViewAll={() => {
             setInventoryTab('resources');
             setSection('inventory');
@@ -116,7 +113,6 @@ function GameShell({ player }: { player: CurrentPlayer }) {
             section={section}
             inventoryTab={inventoryTab}
             onSelectInventoryTab={setInventoryTab}
-            pinned={pinned}
             onClosePanel={() => setSection('map')}
           />
         )}
@@ -140,7 +136,6 @@ interface WorldViewProps {
   section: NavSection;
   inventoryTab: InventoryTab;
   onSelectInventoryTab: (tab: InventoryTab) => void;
-  pinned: PinnedResources;
   onClosePanel: () => void;
 }
 
@@ -160,12 +155,12 @@ function WorldView(props: WorldViewProps) {
   const [aim, setAim] = useState<MapPoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, ownBuildings, armies, battles, clock, moveArmy, notify } = game;
+  const { worldBuildings, ownBuildings, armies, battles, clock, moveArmy, notify, isHonored } =
+    game;
   const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
   const selectedArmy = armies.find((a) => a.id === selectedArmyId);
   const selectedBattleId = selection && 'battleId' in selection ? selection.battleId : null;
   const selectedBattle = useBattle(battles, selectedBattleId);
-  const { has: isHonored, honor } = useHonoredGraves(playerId);
   // There is room for one panel at a time on a phone: opening a menu hides the
   // inspector, and selecting something closes the menu.
   const narrow = useIsNarrow();
@@ -253,7 +248,7 @@ function WorldView(props: WorldViewProps) {
     bridge.emit(
       'view.graves',
       battles
-        .filter((b) => b.completedAt && !isHonored(b.id))
+        .filter((b) => b.completedAt && !isHonored(b))
         .map(({ id, location }) => ({ id, location })),
     );
   }, [bridge, battles, isHonored]);
@@ -316,7 +311,6 @@ function WorldView(props: WorldViewProps) {
           game={game}
           tab={props.inventoryTab}
           onSelectTab={props.onSelectInventoryTab}
-          pinned={props.pinned}
           onShowTile={selectTile}
           onShowArmy={selectArmy}
           onShowBattle={selectBattle}
@@ -355,8 +349,8 @@ function WorldView(props: WorldViewProps) {
           game={game}
           clock={clock}
           playerId={playerId}
-          hasGrave={selectedBattle.completedAt !== null && !isHonored(selectedBattle.id)}
-          onHonor={() => honor(selectedBattle.id)}
+          hasGrave={selectedBattle.completedAt !== null && !isHonored(selectedBattle)}
+          onHonor={() => game.honorGrave(selectedBattle.id)}
           onShowPlace={() => {
             const { id, location } = selectedBattle;
             bridge.emit('view.selectBattle', { id, location });

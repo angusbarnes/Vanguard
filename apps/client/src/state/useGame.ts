@@ -26,6 +26,7 @@ import { fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
 import { trophiesIn, type Trophy } from '../game/trophies';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
+import { usePinnedResources, type PinnedResources } from './usePinnedResources';
 
 export interface Toast {
   id: number;
@@ -50,6 +51,10 @@ export interface GameState {
   battles: readonly Battle[];
   /** The player's own, the latest first. */
   trophies: readonly Trophy[];
+  pinned: PinnedResources;
+  /** Whether the player has cleared the grave of a battle from their map. */
+  isHonored: (battle: Battle) => boolean;
+  honorGrave: (battleId: string) => Promise<void>;
   toasts: readonly Toast[];
   notify: (message: string) => void;
   build: (request: ConstructBuildingRequest) => Promise<void>;
@@ -107,6 +112,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
+  /** Cleared since the battles were loaded. */
+  const [honored, setHonored] = useState<ReadonlySet<string>>(new Set());
   const nextToastId = useRef(0);
   const latestOwn = useLatest();
   const latestWorld = useLatest();
@@ -121,6 +128,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     setToasts((all) => [...all.slice(-3), { id, message }]);
     setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), TOAST_MS);
   }, []);
+
+  const { pins, toggle, refresh: refreshPins, apply: applyPins } = usePinnedResources(notify);
+  const pinned = useMemo(() => ({ pins, toggle }), [pins, toggle]);
+  const isHonored = useCallback((b: Battle) => b.honored || honored.has(b.id), [honored]);
 
   // A failed background refresh is not worth interrupting the player for: the
   // connection indicator shows trouble, and reconnecting reloads everything.
@@ -168,6 +179,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshArmies();
         void refreshBattles();
         void refreshTrophies();
+        void refreshPins();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
       case 'world.clock.changed':
@@ -213,6 +225,12 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'player.trophy.awarded':
         void refreshTrophies();
+        return;
+      case 'player.preferences.changed':
+        applyPins(payload.pinnedResources);
+        return;
+      case 'player.grave.honored':
+        setHonored((all) => new Set(all).add(payload.battleId));
         return;
       case 'player.notification':
         notify(payload.message);
@@ -276,6 +294,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await armyApi.pursueArmy(id, targetArmyId);
         await refreshArmies();
       },
+      honorGrave: async (id: string) => {
+        await battleApi.honorGrave(id);
+        setHonored((all) => new Set(all).add(id));
+      },
       joinBattle: async (id: string, request: JoinBattleRequest) => {
         await battleApi.joinBattle(id, request);
         await refreshArmies();
@@ -294,6 +316,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     armies,
     battles,
     trophies,
+    pinned,
+    isHonored,
     toasts,
     notify,
     ...commands,

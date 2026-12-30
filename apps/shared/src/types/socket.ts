@@ -3,6 +3,7 @@ import type { AssetBalances } from '../schemas/assets';
 import type { CurrentPlayer } from '../schemas/auth';
 import type { PublicBuilding } from '../schemas/buildings';
 import type { ClockState } from '../schemas/clock';
+import type { Preferences } from '../schemas/preferences';
 
 /** Payload of the `session.ready` socket event. */
 export interface SessionReadyPayload {
@@ -43,6 +44,10 @@ export interface PlayerTrophyAwardedPayload {
   instanceId: string;
 }
 
+export interface PlayerGraveHonoredPayload {
+  battleId: string;
+}
+
 /** Typed Socket.IO event maps shared by client and server. */
 export interface ServerToClientEvents {
   'session.ready': (payload: SessionReadyPayload) => void;
@@ -55,6 +60,10 @@ export interface ServerToClientEvents {
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: the player won a battle. */
   'player.trophy.awarded': (payload: PlayerTrophyAwardedPayload) => void;
+  /** Private: the player changed their preferences, perhaps on another device. */
+  'player.preferences.changed': (payload: Preferences) => void;
+  /** Private: the player cleared a grave, perhaps on another device. */
+  'player.grave.honored': (payload: PlayerGraveHonoredPayload) => void;
   /** An administrator changed the game speed or paused the game. */
   'world.clock.changed': (payload: ClockState) => void;
   'world.building.created': (payload: PublicBuilding) => void;

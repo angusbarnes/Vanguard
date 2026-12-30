@@ -18,6 +18,7 @@ export * from './military/movement';
 export * from './military/encounters';
 export * from './military/combat';
 export * from './military/fate';
+export * from './military/forces';
 export * from './military/simulation';
 export * from './buildings/placement';
 export * from './buildings/range';

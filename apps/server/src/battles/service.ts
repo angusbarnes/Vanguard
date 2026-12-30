@@ -4,6 +4,7 @@ import {
   battleParticipants,
   battleRounds,
   battles,
+  honoredGraves,
   players,
   playerSettings,
   type BattleParticipantRow,
@@ -14,6 +15,9 @@ import {
 import { subtractUnits, unitTotal } from '@vanguard/game-engine';
 import type { Battle, BattleDetailResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
+import { getGameTime } from '../clock/service';
+import type { GameContext } from '../context';
+import { publishToPlayer } from '../realtime/publish';
 import { loadParticipants } from './military';
 
 /** Battle queries (spec 20.7). Everyone sees sizes; players who took part see compositions. */
@@ -107,6 +111,11 @@ async function toBattles(
     rows.map((b) => b.id),
   );
   const names = await loadNames(db, participants);
+  const honored = await loadHonored(
+    db,
+    playerId,
+    rows.map((b) => b.id),
+  );
   return rows.map((b) => {
     const present = participants.filter((p) => p.battleId === b.id);
     const tookPart = present.some((p) => p.ownerPlayerId === playerId);
@@ -119,6 +128,7 @@ async function toBattles(
       nextRoundAt: b.nextRoundAt?.toISOString() ?? null,
       round: b.round,
       winner: b.winner,
+      honored: honored.has(b.id),
       armies: present.map((p) => {
         const units = subtractUnits(p.initialUnits, p.losses);
         return {
@@ -138,6 +148,45 @@ async function toBattles(
       }),
     };
   });
+}
+
+/** Clears the grave of a finished battle from the player's own map. */
+export async function honorGrave(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  battleId: string,
+): Promise<void> {
+  await ctx.db.transaction(async (tx) => {
+    const [battle] = await tx
+      .select({ status: battles.status })
+      .from(battles)
+      .where(and(eq(battles.id, battleId), eq(battles.worldId, world.id)));
+    if (!battle) throw battleNotFound();
+    if (battle.status !== 'completed') {
+      throw new AppError(409, 'BATTLE_NOT_OVER', 'This battle is not over yet.');
+    }
+    await tx
+      .insert(honoredGraves)
+      .values({ playerId, battleId, honoredAt: new Date(await getGameTime(ctx, tx, world.id)) })
+      .onConflictDoNothing();
+    await publishToPlayer(tx, playerId, 'player.grave.honored', { battleId });
+  });
+}
+
+async function loadHonored(
+  db: DbExecutor,
+  playerId: string,
+  battleIds: readonly string[],
+): Promise<Set<string>> {
+  if (battleIds.length === 0) return new Set();
+  const rows = await db
+    .select({ battleId: honoredGraves.battleId })
+    .from(honoredGraves)
+    .where(
+      and(eq(honoredGraves.playerId, playerId), inArray(honoredGraves.battleId, [...battleIds])),
+    );
+  return new Set(rows.map((r) => r.battleId));
 }
 
 /** Also of armies that no longer exist. */

@@ -14,6 +14,7 @@ import { authenticationRoutes } from './authentication/routes';
 import { battleRoutes } from './battles/routes';
 import { buildingRoutes } from './buildings/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
+import { preferenceRoutes } from './preferences/routes';
 import { worldRoutes } from './world/routes';
 import { prepareGameData } from './world/state';
 import { researchRoutes } from './research/routes';
@@ -61,6 +62,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   // auth hook applies to every route.
   await authenticationRoutes(app, ctx);
   await healthRoutes(app, ctx);
+  await preferenceRoutes(app, ctx);
   await worldRoutes(app, ctx);
   await assetRoutes(app, ctx);
   await buildingRoutes(app, ctx);

@@ -37,6 +37,8 @@ export const battleSchema = z.object({
   /** Null while it lasts, and when nobody was left. */
   winner: battleSideSchema.nullable(),
   armies: z.array(battleArmySchema),
+  /** The player has cleared its grave from their map. */
+  honored: z.boolean(),
 });
 
 export const battleRoundSchema = z.object({

@@ -13,6 +13,7 @@ export * from './definitions/game-config';
 // Schemas (Zod) and their inferred types
 export * from './schemas/definitions';
 export * from './schemas/auth';
+export * from './schemas/preferences';
 export * from './schemas/api';
 export * from './schemas/clock';
 export * from './schemas/assets';

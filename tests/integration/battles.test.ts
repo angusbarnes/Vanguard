@@ -299,6 +299,47 @@ describe('trophies', () => {
     expect(his[0]?.properties).toEqual(hers[0]?.properties);
     expect(await trophies(alice)).toEqual([]);
   });
+
+  it('need at least five units on each side at one time', async () => {
+    const notify = vi.spyOn(publish, 'publishToPlayer');
+    const { battle } = await meet(40, 4);
+    t.clock.advanceHours(12);
+    await work();
+    expect((await detail(battle)).battle.winner).toBe(2);
+    expect(await trophies(alice)).toEqual([]);
+    const messages = notify.mock.calls.map(([, , , payload]) => JSON.stringify(payload)).join();
+    expect(messages).toContain(`No trophy for ${battle.name}: each side needs 5 units`);
+  });
+
+  it('count reinforcements who fight beside the first', async () => {
+    const { battle } = await meet(40, 4);
+    const second = await deploy(bob, 3); // One of the four has fallen by now.
+    expect(inBattle((await detail(battle)).battle, second)).toBeDefined();
+    t.clock.advanceHours(12);
+    await work();
+    expect(await trophies(alice)).toHaveLength(1);
+  });
+});
+
+describe('honored graves', () => {
+  const honor = (p: TestPlayer, battle: Battle) =>
+    p.request('POST', `/api/battles/${battle.id}/honor`);
+
+  it('are cleared for one player, on every device', async () => {
+    const { battle } = await meet();
+    expect(code(await honor(alice, battle))).toBe('BATTLE_NOT_OVER');
+    t.clock.advanceHours(12);
+    await work();
+    const notify = vi.spyOn(publish, 'publishToPlayer');
+    expect((await honor(alice, battle)).statusCode).toBe(204);
+    expect((await honor(alice, battle)).statusCode).toBe(204); // Again, from another device.
+    expect(notify).toHaveBeenCalledWith(expect.anything(), alice.id, 'player.grave.honored', {
+      battleId: battle.id,
+    });
+    expect((await listBattles(alice))[0]?.honored).toBe(true);
+    expect((await detail(battle)).battle.honored).toBe(true);
+    expect((await listBattles(bob))[0]?.honored).toBe(false);
+  });
 });
 
 describe('reinforcement', () => {

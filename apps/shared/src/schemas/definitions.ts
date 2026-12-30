@@ -205,6 +205,8 @@ export const gameConfigSchema = z.object({
     retreatLossPercent: z.number().min(0).max(100),
     /** How long an army that got away cannot be drawn into another battle. */
     truceMinutes: z.number().nonnegative(),
+    /** There is no trophy unless each side had this many units in the battle at one time. */
+    trophyMinimumForce: z.number().int().positive(),
     luck: z.object({
       /** Between equals: at 1, a round deals anything from no damage to three times the usual. */
       max: z.number().min(0).max(1),

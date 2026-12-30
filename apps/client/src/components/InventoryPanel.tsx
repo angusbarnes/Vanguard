@@ -5,7 +5,6 @@ import { assetName, buildingDefinition, ITEM_IDS, RESOURCE_IDS } from '../game/d
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
-import type { PinnedResources } from '../state/usePinnedResources';
 import { AssetIcon } from './Assets';
 import { BuildingsTab } from './BuildingsTab';
 import { HistoryTab } from './HistoryTab';
@@ -27,7 +26,6 @@ export function InventoryPanel({
   game,
   tab,
   onSelectTab,
-  pinned,
   onShowTile,
   onShowArmy,
   onShowBattle,
@@ -36,7 +34,6 @@ export function InventoryPanel({
   game: GameState;
   tab: InventoryTab;
   onSelectTab: (tab: InventoryTab) => void;
-  pinned: PinnedResources;
   onShowTile: (tile: TileCoordinate) => void;
   onShowArmy: (id: string) => void;
   onShowBattle: (id: string) => void;
@@ -62,7 +59,7 @@ export function InventoryPanel({
         ))}
       </div>
       <div role="tabpanel" id="inventory-content" aria-labelledby={`inventory-tab-${tab}`}>
-        {tab === 'resources' && clock && <ResourcesTab game={game} clock={clock} pinned={pinned} />}
+        {tab === 'resources' && clock && <ResourcesTab game={game} clock={clock} />}
         {tab === 'buildings' && clock && (
           <BuildingsTab game={game} clock={clock} onShowTile={onShowTile} />
         )}
@@ -76,15 +73,8 @@ export function InventoryPanel({
   );
 }
 
-function ResourcesTab({
-  game,
-  clock,
-  pinned,
-}: {
-  game: GameState;
-  clock: GameClock;
-  pinned: PinnedResources;
-}) {
+function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
+  const { pinned } = game;
   const now = useGameTime(clock);
   const { busy, error, run } = useCommand();
   const uncollected: Record<string, number> = {};

@@ -104,5 +104,20 @@ export const battleRounds = pgTable(
   (t) => [primaryKey({ columns: [t.battleId, t.round] })],
 );
 
+/** Graves a player has cleared from their own map (spec 14.7). */
+export const honoredGraves = pgTable(
+  'honored_graves',
+  {
+    playerId: uuid('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    battleId: uuid('battle_id')
+      .notNull()
+      .references(() => battles.id, { onDelete: 'cascade' }),
+    honoredAt: timestamp('honored_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.battleId] })],
+);
+
 export type BattleRow = typeof battles.$inferSelect;
 export type BattleParticipantRow = typeof battleParticipants.$inferSelect;

@@ -1,9 +1,11 @@
 import { eq, inArray } from 'drizzle-orm';
-import { players, playerSettings, type Transaction } from '@vanguard/db';
+import { battleRounds, players, playerSettings, type Transaction } from '@vanguard/db';
 import {
   assetName,
   chooseTrophy,
+  earnsTrophy,
   instanceTransferEntries,
+  largestForces,
   unitTotal,
   type BattleState,
   type DefinitionRegistry,
@@ -16,7 +18,8 @@ import { publishToPlayer } from '../realtime/publish';
 
 /**
  * Gives a trophy to every player who still had an army on the winning side when
- * the battle ended (spec 14.7). Allies get one each, of the same kind.
+ * the battle ended (spec 14.7). Allies get one each, of the same kind. A battle
+ * that was too small earns none.
  */
 export async function awardTrophies(
   tx: Transaction,
@@ -32,6 +35,15 @@ export async function awardTrophies(
       .filter((p) => p.side === winner && p.status === 'survived')
       .map((p) => p.ownerId),
   );
+  if (!earnsTrophy(registry, await loadLargestForces(tx, battle))) {
+    const { trophyMinimumForce } = registry.config.battle;
+    for (const playerId of victors) {
+      await publishToPlayer(tx, playerId, 'player.notification', {
+        message: `No trophy for ${battle.name}: each side needs ${trophyMinimumForce} units at one time.`,
+      });
+    }
+    return;
+  }
   const assetId = chooseTrophy(registry, battle.seed);
   const properties: TrophyProperties = {
     battleId: battle.id,
@@ -56,6 +68,16 @@ export async function awardTrophies(
     });
     await publishToPlayer(tx, playerId, 'player.trophy.awarded', { instanceId });
   }
+}
+
+/** The last round has been stored by the time a battle ends. */
+async function loadLargestForces(tx: Transaction, battle: BattleState): Promise<[number, number]> {
+  const rounds = await tx.select().from(battleRounds).where(eq(battleRounds.battleId, battle.id));
+  const sides = new Map(battle.participants.map((p) => [p.armyId, p.side]));
+  return largestForces(
+    rounds.map((r) => ({ losses: r.losses, left: [r.sizeOne, r.sizeTwo] })),
+    (armyId) => sides.get(armyId),
+  );
 }
 
 /** "Alice defeated Bob in 12 rounds, with 40 units against 20. They lost 7 and 20." */
