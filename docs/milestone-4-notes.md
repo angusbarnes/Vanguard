@@ -1,7 +1,7 @@
 # Notes for planning Milestone 4
 
 Status: **working notes, not a plan** (2026-12-26, after Milestone 3). Nothing here is decided or built.
-Delete or fold into the Milestone 4 proposal once that is written.
+The proposal is now in [milestone-4-plan.md](milestone-4-plan.md), and it replaces sections 2 to 4 below. Open items from section 1 have moved to the [long-term register](backlog.md).
 
 Milestone 4 is research and manufacturing: universities, research, factories, recipes, production jobs, barracks and outposts. Its acceptance criterion is "Players can unlock basic technologies, manufacture assets and recruit military units" (spec 26). Relevant spec sections: 7.2, 11, 12.1, 12.2, 18.5, 18.7, 20.8.
 

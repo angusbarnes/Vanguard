@@ -50,8 +50,8 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 
 ## Current status
 Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26.
-Next: Milestone 4 (research and manufacturing), not started; the owner is reviewing direction first, so ask.
-Read docs/milestone-4-notes.md (loose ends, code impact, traps, questions) before planning it.
+In progress: Milestone 4 (research and manufacturing).
+The approved plan is docs/milestone-4-plan.md.
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
-Open questions are tracked in spec 30.1.
+Open questions are tracked in spec 30.1. Anything postponed beyond the MVP goes in docs/backlog.md, the long-term register.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.
