@@ -634,8 +634,13 @@ Errors list every offending tile, so they can be fixed in Tiled.
 
 **Import.**
 - `pnpm world:import [--key k] [--file f] [--replace]` writes the map into `worlds`, `world_tiles` and `tile_resource_deposits` in **one transaction**, so a failed import leaves nothing behind.
-- An existing world is never overwritten unless `--replace` is given. `--replace` deletes the old world by cascade and is a development tool only. It is refused once the world has any ledger transactions, because replacing the map would destroy player assets. To start over in development, recreate the database (`docker compose down -v`, then `up -d db`, `db:migrate`, `db:seed`).
+- An existing world is never overwritten unless `--replace` is given. `--replace` deletes the old world by cascade and is a development tool only. It is refused once the world has any ledger transactions, because replacing the map would destroy player assets. To start over in development, use `pnpm reset` (below).
 - `pnpm db:seed` imports the configured world (`WORLD_KEY`, default `alpha-world`) if it is missing, so a fresh checkout needs only `db:migrate` + `db:seed`.
+
+**Starting over (Milestone 4).** `pnpm reset` deletes everything in the development database (accounts, world, ledger) and recreates it, with the administrator account and the world.
+- `pnpm reset` keeps the current map. `--new-map` generates one from a random seed, and `--seed <number|text>` from a chosen seed. A new map overwrites `maps/<key>/<key>.tmj`, including edits made in Tiled.
+- It asks for confirmation unless `--yes` is given. It works only on a database on the same machine and refuses to run in production.
+- The new map is generated and validated before anything is deleted. A running `pnpm dev` recovers by itself; players must log in again.
 
 # 7. Buildings
 
@@ -750,6 +755,7 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 |---|---|---|---|---|---|
 | Capital | grassland, forest, hills, desert | 300 wood, 150 iron, 50 copper, 25 gold | 6 h | none | 1000 |
 | Mine | hills, mountains, desert, grassland | 60 wood, 20 iron | 2 h | 10 iron, 8 copper or 3 gold | 100 |
+| Oil Rig | water | 100 iron | 3 h 40 min | 50 crude oil | 100 |
 | Lumbermill | forest, grassland, hills, desert | 40 wood, 10 iron | 1 h | 12 wood | 100 |
 
 A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
@@ -757,6 +763,19 @@ A definition consists of `placement` (terrain, deposit rule), `construction` (co
 **Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The free capital is a one-off: losing or selling it does not earn another. Later capitals cost the normal price and time.
 
 **Capitals in Milestone 3** protect land and collect resources (8.3). Their defence bonus, sieges and destruction arrive in Milestone 7.
+
+### Definitions implemented in Milestone 4
+
+All four can stand on grassland, forest, hills or desert, and need no deposit.
+
+| Building | Cost | Build time | Purpose | Health |
+|---|---|---|---|---|
+| University | 150 wood, 80 iron, 40 copper, 20 gold | 4 h | 10 research points per hour (11.1) | 200 |
+| Factory | 150 wood, 100 iron, 40 copper | 4 h | Manufactures goods and equipment (11.2) | 200 |
+| Barracks | 120 wood, 40 iron | 2 h | Recruits soldiers and garrisons units (12.2) | 200 |
+| Outpost | 80 wood, 20 iron | 1 h | Garrisons units, but cannot recruit | 150 |
+
+The definition gained two optional fields: `research` (points per hour) and `garrison` (units may be stationed here). What a building can make is not part of its definition: each recipe names the buildings it is made at.
 
 ### University
 
@@ -890,6 +909,7 @@ The worker should check eligible buildings periodically.
 - It is one repeating scheduled event per world (19.2), so it follows game speed and pausing.
 - Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
 - Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
+- **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
 
 ## 8.4 Manual collection
 
@@ -942,6 +962,7 @@ Update the production timestamp in the same transaction.
 - **Full storage discards** the excess and moves the timestamp to now, so a full building does not bank hidden production.
 - **Looking never writes.** Inspecting a building calculates its contents on the fly. Only collection writes to the ledger, so the journal records real movements rather than page views. This differs from the list above, where inspection also updates the stored state.
 - Production starts at the game time construction was *due* to finish, even if the worker processes it late.
+- **Research bonuses (Milestone 4)** raise both rate and storage. Bonuses for the same resource are added together (25% + 25% = 50%). `produce` splits the elapsed time at each research completion, so a bonus never applies to hours before it was earned, however late the building is collected.
 
 # 9. Asset and ownership system
 
@@ -1077,13 +1098,13 @@ If an administrative correction is necessary, record a new adjustment transactio
 **Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that writes balances, ownership, transactions or journal entries.
 
 - **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
-- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources) and `admin` (corrections). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
+- **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), and since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`.
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`.
 - **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. The integration tests run the same check after every scenario.
-- **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources and buildings share one id space.
+- **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
 
 ## 9.6 Future financial instruments
@@ -1220,6 +1241,23 @@ For the MVP, research effects should be limited to simple numerical modifiers an
 
 Avoid a complicated research tree.
 
+**Implementation (Milestone 4).** Definitions are in `apps/shared/src/definitions/research.ts`; the rules are in `packages/game-engine/src/research/`.
+
+| Research | Points | Cost | Requires | Effect |
+|---|---|---|---|---|
+| Improved Mining | 40 | 50 wood, 50 iron | – | +25% iron, copper and gold |
+| Deep Mining | 100 | 100 iron, 50 copper | Improved Mining | +25% iron, copper and gold |
+| Advanced Manufacturing | 60 | 50 copper, 25 gold | – | Unlocks tanks |
+| Cavalry Training | 40 | 50 wood, 20 gold | – | Unlocks cavalry |
+
+- **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start.
+- **One project at a time per player**, and all universities work on it. The database enforces this. Projects cannot be cancelled or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
+- **Progress is calculated, not stored.** Points earned = for each university, its rate × the time since it became active or the project started, whichever is later. The same maths, in whole numbers, gives the completion time in advance, and a `RESEARCH_COMPLETE` event is scheduled for it.
+- **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
+- **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
+- **Unlocks live on the thing unlocked:** a recipe names its `requiresResearch`. The research definition does not repeat it.
+- Military Logistics and Defensive Engineering follow in Milestones 5 and 7, when there is something for them to affect.
+
 ## 11.2 Manufacturing
 
 Factories execute recipes.
@@ -1238,6 +1276,20 @@ On completion, the output is credited to the factory's asset account.
 The inputs are consumed atomically when production begins.
 
 Military equipment produced in factories must be transferred to a barracks or outpost before deployment.
+
+**Implementation (Milestone 4).** Definitions are in `apps/shared/src/definitions/recipes.ts`. Manufacturing and recruitment are the same mechanism: a building turns inputs into outputs over time.
+
+| Recipe | Made at | Inputs | Output | Time | Requires |
+|---|---|---|---|---|---|
+| Fuel | Factory | 20 crude oil | 10 fuel | 30 min | – |
+| Tank | Factory | 100 iron, 40 copper, 20 gold, 10 fuel | 1 tank | 4 h | Advanced Manufacturing |
+| Infantry | Barracks | 15 iron, 10 wood | 1 infantry | 10 min | – |
+| Cavalry | Barracks | 25 iron, 20 wood, 5 gold | 1 cavalry | 20 min | Cavalry Training |
+
+- **Batches, not queues.** A job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
+- **Inputs come from the player's central inventory**, at any distance. Outputs go to the building's own inventory.
+- **A job keeps the outputs it was started with**, so editing a recipe does not change jobs already running.
+- **Late workers do not matter.** A due job counts as finished as soon as anyone looks at it. Commands first make everything that is due permanent (`settleBuildings`), and the worker's `MANUFACTURING_COMPLETE` event does the same if no command got there first.
 
 # 12. Military system
 
@@ -1276,6 +1328,14 @@ These statistics are examples and should be configurable.
 
 Unit definitions are shared between the asset and combat systems.
 
+**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. The statistics are shown to players but nothing uses them yet: movement arrives in Milestone 5 and combat in Milestone 6. A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
+
+| Unit | Health | Attack | Defence | Mobility | Siege power |
+|---|---|---|---|---|---|
+| Infantry | 10 | 4 | 5 | 1 | 1 |
+| Cavalry | 12 | 6 | 3 | 1.8 | 1 |
+| Tank | 60 | 30 | 25 | 0.7 | 12 |
+
 ## 12.2 Recruitment and storage
 
 Units are recruited through barracks or manufactured through factories.
@@ -1285,6 +1345,14 @@ Units are stored in the military building's asset account.
 A player may own as many military storage buildings as permitted by the physical world and available resources.
 
 There is no separate global troop inventory.
+
+**Implementation (Milestone 4).** Units are fungible assets (12.1) held in building inventories.
+
+- Recruitment is a production job at a barracks (11.2), so soldiers appear in its garrison directly.
+- A **garrison** is any building whose definition says so: barracks and outposts. It has no capacity limit yet.
+- **Transfer:** units finished at a factory can be moved to an own garrison within 6 tiles (`unitTransferRange`). It is instant and free. The short range stops tanks from appearing at the far end of the world.
+- **Units in a garrison stay there** until Milestone 5: leaving one is what armies are for.
+- The logistics of goods and units will be reviewed as a whole after the MVP ([register](backlog.md), G2).
 
 ## 12.3 Army formation
 
@@ -1849,13 +1917,14 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `buildings/buildings.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. Running it overwrites the PNGs, manifest and Tiled tileset, so do not run it after real art is in place.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
+- **Menus use the same art as the map** (Milestone 4). React cuts icons out of the spritesheets listed in the manifest, so new art changes both. Item and unit icons are 16 × 16 px.
 
 ## 17.7 Map client implementation (Milestone 2)
 
@@ -1895,6 +1964,17 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Map:** building sprites, construction progress bars, capital circles and owner flags (gold for own, red for others). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
 - **GameBridge** gained `view.buildings` and `view.clock`. State events are replayed to late listeners, so it does not matter whether React or the map is ready first.
+
+## 17.9 Research and manufacturing client (Milestone 4)
+
+- **Inventory** replaces the *Buildings* and *Economy* panels of Milestone 3. It has four tabs:
+  - *Resources*: raw materials and manufactured goods, with the amount held, waiting to be collected and produced per hour, and Collect all;
+  - *Buildings*: every own building with its contents and what it is doing;
+  - *Units*: totals and statistics per unit type, and where they are;
+  - *History*: the ledger, newest first.
+- **Research** shows the current project with its progress, and every project with its cost, estimated time, effect and what it still needs.
+- **Tile inspector:** a factory or barracks lists its recipes with a quantity field and a Max button, or shows the running job. A factory holding units offers to move them to a garrison in range. On an empty tile, buildings that cannot stand there are folded away under "Not possible here".
+- Progress bars and estimates run on the game clock in the browser. They use the engine's own functions, and the server still decides every command.
 
 # 18. Database design
 
@@ -2186,6 +2266,8 @@ recruitment_settings
 
 The unit quantities are maintained using the asset account balances.
 
+**Implementation notes (Milestone 4).** `unit_definitions` and `military_building_data` are not needed. Units are defined in code, and a garrison is simply the building's inventory account.
+
 ## 18.6 Battle tables
 
 ### battles
@@ -2290,6 +2372,13 @@ started_at_game_time
 completes_at_game_time
 ```
 
+### Implementation notes (Milestone 4, migration `0004_research_and_jobs`)
+
+- `research_definitions` and `production_recipes` are not tables: definitions live in code.
+- `player_research` has no `progress` column, because progress is calculated (11.1). A project can be started only once per player, and only one can be in progress.
+- `production_jobs` adds `quantity` and `outputs` (what the whole batch delivers). Only one job per building can be in progress.
+- Both are `in_progress` or `completed`, with game-time timestamps.
+
 ## 18.8 Trading tables
 
 ### trade_offers
@@ -2368,7 +2457,7 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`.
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`.
 
 ## 18.10 Administrative tables
 
@@ -2573,7 +2662,18 @@ The destroy operation is initially available only for valid capital siege outcom
 | `POST /api/buildings/:id/collect` | Collects everything, or only `{ assets }`. |
 | `POST /api/buildings/collect-all` | Collects everywhere, or within range of `{ capitalId }`. |
 
-A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `PROTECTED_BY_CAPITAL`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy and recruit routes arrive with their milestones.
+A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `PROTECTED_BY_CAPITAL`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy route arrives with its milestone.
+
+**Implementation (Milestone 4).** An own building now also lists its `contents` and current `job`. There is no recruit route, because recruiting is a job.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/buildings/:id/jobs` | `{ recipeId, quantity }`: pays for a batch and starts it. |
+| `POST /api/buildings/:id/transfer-units` | `{ toBuildingId, units }`: moves finished units to a garrison in range. |
+
+- Job refusals: `RECIPE_NOT_AVAILABLE`, `BUILDING_BUSY`, `RESEARCH_REQUIRED`, `BUILDING_NOT_READY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_RECIPE`, `QUANTITY_TOO_LARGE` (400).
+- Transfer refusals: `UNITS_GARRISONED`, `NOT_A_GARRISON`, `OUT_OF_RANGE`, `BUILDING_NOT_READY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_UNIT` (400).
+- Asking to collect units is refused with `UNITS_NOT_COLLECTABLE`.
 
 ## 20.4 Assets
 
@@ -2628,6 +2728,8 @@ POST /api/research/start
 GET  /api/research/progress
 ```
 
+**Implementation (Milestone 4).** `GET /api/research` returns completed research, the current project with its completion time, and the player's universities. The client works out progress from these, so there is no progress route. `POST /api/research/start` takes `{ researchId }`. Refusals: `RESEARCH_IN_PROGRESS`, `RESEARCH_COMPLETED`, `PREREQUISITE_MISSING`, `NO_UNIVERSITY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_RESEARCH` (400).
+
 ## 20.9 Administration
 
 Administrative routes should be separate from ordinary player routes.
@@ -2650,7 +2752,7 @@ Every administrative write operation must record the administrator and reason.
 **Implementation (Milestone 3).** Only what is needed to test the economy; the rest follows in Milestone 9.
 
 - `GET` / `PUT /api/admin/clock`: read or change speed and pause.
-- `POST /api/admin/assets/adjust`: add or remove a player's resources, with a mandatory reason. It is recorded as an `ADMIN_ADJUSTMENT` transaction naming the administrator.
+- `POST /api/admin/assets/adjust`: add or remove a player's resources and manufactured goods (not units), with a mandatory reason. It is recorded as an `ADMIN_ADJUSTMENT` transaction naming the administrator.
 
 Clock changes are written to the server log with the administrator's id, but not yet to an audit table.
 
@@ -2714,6 +2816,8 @@ Clients can animate movement locally using authoritative timestamps.
 - Sockets now also join `world:{world_id}`. World events carry only public building information; balances go only to `player:{player_id}`.
 - **Events travel through PostgreSQL** (`pg_notify`), because the worker is a separate process with no sockets of its own. They are sent inside the transaction that caused them, so they are delivered only if it commits. The API listens and relays them to Socket.IO rooms. No extra infrastructure such as Redis is needed.
 - Events are hints, not a reliable log: a client that was offline reloads its state when it reconnects.
+
+**Implementation (Milestone 4).** Two private events: `player.building.changed` (a job started or finished, or units moved) and `player.research.changed`. They carry only an id, and the client then loads the new state.
 
 # 22. Administration and debugging
 
@@ -3073,6 +3177,16 @@ Acceptance criteria:
 
 Players can unlock basic technologies, manufacture assets and recruit military units.
 
+**Status: complete (2026-12-30).** Delivered:
+- universities, factories, barracks and outposts (7.2);
+- points-based research with production bonuses and unlocks (11.1);
+- production jobs for manufacturing and recruitment (11.2, 12.2);
+- unit definitions, garrisons and unit transfers (12.1, 12.2);
+- tabbed inventory, research panel and spritesheet icons in menus (17.9);
+- `pnpm reset` (6.6) and the [long-term register](backlog.md).
+
+Unit definitions and garrisons were brought forward from Milestone 5, because recruitment needs them.
+
 ## Milestone 5: Military movement
 
 Implement:
@@ -3294,6 +3408,16 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-30 | M4 | 6.6 | `pnpm reset` for starting over, optionally with a new map. |
+| 2026-12-30 | M4 | 7.2 | University, factory, barracks and outpost defined; the oil rig added to the Milestone 3 table. |
+| 2026-12-30 | M4 | 8.3, 8.5, 9.5 | Units are never collected; research bonuses on production; new transaction types and system accounts. |
+| 2026-12-30 | M4 | 11.1 | Research by points only, one project at a time (owner's decision); progress calculated rather than stored. |
+| 2026-12-30 | M4 | 11.2 | Production jobs: batches without queues, inputs from the central inventory (owner's decision). |
+| 2026-12-30 | M4 | 12.1, 12.2 | Unit statistics; recruitment as a job; garrisons; instant transfer within 6 tiles (owner's decision). |
+| 2026-12-30 | M4 | 17.6, 17.9 | Item and unit sheets, spritesheet icons in menus; new section on the research and manufacturing client. |
+| 2026-12-30 | M4 | 18.5, 18.7, 18.9 | Implementation notes for research and job tables; definition tables not needed. |
+| 2026-12-30 | M4 | 20.3, 20.8, 20.9, 21 | Job, transfer and research routes with error codes; two new private events. |
+| 2026-12-30 | M4 | 26, 30.1 | Milestone 4 marked complete; postponed items moved to the long-term register. |
 | 2026-12-26 | Docs | 20.3 | Corrected: another player's building id returns its public fields, not a 404. Behaviour is unchanged. |
 | 2026-12-26 | M3 | 3.3 | Client may use game-engine for display only; wall-clock ban extended to the server's rule modules. |
 | 2026-12-26 | M3 | 5.4 | New section: game clock implementation, timestamp convention, speed limits, client synchronisation. |
@@ -3324,6 +3448,8 @@ Changes to this specification, newest first. Each entry notes the sections affec
 | 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
 
 ## 30.1 Open questions
+
+This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
 
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).

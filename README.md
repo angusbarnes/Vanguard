@@ -27,7 +27,7 @@ maps/
 tools/           Placeholder-art and map generation scripts
 tests/
   integration/   Tests against a real PostgreSQL test database
-docs/            Specification / design manual, developer guide, milestone notes
+docs/            Specification / design manual, developer guide, milestone notes, long-term register
 ```
 
 ## Getting started
@@ -45,27 +45,28 @@ pnpm dev                    # API :3000, worker, client :5173
 
 Open http://localhost:5173 and register a player, or log in as the seeded admin.
 
-Select a tile to found your free capital, then build mines and lumbermills on nearby deposits. The admin account can speed up game time from the top bar, so you do not have to wait hours for buildings.
+Select a tile to found your free capital, then build mines and lumbermills on nearby deposits. The admin account can speed up game time from the top bar, so you do not have to wait hours for buildings. A university, factory and barracks open up research, manufacturing and recruitment.
 
 > **Development only:** passwords are currently stored unhashed (`PASSWORD_SCHEME=plain`), at the project owner's request. Set `PASSWORD_SCHEME=scrypt` before any public deployment. See spec section 20.1.
 
 ## Commands
 
-| Command                            | Purpose                                                         |
-| ---------------------------------- | --------------------------------------------------------------- |
-| `pnpm dev`                         | Run API server, worker and client with reload                   |
-| `pnpm test`                        | Unit and integration tests (integration needs the db container) |
-| `pnpm typecheck`                   | Type-check every package                                        |
-| `pnpm lint`                        | ESLint (includes game-engine architecture rules)                |
-| `pnpm format`                      | Prettier                                                        |
-| `pnpm db:generate --name <change>` | Generate a migration from schema changes                        |
-| `pnpm db:migrate`                  | Apply migrations                                                |
-| `pnpm db:seed`                     | Create the first admin account                                  |
-| `pnpm db:studio`                   | Browse the database with Drizzle Studio                         |
-| `pnpm world:import [--replace]`    | Import maps/<key>/<key>.tmj into the database                   |
-| `pnpm ledger:verify`               | Check all balances and owners against the ledger journal        |
-| `pnpm map:generate`                | Regenerate the Alpha World Tiled map (deterministic)            |
-| `pnpm assets:placeholder`          | Regenerate placeholder art                 |
+| Command                            | Purpose                                                                       |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| `pnpm dev`                         | Run API server, worker and client with reload                                 |
+| `pnpm test`                        | Unit and integration tests (integration needs the db container)               |
+| `pnpm typecheck`                   | Type-check every package                                                      |
+| `pnpm lint`                        | ESLint (includes game-engine architecture rules)                              |
+| `pnpm format`                      | Prettier                                                                      |
+| `pnpm db:generate --name <change>` | Generate a migration from schema changes                                      |
+| `pnpm db:migrate`                  | Apply migrations                                                              |
+| `pnpm db:seed`                     | Create the first admin account                                                |
+| `pnpm db:studio`                   | Browse the database with Drizzle Studio                                       |
+| `pnpm reset`                       | Delete all progress and start over. `--new-map` or `--seed <s>` for a new map |
+| `pnpm world:import [--replace]`    | Import maps/<key>/<key>.tmj into the database                                 |
+| `pnpm ledger:verify`               | Check all balances and owners against the ledger journal                      |
+| `pnpm map:generate`                | Regenerate the Alpha World Tiled map (deterministic)                          |
+| `pnpm assets:placeholder`          | Regenerate placeholder art                                                    |
 
 ## Architecture rules (short version)
 
