@@ -1,6 +1,8 @@
 # TODO
 NOTE: If you are claude or another LLM agent, please ignore this file. These notes are incomplete and unhelpful.
 
+
+For art, I propose a new approach: Each asset exists in the repo as its own single sprite file, but we have a command or build step that can generate the full sprite sheets. I suspect this will help when we want to add spritesheet animations. We can add a coresponding sprite_file.meta.json file which contains the sequence.
 - purge scheduled events when complete (batch removals)
 - Re-build UI menu's to allow building selection first and placement second
 - Assets in a card style inventory that can be searched. Seperate tab for buildings

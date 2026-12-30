@@ -20,7 +20,7 @@ PostgreSQL + Drizzle, Zod validation, Docker Compose.
 ## Documentation
 Explain all key decisions and architectural choices. For fundamental algorithms, game mechanics, architectural decisions and systems, update the docs/specification.md in relevant sections. This will become our design manual / game design bible / key systems documentation.
 Also add a row to the spec's edit log (section 30) for every spec change; record open questions in 30.1.
-docs/developer-guide.md is the owner's introduction to the code: update it when structure, commands, tables or APIs change.
+<!-- docs/developer-guide.md is the owner's introduction to the code: update it when structure, commands, tables or APIs change. -->
 
 ## MVP reliability stance
 Use DB transactions and row locks for transfers. Aim for "unlikely loss or
