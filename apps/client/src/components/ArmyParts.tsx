@@ -18,7 +18,8 @@ export function ArmyStatus({ army, clock }: { army: Army; clock: GameClock }) {
     </>
   ) : (
     <>
-      {army.battleId ? 'Fighting' : 'Standing'} at {formatTile(tileOf(leg.destination))}
+      {army.battleId ? 'Fighting' : army.attackingBuildingId ? 'Attacking a building' : 'Standing'}{' '}
+      at {formatTile(tileOf(leg.destination))}
     </>
   );
 }

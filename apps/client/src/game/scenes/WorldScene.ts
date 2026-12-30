@@ -41,6 +41,8 @@ const DEPTH = {
 const OWN_COLOUR = 0xd9b45a;
 const RIVAL_COLOUR = 0xd0553f;
 const PROGRESS_REDRAW_MS = 500;
+const DEFENCE_COLOUR = 0x9fc4e8;
+const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c } as const;
 const MIN_FLAG_PIXELS = 9;
 const MIN_ALERT_PIXELS = 11;
 
@@ -266,31 +268,50 @@ export class WorldScene extends Phaser.Scene {
 
   private drawRegions(): void {
     const g = this.regionLines.clear();
-    for (const b of this.buildings) {
-      if (b.radius === null) continue;
+    const circle = (b: MapBuilding, radius: number, colour: number) => {
       const { x, y } = this.tileCentre(b);
-      const colour = b.own ? OWN_COLOUR : RIVAL_COLOUR;
-      g.fillStyle(colour, 0.08).fillCircle(x, y, b.radius * this.tileSize);
+      g.fillStyle(colour, 0.08).fillCircle(x, y, radius * this.tileSize);
       g.lineStyle(1.5 / this.cameras.main.zoom, colour, 0.7);
-      g.strokeCircle(x, y, b.radius * this.tileSize);
+      g.strokeCircle(x, y, radius * this.tileSize);
+    };
+    for (const b of this.buildings) {
+      if (b.radius !== null) circle(b, b.radius, b.own ? OWN_COLOUR : RIVAL_COLOUR);
+      if (b.defensiveRadius !== null && sameTile(b, this.selected)) {
+        circle(b, b.defensiveRadius, DEFENCE_COLOUR);
+      }
     }
   }
 
+  /** Construction in progress, and the health of damaged buildings. Both at once are stacked. */
   private drawProgress(): void {
     this.sinceProgressDrawn = 0;
-    const g = this.progressBars.clear();
+    this.progressBars.clear();
     this.storageAlerts.clear();
     if (!this.clock) return;
     const now = gameTimeAt(this.clock, performance.now());
     this.drawStorageAlerts(now);
-    const t = this.tileSize;
     for (const b of this.buildings) {
-      if (!b.underConstruction) continue;
-      const total = Math.max(1, b.completesAt - b.startedAt);
-      const done = Phaser.Math.Clamp((now - b.startedAt) / total, 0, 1);
-      g.fillStyle(0x1b1a12, 0.9).fillRect(b.x * t + 3, b.y * t + t - 6, t - 6, 4);
-      g.fillStyle(0x7fc47a, 1).fillRect(b.x * t + 4, b.y * t + t - 5, (t - 8) * done, 2);
+      if (b.underConstruction) {
+        const total = Math.max(1, b.completesAt - b.startedAt);
+        this.drawBar(b, 0, (now - b.startedAt) / total, BAR_COLOUR.good);
+      }
+      if (b.health < 1) {
+        const { good, low, critical } = BAR_COLOUR;
+        const colour = b.health > 0.6 ? good : b.health > 0.3 ? low : critical;
+        this.drawBar(b, b.underConstruction ? 1 : 0, b.health, colour);
+      }
     }
+  }
+
+  /** A bar along the bottom of a tile. `row` counts upwards, `value` goes from 0 to 1. */
+  private drawBar(tile: TileCoordinate, row: number, value: number, colour: number): void {
+    const t = this.tileSize;
+    const x = tile.x * t + 3;
+    const y = (tile.y + 1) * t - 6 - row * 5;
+    const g = this.progressBars;
+    g.fillStyle(0x1b1a12, 0.9).fillRect(x, y, t - 6, 4);
+    g.fillStyle(colour, 1);
+    g.fillRect(x + 1, y + 1, (t - 8) * Phaser.Math.Clamp(value, 0, 1), 2);
   }
 
   /**
@@ -411,6 +432,7 @@ export class WorldScene extends Phaser.Scene {
     if (sameTile(tile, this.selected) && !hadOther) return;
     this.selected = tile;
     this.drawBox(this.selectionBox, tile, 0xd9b45a, 1, 2);
+    this.drawRegions();
     if (notify) this.bridge.emit('tile.selected', tile);
   }
 

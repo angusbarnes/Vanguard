@@ -41,6 +41,9 @@ function ResearchContent({
   const completed = new Set(research.completed.map((c) => c.researchId));
   const { project } = research;
   const current = project && definitions.research.get(project.researchId);
+  const damaged = game.ownBuildings.some(
+    (b) => b.damagedAt && definitions.buildings.get(b.buildingType)?.research,
+  );
 
   return (
     <>
@@ -48,7 +51,9 @@ function ResearchContent({
         <p className="muted">
           {universities.length > 0
             ? 'Your first university is still under construction.'
-            : 'Build a university to start researching.'}
+            : damaged
+              ? 'Your university is damaged. Repair it to continue.'
+              : 'Build a university to start researching.'}
         </p>
       ) : (
         <p>
@@ -74,6 +79,7 @@ function ResearchContent({
               goal={current.points}
             />
           )}
+          {!project.completesAt && <p className="warn">On hold: no university is working.</p>}
           {project.completesAt && (
             <p className="muted">
               {Date.parse(project.completesAt) > now

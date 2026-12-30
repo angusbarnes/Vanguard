@@ -1,6 +1,6 @@
 import { isWithinRadius, recipesFor, yieldsGoods, type GameClock } from '@vanguard/game-engine';
 import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
-import { contentsNow, estimateStored, totalOf } from '../game/contents';
+import { contentsNow, estimateStored, isStopped, totalOf } from '../game/contents';
 import {
   buildingDefinition,
   buildingName,
@@ -14,6 +14,7 @@ import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { AmountList, AssetIcon } from './Assets';
+import { AttackBuilding, BuildingHealth } from './BuildingHealth';
 import { CapitalName } from './CapitalName';
 import { Garrison } from './Garrison';
 import { JobPanel } from './JobPanel';
@@ -24,15 +25,18 @@ import { UnitTransfer } from './UnitTransfer';
 export function BuildingDetails({
   building,
   owned,
+  playerId,
   game,
   onShowArmy,
 }: {
   building: PublicBuilding;
   owned: OwnedBuilding | undefined;
+  playerId: string;
   game: GameState;
   onShowArmy: (id: string) => void;
 }) {
   const { clock } = game;
+  const own = building.ownerId === playerId;
   return (
     <>
       <p className="terrain-name amount">
@@ -41,8 +45,9 @@ export function BuildingDetails({
       </p>
       <p className="muted">
         {building.name && `${buildingName(building.buildingType)}. `}
-        Owned by {owned ? 'you' : building.ownerName}
+        Owned by {own ? 'you' : building.ownerName}
       </p>
+      <BuildingHealth building={building} own={own} game={game} onShowArmy={onShowArmy} />
       {building.status === 'under_construction' && clock && (
         <ProgressLine
           label="Under construction"
@@ -54,6 +59,7 @@ export function BuildingDetails({
       {owned?.status === 'active' && clock && (
         <ActiveBuilding building={owned} game={game} clock={clock} onShowArmy={onShowArmy} />
       )}
+      {!own && <AttackBuilding building={building} game={game} />}
     </>
   );
 }
@@ -83,7 +89,7 @@ function ActiveBuilding({
           <CapitalRegion capital={building} game={game} />
         </>
       )}
-      {definition?.research && (
+      {definition?.research && !isStopped(building) && (
         <p className="muted">
           {definition.research.pointsPerHour} research points per hour.{' '}
           {game.research?.project
@@ -171,7 +177,8 @@ function Storage({
       <progress max={p.capacity} value={stored} />
       <div className="build-footer">
         <span className={full ? 'form-error' : 'muted'}>
-          {stored} / {p.capacity} {full && 'Full, production stopped'}
+          {stored} / {p.capacity} {!isStopped(building) && full && 'Full, production stopped'}
+          {isStopped(building) && 'Production stopped'}
         </span>
         <button type="button" disabled={busy || stored === 0} onClick={() => run(collect)}>
           Collect
@@ -194,7 +201,8 @@ function CapitalRegion({ capital, game }: { capital: OwnedBuilding; game: GameSt
     <div>
       <p className="muted">
         Collects goods from your buildings within {radius} tiles every game hour, and keeps other
-        players from building there.
+        players from building there. Your armies there take less damage, as if they were{' '}
+        {definition?.effects?.defenceBonusPercent}% stronger.
       </p>
       {definition?.incomePerDay && (
         <p className="muted">

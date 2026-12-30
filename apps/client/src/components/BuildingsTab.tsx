@@ -1,7 +1,7 @@
 import { recipesFor, type GameClock } from '@vanguard/game-engine';
 import type { OwnedBuilding } from '@vanguard/shared';
 import type { TileCoordinate } from '../game/bridge';
-import { contentsNow, totalOf } from '../game/contents';
+import { contentsNow, formatHealth, isStopped, totalOf } from '../game/contents';
 import {
   buildingDefinition,
   buildingName,
@@ -54,7 +54,7 @@ export function BuildingsTab({
         <tbody>
           {sorted.map((b) => {
             const goods = b.status === 'active' ? totalOf(contentsNow(b, now).goods) : 0;
-            const { text, attention } = activity(b, game, now);
+            const { text, attention } = b.damagedAt ? damage(b) : activity(b, game, now);
             return (
               <tr key={b.id}>
                 <td>
@@ -82,6 +82,11 @@ export function BuildingsTab({
     </>
   );
 }
+
+const damage = (b: OwnedBuilding) => ({
+  text: `Damaged (${formatHealth(b)})${isStopped(b) ? ', needs repair' : ''}`,
+  attention: true,
+});
 
 /** What a building is doing; `attention` marks one that is standing still. */
 function activity(

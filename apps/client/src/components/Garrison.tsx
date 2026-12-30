@@ -6,6 +6,7 @@ import { totalOf } from '../game/contents';
 import { definitions } from '../game/definitions';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
+import { DefensiveSetting } from './BuildingHealth';
 import { UnitList } from './UnitList';
 import { UnitPicker } from './UnitPicker';
 
@@ -39,6 +40,7 @@ export function Garrison({
     <>
       <h3>Garrison</h3>
       <UnitList units={units} />
+      <DefensiveSetting building={building} game={game} />
       {totalOf(units) > 0 && (
         <>
           <h3>Send out</h3>

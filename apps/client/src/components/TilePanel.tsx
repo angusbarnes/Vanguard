@@ -55,7 +55,13 @@ export function TilePanel({ tile, world, game, playerId, onShowArmy, onClose }: 
       {building && (
         <section>
           <h3>Building</h3>
-          <BuildingDetails building={building} owned={owned} game={game} onShowArmy={onShowArmy} />
+          <BuildingDetails
+            building={building}
+            owned={owned}
+            playerId={playerId}
+            game={game}
+            onShowArmy={onShowArmy}
+          />
         </section>
       )}
 

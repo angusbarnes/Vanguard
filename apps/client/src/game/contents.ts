@@ -1,9 +1,9 @@
 import { accrueProduction, splitContents, storageFullAt, workedUntil } from '@vanguard/game-engine';
-import type { OwnedBuilding } from '@vanguard/shared';
+import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
 import { buildingDefinition, definitions } from './definitions';
 
 /** Until when a building has done its work: damage stops most of them. */
-export const workedAt = (building: OwnedBuilding, now: number): number =>
+export const workedAt = (building: PublicBuilding, now: number): number =>
   workedUntil(
     buildingDefinition(building.buildingType),
     building.damagedAt === null ? null : Date.parse(building.damagedAt),
@@ -11,8 +11,16 @@ export const workedAt = (building: OwnedBuilding, now: number): number =>
   );
 
 /** Whether it stands still until it is repaired. */
-export const isStopped = (building: OwnedBuilding): boolean =>
+export const isStopped = (building: PublicBuilding): boolean =>
   workedAt(building, Infinity) < Infinity;
+
+/** What is left of a building, from 0 to 1. */
+export const healthOf = (building: PublicBuilding): number =>
+  building.health / (buildingDefinition(building.buildingType)?.health ?? building.health);
+
+/** "60%". Never 100% for a damaged building, nor 0% for one that stands. */
+export const formatHealth = (building: PublicBuilding): string =>
+  `${Math.min(99, Math.max(1, Math.round(healthOf(building) * 100)))}%`;
 
 /** How much a production building holds now, estimated with the server's own formula. */
 export function estimateStored(building: OwnedBuilding, now: number): number {

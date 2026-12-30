@@ -19,6 +19,7 @@ import {
 } from '../game/armies';
 import { buildingDefinition, buildingName, definitions } from '../game/definitions';
 import { formatDuration } from '../game/format';
+import { describeBuilding, orderFor, siegeDuration } from '../game/orders';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -134,6 +135,7 @@ function OwnArmy({
   targeting,
   onTargeting,
   aim,
+  playerId,
   onShowArmy,
 }: ArmyPanelProps & { units: AssetBalances }) {
   const now = useGameTime(clock);
@@ -142,7 +144,7 @@ function OwnArmy({
   const speed = speedOf(units, game.research, now);
   const target = game.armies.find((a) => a.id === army.pursuingArmyId);
   const { engagementRadius, retreatLossPercent } = definitions.config.battle;
-  const distance = aim && distanceBetween(armyPosition(army, now), aim);
+  const building = game.worldBuildings.find((b) => b.id === army.target?.buildingId);
   return (
     <>
       {target && (
@@ -151,6 +153,16 @@ function OwnArmy({
         </p>
       )}
       {army.joiningBattleId && <p>On its way to join a battle</p>}
+      {building && army.target && (
+        <p>
+          {army.target.order === 'station'
+            ? 'Going into '
+            : army.attackingBuildingId
+              ? 'Attacking '
+              : 'Going to attack '}
+          {describeBuilding(building, playerId)}
+        </p>
+      )}
       <div className="build-footer">
         <button type="button" aria-pressed={targeting} onClick={() => onTargeting(!targeting)}>
           {targeting
@@ -161,7 +173,7 @@ function OwnArmy({
                 ? 'Retreat'
                 : 'Move'}
         </button>
-        {moving && (
+        {(moving || army.target) && (
           <button type="button" disabled={busy} onClick={() => run(() => game.stopArmy(army.id))}>
             {army.battleId ? 'Turn and fight' : 'Stop'}
           </button>
@@ -169,15 +181,17 @@ function OwnArmy({
       </div>
       {targeting ? (
         <p className="note">
-          {aim && distance !== null && speed > 0
-            ? `To ${formatTile(tileOf(aim))}: ${distance.toFixed(1)} tiles, ${formatDuration(travelTime(distance, speed))}`
-            : 'Click a destination on the map. Esc cancels.'}
+          {aim && speed > 0 ? (
+            <Preview army={army} units={units} aim={aim} speed={speed} now={now} game={game} />
+          ) : (
+            'Click a destination on the map. Esc cancels.'
+          )}
         </p>
       ) : (
         <p className="muted">
           {army.battleId
             ? `To retreat, send it more than ${engagementRadius} tiles away. It takes fire without returning it on the way out, and then leaves ${retreatLossPercent}% behind.`
-            : 'Or right-click the map to send it there.'}
+            : 'Or right-click the map to send it there. It goes into your own garrisons, and attacks the buildings of others.'}
         </p>
       )}
       {error && <p className="form-error">{error}</p>}
@@ -196,6 +210,36 @@ function OwnArmy({
       )}
     </>
   );
+}
+
+/** What a click at the pointer would do. */
+function Preview({
+  army,
+  units,
+  aim,
+  speed,
+  now,
+  game,
+}: {
+  army: Army;
+  units: AssetBalances;
+  aim: MapPoint;
+  speed: number;
+  now: number;
+  game: GameState;
+}) {
+  const order = orderFor(army, aim, game.worldBuildings);
+  // An attack begins as soon as the building is in range.
+  const short = order.type === 'attack' ? definitions.config.siege.range : 0;
+  const distance = Math.max(0, distanceBetween(armyPosition(army, now), aim) - short);
+  const journey = `${distance.toFixed(1)} tiles, ${formatDuration(travelTime(distance, speed))}`;
+  if (order.type === 'move') return `To ${formatTile(tileOf(aim))}: ${journey}`;
+  const name = describeBuilding(order.building, army.ownerId);
+  if (order.type === 'station') return `Go into ${name}: ${journey}`;
+  const duration = siegeDuration(units, order.building);
+  return duration === null
+    ? `Too weak to attack ${name}`
+    : `Attack ${name}: ${journey}, then ${formatDuration(duration)} to destroy it`;
 }
 
 interface Target {

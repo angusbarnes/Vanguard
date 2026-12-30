@@ -14,9 +14,10 @@ import { TilePanel } from '../components/TilePanel';
 import { legOf } from '../game/armies';
 import { forceOf, sideOf } from '../game/battles';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
-import { fullAt } from '../game/contents';
+import { fullAt, healthOf } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
+import { orderFor } from '../game/orders';
 import type { ConnectionStatus } from '../sockets/useRealtime';
 import { useAuth } from '../state/auth';
 import { useGame, type GameState } from '../state/useGame';
@@ -155,8 +156,7 @@ function WorldView(props: WorldViewProps) {
   const [aim, setAim] = useState<MapPoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, ownBuildings, armies, battles, clock, moveArmy, notify, isHonored } =
-    game;
+  const { worldBuildings, ownBuildings, armies, battles, clock, notify, isHonored } = game;
   const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
   const selectedArmy = armies.find((a) => a.id === selectedArmyId);
   const selectedBattleId = selection && 'battleId' in selection ? selection.battleId : null;
@@ -189,7 +189,15 @@ function WorldView(props: WorldViewProps) {
   }, [bridge, showResources]);
 
   useEffect(() => {
-    const full = new Map(ownBuildings.map((b) => [b.id, fullAt(b)]));
+    const own = new Map(ownBuildings.map((b) => [b.id, b]));
+    const privateView = (id: string) => {
+      const b = own.get(id);
+      const garrison = b?.defensive && buildingDefinition(b.buildingType)?.garrison;
+      return {
+        fullAt: b ? fullAt(b) : null,
+        defensiveRadius: garrison ? garrison.defensiveRadius : null,
+      };
+    };
     bridge.emit(
       'view.buildings',
       worldBuildings.map((b) => ({
@@ -206,7 +214,8 @@ function WorldView(props: WorldViewProps) {
           (b.status === 'active' &&
             buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||
           null,
-        fullAt: full.get(b.id) ?? null,
+        health: healthOf(b),
+        ...privateView(b.id),
       })),
     );
   }, [bridge, worldBuildings, ownBuildings, playerId]);
@@ -262,17 +271,20 @@ function WorldView(props: WorldViewProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [bridge, targeting]);
 
-  useEffect(
-    () =>
-      bridge.on('army.targeted', (destination) => {
-        setTargeting(false);
-        if (!selectedArmyId) return;
-        moveArmy(selectedArmyId, destination).catch((e: unknown) =>
-          notify(e instanceof Error ? e.message : 'The order failed.'),
-        );
-      }),
-    [bridge, selectedArmyId, moveArmy, notify],
-  );
+  const onDestination = useEffectEvent((destination: MapPoint) => {
+    setTargeting(false);
+    if (!selectedArmy) return;
+    const { id } = selectedArmy;
+    const order = orderFor(selectedArmy, destination, worldBuildings);
+    const sent =
+      order.type === 'move'
+        ? game.moveArmy(id, destination)
+        : order.type === 'station'
+          ? game.stationArmy(id, order.building.id)
+          : game.attackBuilding(id, order.building.id);
+    sent.catch((e: unknown) => notify(e instanceof Error ? e.message : 'The order failed.'));
+  });
+  useEffect(() => bridge.on('army.targeted', (p) => onDestination(p)), [bridge]);
 
   const selectTile = (tile: TileCoordinate | null) => {
     select(tile && { tile });

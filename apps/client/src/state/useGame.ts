@@ -61,6 +61,9 @@ export interface GameState {
   collect: (buildingId: string) => Promise<void>;
   collectAll: (capitalId?: string) => Promise<void>;
   nameBuilding: (buildingId: string, name: string) => Promise<void>;
+  repairBuilding: (buildingId: string) => Promise<void>;
+  /** Whether the units inside attack enemies who come close. */
+  setDefensive: (buildingId: string, defensive: boolean) => Promise<void>;
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
   startResearch: (researchId: string) => Promise<void>;
@@ -68,6 +71,9 @@ export interface GameState {
   createArmy: (request: CreateArmyRequest) => Promise<string>;
   transferArmyUnits: (request: TransferArmyUnitsRequest) => Promise<void>;
   moveArmy: (armyId: string, destination: MoveArmyRequest) => Promise<void>;
+  /** Sends an army into an own building. */
+  stationArmy: (armyId: string, buildingId: string) => Promise<void>;
+  attackBuilding: (armyId: string, buildingId: string) => Promise<void>;
   stopArmy: (armyId: string) => Promise<void>;
   pursueArmy: (armyId: string, targetArmyId: string) => Promise<void>;
   joinBattle: (battleId: string, request: JoinBattleRequest) => Promise<void>;
@@ -207,6 +213,12 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
           void refreshResearch(); // It may be a university.
         }
         return;
+      case 'world.building.removed':
+        setWorldBuildings((all) => all.filter((b) => b.id !== payload.buildingId));
+        void refreshWorld();
+        void refreshOwn();
+        void refreshResearch(); // It may have been a university.
+        return;
       case 'world.army.changed':
         // The public view leaves out the composition. Keep what is known of an
         // own army until the reload brings the rest.
@@ -261,6 +273,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await gameApi.nameBuilding(id, name);
         await Promise.all([refreshWorld(), refreshOwn()]);
       },
+      repairBuilding: async (id: string) => {
+        setBalances((await gameApi.repairBuilding(id)).balances);
+        await Promise.all([refreshWorld(), refreshOwn(), refreshResearch()]);
+      },
+      setDefensive: async (id: string, defensive: boolean) => {
+        await gameApi.setDefensive(id, defensive);
+        await Promise.all([refreshOwn(), refreshArmies()]);
+      },
       startJob: async (buildingId: string, request: StartJobRequest) => {
         setBalances((await gameApi.startJob(buildingId, request)).balances);
         await refreshOwn();
@@ -284,6 +304,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       },
       moveArmy: async (id: string, destination: MoveArmyRequest) => {
         await armyApi.moveArmy(id, destination);
+        await refreshArmies();
+      },
+      stationArmy: async (id: string, buildingId: string) => {
+        await armyApi.stationArmy(id, buildingId);
+        await Promise.all([refreshArmies(), refreshOwn()]);
+      },
+      attackBuilding: async (id: string, buildingId: string) => {
+        await armyApi.attackBuilding(id, buildingId);
         await refreshArmies();
       },
       stopArmy: async (id: string) => {

@@ -762,3 +762,20 @@ progress {
     max-height: 60%;
   }
 }
+
+progress.health {
+  accent-color: var(--warn);
+}
+
+.check-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+}
+
+.check-line input {
+  width: auto;
+  margin: 0;
+}

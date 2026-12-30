@@ -23,8 +23,12 @@ export interface MapBuilding extends TileCoordinate {
   /** Game time, ms. */
   startedAt: number;
   completesAt: number;
+  /** From 0 to 1. Less than 1 shows a health bar. */
+  health: number;
   /** Region outline in tiles, for active capitals. */
   radius: number | null;
+  /** How far its units attack, in tiles. Shown while the building is selected. */
+  defensiveRadius: number | null;
   /** When its storage is full and production stops (game time, ms); own producers only. */
   fullAt: number | null;
 }

@@ -3,6 +3,7 @@ import type {
   ArmyResponse,
   CreateArmyRequest,
   MoveArmyRequest,
+  StationArmyResponse,
   TransferArmyUnitsRequest,
 } from '@vanguard/shared';
 import { apiRequest } from './http';
@@ -20,5 +21,12 @@ export const moveArmy = (id: string, destination: MoveArmyRequest) =>
 
 export const pursueArmy = (id: string, targetArmyId: string) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/pursue`, { targetArmyId });
+
+/** Sends an army into an own building. */
+export const stationArmy = (id: string, buildingId: string) =>
+  apiRequest<StationArmyResponse>('POST', `/api/armies/${id}/station`, { buildingId });
+
+export const attackBuilding = (id: string, buildingId: string) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/attack`, { buildingId });
 
 export const stopArmy = (id: string) => apiRequest<ArmyResponse>('POST', `/api/armies/${id}/stop`);

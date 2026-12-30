@@ -8,19 +8,26 @@ export function ProgressLine({
   startedAt,
   completesAt,
   clock,
+  stoppedAt = null,
 }: {
   label: string;
   startedAt: string;
   completesAt: string;
   clock: GameClock;
+  /** Set while it stands still (game time, ms). */
+  stoppedAt?: number | null;
 }) {
-  const now = useGameTime(clock);
+  const time = useGameTime(clock);
+  const now = stoppedAt ?? time;
   const start = Date.parse(startedAt);
   const end = Date.parse(completesAt);
   return (
     <div>
       <p>
-        {label}: {now < end ? `${formatDuration(end - now)} left` : 'finishing…'}
+        {label}:{' '}
+        {now < end
+          ? `${formatDuration(end - now)} left${stoppedAt === null ? '' : ', paused'}`
+          : 'finishing…'}
       </p>
       <progress max={1} value={(now - start) / Math.max(1, end - start)} />
     </div>

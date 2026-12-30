@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { GameClock } from '@vanguard/game-engine';
+import { distanceBetween, tileCentre, type GameClock, type MapPoint } from '@vanguard/game-engine';
 import type { Battle, BattleArmy, BattleRound, BattleSide } from '@vanguard/shared';
 import { fetchBattle } from '../api/battles';
 import { armyName, formatTile, ownArmies, tileOf } from '../game/armies';
 import { armiesOf, battleOutcome, forceOf, isPresent, sideName, sideOf } from '../game/battles';
+import { buildingDefinition } from '../game/definitions';
 import { formatDuration, formatGameTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
@@ -128,6 +129,21 @@ function ForceBar({ battle, playerId }: { battle: Battle; playerId: string }) {
   );
 }
 
+/** Defence bonus from a player's own capital, in percent. */
+const capitalBonus = (place: MapPoint, ownerId: string, game: GameState): number =>
+  Math.max(
+    0,
+    ...game.worldBuildings.map((b) => {
+      const effects = buildingDefinition(b.buildingType)?.effects;
+      return effects &&
+        b.ownerId === ownerId &&
+        b.status === 'active' &&
+        distanceBetween(tileCentre(b), place) <= effects.protectionRadius
+        ? effects.defenceBonusPercent
+        : 0;
+    }),
+  );
+
 const STATUS: Record<BattleArmy['status'], string> = {
   fighting: '',
   survived: '',
@@ -153,6 +169,12 @@ function Side({
         {armiesOf(battle, side).map((a) => {
           const army = game.armies.find((x) => x.id === a.armyId);
           const own = a.ownerId === playerId;
+          const bonus = capitalBonus(
+            // One that is fighting stands still.
+            a.status === 'fighting' && army ? army.destination : battle.location,
+            a.ownerId,
+            game,
+          );
           const name = `Army ${a.number}${own ? '' : ` (${a.ownerName})`}`;
           return (
             <li key={a.armyId}>
@@ -173,6 +195,9 @@ function Side({
                 </div>
               )}
               {STATUS[a.status] && <div className="muted">{STATUS[a.status]}</div>}
+              {bonus > 0 && !battle.completedAt && isPresent(a) && (
+                <div className="gain">+{bonus}% defence near a capital</div>
+              )}
             </li>
           );
         })}

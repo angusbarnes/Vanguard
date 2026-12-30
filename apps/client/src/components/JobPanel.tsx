@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { jobTotals, recipesFor, type GameClock } from '@vanguard/game-engine';
 import type { OwnedBuilding, RecipeDefinition } from '@vanguard/shared';
+import { isStopped } from '../game/contents';
 import { buildingDefinition, definitions, researchName } from '../game/definitions';
 import { formatDuration } from '../game/format';
 import { useCommand } from '../state/useCommand';
@@ -28,9 +29,14 @@ export function JobPanel({
         startedAt={job.startedAt}
         completesAt={job.completesAt}
         clock={clock}
+        stoppedAt={
+          isStopped(building) && building.damagedAt ? Date.parse(building.damagedAt) : null
+        }
       />
     );
   }
+  if (isStopped(building))
+    return <p className="muted">Nothing can be made here until it is repaired.</p>;
   return (
     <ul className="build-menu">
       {recipesFor(definitions, building.buildingType).map((recipe) => (
