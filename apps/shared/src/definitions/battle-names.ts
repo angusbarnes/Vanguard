@@ -13,6 +13,10 @@ export const BATTLE_NAMES = {
     'The {adjective} {time} at {place}',
     'War of the {place} {things}',
     'Battle of {place} {landmark}',
+    'Fight for {adjective} {landmark}',
+    'Fight for {adjective} {things}',
+    'The {adjective} {things} Incident',
+    'The {adjective} {time}'
   ],
   words: {
     things: [
@@ -32,6 +36,17 @@ export const BATTLE_NAMES = {
       'Spoons',
       'Feathers',
       'Wheelbarrows',
+      'Arrows',
+      'Men',
+      'Soldiers',
+      'Turkey',
+      'Swords',
+      'Hair Curler',
+      'Iron',
+      'Nipples',
+      'Ham',
+      'Sleigh',
+      'Table'
     ],
     adjective: [
       'Lonely',
@@ -50,6 +65,14 @@ export const BATTLE_NAMES = {
       'Unlucky',
       'Silver',
       'Hungry',
+      'Last',
+      'Sexy',
+      'Moist',
+      'Fisted',
+      'Horrific',
+      'Bloody',
+      'Black',
+      'Dark'
     ],
     time: [
       'Night',
@@ -62,6 +85,8 @@ export const BATTLE_NAMES = {
       'Hour',
       'Sunday',
       'Midnight',
+      'Monday',
+      'Wednesday'
     ],
     place: [
       'Oxford',
@@ -80,6 +105,8 @@ export const BATTLE_NAMES = {
       'Penrith',
       'Thornbury',
       'Eastwick',
+      'Harlot',
+      'Chalet',
     ],
     landmark: [
       'Bridge',
@@ -92,6 +119,11 @@ export const BATTLE_NAMES = {
       'Chapel',
       'Quarry',
       'Hedgerow',
+      'Mine',
+      'Castle',
+      'Marsh',
+      'Bog',
+      'River'
     ],
   },
 } as const satisfies BattleNames;
