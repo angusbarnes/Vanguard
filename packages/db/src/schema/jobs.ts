@@ -19,7 +19,12 @@ import { buildings } from './buildings';
  * `created_at`.
  */
 
-export const jobStatusEnum = pgEnum('job_status', ['in_progress', 'completed']);
+export const jobStatusEnum = pgEnum('job_status', [
+  'in_progress',
+  'completed',
+  // The building was destroyed first.
+  'lost',
+]);
 
 export const productionJobs = pgTable(
   'production_jobs',

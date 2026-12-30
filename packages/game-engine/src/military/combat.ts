@@ -14,6 +14,8 @@ export interface Combatant {
   wounds: UnitCounts;
   /** Retreating armies are hit, but do not hit back. */
   fighting: boolean;
+  /** Damage taken is divided by this, for example near an own capital (spec 16.6). 1 if omitted. */
+  protection?: number;
 }
 
 export interface RoundResult {
@@ -84,10 +86,11 @@ export function luckBetween(
 function strengthOf(registry: DefinitionRegistry, side: readonly Combatant[]): number {
   const { defenceScale } = registry.config.battle;
   let endurance = 0;
-  for (const { units } of side) {
+  for (const { units, protection = 1 } of side) {
     for (const [id, n] of Object.entries(units)) {
       const unit = registry.units.get(id);
-      if (unit) endurance += (n * unit.health * (defenceScale + unit.defence)) / defenceScale;
+      if (!unit) continue;
+      endurance += (protection * n * unit.health * (defenceScale + unit.defence)) / defenceScale;
     }
   }
   return Math.sqrt(attackOf(registry, side) * endurance);
@@ -119,13 +122,14 @@ function takeDamage(
   for (const { units } of side) {
     for (const [id, n] of Object.entries(units)) sideHealth += n * healthOf(id);
   }
-  return side.map(({ units, wounds }) => {
+  return side.map(({ units, wounds, protection = 1 }) => {
     const result: RoundResult = { losses: {}, wounds: {} };
     for (const [id, n] of Object.entries(units)) {
       const health = healthOf(id);
       const defence = registry.units.get(id)?.defence ?? 0;
       const share = (damage * n * health) / sideHealth;
-      const total = (wounds[id] ?? 0) + (share * defenceScale) / (defenceScale + defence);
+      const total =
+        (wounds[id] ?? 0) + (share * defenceScale) / (defenceScale + defence) / protection;
       const lost = Math.min(n, Math.floor(total / health));
       if (lost > 0) result.losses[id] = lost;
       if (lost < n) result.wounds[id] = total - lost * health;

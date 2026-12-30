@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   check,
   pgEnum,
   pgTable,
@@ -13,9 +14,10 @@ import { players } from './players';
 import { worlds } from './world';
 
 /**
- * Research projects a player has started (spec 18.7). Progress is not stored:
- * it follows from the start time and the player's universities. Timestamps are
- * game time, except `created_at`.
+ * Research projects a player has started (spec 18.7). Progress follows from
+ * the player's universities and the time they have worked. It is only stored
+ * when one of them stops or starts again. Timestamps are game time, except
+ * `created_at`.
  */
 
 export const researchStatusEnum = pgEnum('research_status', ['in_progress', 'completed']);
@@ -34,6 +36,10 @@ export const playerResearch = pgTable(
     researchId: text('research_id').notNull(),
     status: researchStatusEnum('status').notNull().default('in_progress'),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    /** Progress made before `counted_from`, in the engine's fine unit. */
+    bankedProgress: bigint('banked_progress', { mode: 'number' }).notNull().default(0),
+    /** The universities' work counts from this moment. */
+    countedFrom: timestamp('counted_from', { withTimezone: true }).notNull(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

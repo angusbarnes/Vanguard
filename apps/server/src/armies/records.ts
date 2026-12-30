@@ -1,6 +1,6 @@
 import { and, asc, eq, type SQL } from 'drizzle-orm';
 import { armies, players, playerSettings, type ArmyRow, type DbExecutor } from '@vanguard/db';
-import type { MovementLeg } from '@vanguard/game-engine';
+import type { BuildingOrder, MovementLeg } from '@vanguard/game-engine';
 import type { Army, AssetBalances } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 
@@ -43,6 +43,11 @@ export const legColumns = ({ start, destination, departureAt, arrivalAt }: Movem
   arrivalAt: new Date(arrivalAt),
 });
 
+export const targetOf = (army: ArmyRow): BuildingOrder | null =>
+  army.targetBuildingId && army.targetOrder
+    ? { buildingId: army.targetBuildingId, order: army.targetOrder }
+    : null;
+
 const sizeOf = (units: AssetBalances) => Object.values(units).reduce((sum, n) => sum + n, 0);
 
 /** An army as its owner sees it, or as everyone does: without its composition. */
@@ -62,6 +67,8 @@ export function toArmy(army: ArmyRecord, units: AssetBalances, forOwner: boolean
     engageableFrom: army.engageableFrom.toISOString(),
     pursuingArmyId: forOwner ? army.pursuitTargetArmyId : null,
     joiningBattleId: forOwner ? army.joinBattleId : null,
+    target: forOwner ? targetOf(army) : null,
+    attackingBuildingId: army.nextStrikeAt ? army.targetBuildingId : null,
     units: forOwner ? units : null,
   };
 }

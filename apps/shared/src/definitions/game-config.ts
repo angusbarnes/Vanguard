@@ -22,4 +22,7 @@ export const GAME_CONFIG = {
     trophyMinimumForce: 5,
     luck: { max: 1, vanishesAt: 0.5 },
   },
+  /** Attacks on buildings (spec 16). */
+  siege: { range: 1, strikeMinutes: 5, damageRate: 0.25, lootPercent: 50 },
+  repairCostPercent: 80,
 } as const satisfies GameConfig;

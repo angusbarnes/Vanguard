@@ -21,6 +21,10 @@ export const publicBuildingSchema = z.object({
   name: z.string().nullable(),
   constructionStartedAt: z.string(),
   constructionCompletesAt: z.string(),
+  /** The definition says how much it has when it is whole. */
+  health: z.number().int(),
+  /** Since when it has been damaged. */
+  damagedAt: z.string().nullable(),
 });
 
 export const depositRefSchema = z.object({
@@ -60,6 +64,8 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   /** Everything inside at the time of the response: produced and manufactured goods, and units. */
   contents: assetBalancesSchema,
   job: buildingJobSchema.nullable(),
+  /** Whether the units inside attack enemies who come close. */
+  defensive: z.boolean(),
 });
 
 export const buildingListResponseSchema = z.object({
@@ -144,6 +150,10 @@ export const nameBuildingRequestSchema = z.object({
 
 export const nameBuildingResponseSchema = z.object({ building: publicBuildingSchema });
 
+export const setDefensiveRequestSchema = z.object({ defensive: z.boolean() });
+
+export const setDefensiveResponseSchema = z.object({ building: ownedBuildingSchema });
+
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export type BuildingStatus = z.infer<typeof buildingStatusSchema>;
@@ -156,6 +166,7 @@ export type BuildingCommandResponse = z.infer<typeof buildingCommandResponseSche
 export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
 export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
 export type NameBuildingResponse = z.infer<typeof nameBuildingResponseSchema>;
+export type SetDefensiveResponse = z.infer<typeof setDefensiveResponseSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;
 export type PublicBuildingListResponse = z.infer<typeof publicBuildingListResponseSchema>;
 export type BuildingDetailResponse = z.infer<typeof buildingDetailResponseSchema>;

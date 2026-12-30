@@ -175,6 +175,8 @@ describe('research', () => {
     expect(body.research.project).toEqual({
       researchId: 'improved_mining',
       startedAt: '2030-01-01T04:00:00.000Z',
+      bankedProgress: 0,
+      countedFrom: '2030-01-01T04:00:00.000Z',
       completesAt: '2030-01-01T08:00:00.000Z', // 40 points at 10 per hour
     });
 

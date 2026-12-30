@@ -9,17 +9,21 @@ export const BUILDING_DEFINITIONS = [
     id: 'capital',
     name: 'Capital',
     description:
-      'Anchors a region: collects from your nearby buildings every game hour, keeps rivals from building close by, and supplies a little wood and iron.',
+      'Anchors a region: collects from your nearby buildings every game hour, keeps rivals from building close by, strengthens your armies there, and supplies a little wood and iron. Can house guards.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 300, iron: 150, copper: 50, gold: 25 },
       durationMinutes: 360,
       freeFirst: true,
+      freeAfterLoss: true,
     },
     production: null,
-    effects: { collectionRadius: 6, protectionRadius: 6 },
+    effects: { collectionRadius: 6, protectionRadius: 6, defenceBonusPercent: 20 },
     incomePerDay: { wood: 10, iron: 10 },
+    garrison: { defensiveRadius: null },
     health: 1000,
+    // Otherwise one hit would open its land to rivals and stop the income that pays for repairs.
+    worksWhileDamaged: true,
   },
   {
     id: 'mine',
@@ -63,7 +67,8 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'university',
     name: 'University',
-    description: 'Generates research points towards your current research project.',
+    description:
+      'Generates research points towards your current research project. Can house guards.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 150, iron: 80, copper: 40, gold: 20 },
@@ -73,6 +78,7 @@ export const BUILDING_DEFINITIONS = [
     production: null,
     effects: null,
     research: { pointsPerHour: 10 },
+    garrison: { defensiveRadius: null },
     health: 200,
   },
   {
@@ -97,7 +103,7 @@ export const BUILDING_DEFINITIONS = [
     construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 120, freeFirst: false },
     production: null,
     effects: null,
-    garrison: true,
+    garrison: { defensiveRadius: 2 },
     health: 200,
   },
   {
@@ -108,7 +114,7 @@ export const BUILDING_DEFINITIONS = [
     construction: { cost: { wood: 80, iron: 20 }, durationMinutes: 60, freeFirst: false },
     production: null,
     effects: null,
-    garrison: true,
+    garrison: { defensiveRadius: 2 },
     health: 150,
   },
 ] as const satisfies readonly BuildingDefinition[];

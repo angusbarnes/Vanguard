@@ -5,6 +5,7 @@ import {
   collectRequestSchema,
   constructBuildingRequestSchema,
   nameBuildingRequestSchema,
+  setDefensiveRequestSchema,
   startJobRequestSchema,
   transferUnitsRequestSchema,
   type BuildingCommandResponse,
@@ -14,6 +15,7 @@ import {
   type CollectResponse,
   type ConstructBuildingResponse,
   type NameBuildingResponse,
+  type SetDefensiveResponse,
   type TransferUnitsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -22,6 +24,8 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { collectFromAllBuildings, collectFromBuilding } from './collection';
 import { constructBuilding } from './construction';
+import { repairBuilding } from './damage';
+import { setDefensive } from './defence';
 import { startJob } from './jobs';
 import { nameBuilding } from './names';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
@@ -78,6 +82,19 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const { name } = parseInput(nameBuildingRequestSchema, request.body);
     return { building: await nameBuilding(ctx, await currentWorld(), player, id, name) };
+  });
+
+  app.post('/api/buildings/:id/repair', async (request): Promise<BuildingCommandResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    return repairBuilding(ctx, await currentWorld(), player.id, id);
+  });
+
+  app.post('/api/buildings/:id/defensive', async (request): Promise<SetDefensiveResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const { defensive } = parseInput(setDefensiveRequestSchema, request.body);
+    return { building: await setDefensive(ctx, await currentWorld(), player.id, id, defensive) };
   });
 
   // Manufacturing and recruitment.

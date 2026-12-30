@@ -28,6 +28,8 @@ export type TransactionType =
   | 'CONSTRUCTION'
   | 'FOUNDING'
   | 'COLLECTION'
+  | 'REPAIR'
+  | 'BUILDING_DESTROYED'
   | 'JOB_STARTED'
   | 'JOB_COMPLETED'
   | 'RESEARCH_STARTED'
@@ -177,4 +179,12 @@ export async function createUniqueAsset(
     .returning({ id: assetInstances.id });
   if (!instance) throw new Error('Asset instance insert returned no row');
   return instance.id;
+}
+
+/** Marks a unique asset that a posting has moved to a SYSTEM account as gone for good. */
+export async function retireUniqueAsset(tx: Transaction, instanceId: string): Promise<void> {
+  await tx
+    .update(assetInstances)
+    .set({ status: 'destroyed' })
+    .where(eq(assetInstances.id, instanceId));
 }

@@ -63,7 +63,11 @@ function ResearchContent({
           {current && (
             <ResearchProgress
               points={researchPointsAt(
-                { startedAt: Date.parse(project.startedAt), points: current.points },
+                {
+                  countedFrom: Date.parse(project.countedFrom),
+                  banked: project.bankedProgress,
+                  points: current.points,
+                },
                 universities,
                 now,
               )}

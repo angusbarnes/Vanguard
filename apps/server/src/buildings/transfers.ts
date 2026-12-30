@@ -40,7 +40,8 @@ export async function transferUnits(
     if (locked.some((b) => statusAt(b, now) !== 'active')) {
       throw new AppError(409, 'BUILDING_NOT_READY', 'Both buildings must be finished.');
     }
-    const isGarrison = (type: string) => ctx.definitions.buildings.get(type)?.garrison === true;
+    const isGarrison = (type: string) =>
+      ctx.definitions.buildings.get(type)?.garrison !== undefined;
     if (isGarrison(from.buildingType)) {
       throw new AppError(
         409,

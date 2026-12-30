@@ -29,6 +29,12 @@ export const armySchema = z.object({
   /** Orders, for the owner only: the army it is after, or the battle it was sent to. */
   pursuingArmyId: z.string().uuid().nullable(),
   joiningBattleId: z.string().uuid().nullable(),
+  /** For the owner only: the building it is sent to, to go inside or to attack it. */
+  target: z
+    .object({ buildingId: z.string().uuid(), order: z.enum(['station', 'attack']) })
+    .nullable(),
+  /** The building it is attacking right now. Everyone can see that. */
+  attackingBuildingId: z.string().uuid().nullable(),
   /** Composition, for the owner only; null for everybody else. */
   units: assetBalancesSchema.nullable(),
 });
@@ -66,9 +72,15 @@ export const moveArmyRequestSchema = mapPointSchema;
 
 export const pursueArmyRequestSchema = z.object({ targetArmyId: z.string().uuid() });
 
+/** The building to go into, or to attack. */
+export const buildingOrderRequestSchema = z.object({ buildingId: z.string().uuid() });
+
 export const armyIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export const armyResponseSchema = z.object({ army: armySchema });
+
+/** Null if the army is inside already, and no longer exists. */
+export const stationArmyResponseSchema = z.object({ army: armySchema.nullable() });
 
 export type Army = z.infer<typeof armySchema>;
 export type ArmyListResponse = z.infer<typeof armyListResponseSchema>;
@@ -77,4 +89,5 @@ export type CreateArmyRequest = z.infer<typeof createArmyRequestSchema>;
 export type TransferArmyUnitsRequest = z.infer<typeof transferArmyUnitsRequestSchema>;
 export type MoveArmyRequest = z.infer<typeof moveArmyRequestSchema>;
 export type PursueArmyRequest = z.infer<typeof pursueArmyRequestSchema>;
+export type StationArmyResponse = z.infer<typeof stationArmyResponseSchema>;
 export type ArmyResponse = z.infer<typeof armyResponseSchema>;

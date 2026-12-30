@@ -26,6 +26,10 @@ export interface PlayerResearchChangedPayload {
   researchId: string;
 }
 
+export interface WorldBuildingRemovedPayload {
+  buildingId: string;
+}
+
 export interface WorldArmyRemovedPayload {
   armyId: string;
 }
@@ -68,8 +72,10 @@ export interface ServerToClientEvents {
   'world.clock.changed': (payload: ClockState) => void;
   'world.building.created': (payload: PublicBuilding) => void;
   'world.building.completed': (payload: PublicBuilding) => void;
-  /** A capital got another name. */
+  /** A building was damaged or repaired, or a capital got another name. */
   'world.building.changed': (payload: PublicBuilding) => void;
+  /** The building was destroyed. */
+  'world.building.removed': (payload: WorldBuildingRemovedPayload) => void;
   /** A new army, new orders or another size. `units` is always null: the owner reloads. */
   'world.army.changed': (payload: Army) => void;
   /** The army was disbanded or destroyed. */

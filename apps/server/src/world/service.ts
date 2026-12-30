@@ -38,12 +38,17 @@ export async function getWorldByKey(db: DbExecutor, key: string): Promise<WorldR
  * armies and battles. Always the first lock of a transaction, so that nobody
  * waits in a circle.
  */
-export async function lockWorld(tx: Transaction, worldId: string): Promise<void> {
-  await tx
-    .select({ id: worlds.id })
+export async function lockWorld(
+  tx: Transaction,
+  worldId: string,
+): Promise<{ militaryUpdatedAt: Date | null }> {
+  const [world] = await tx
+    .select({ militaryUpdatedAt: worlds.militaryUpdatedAt })
     .from(worlds)
     .where(eq(worlds.id, worldId))
     .for('no key update');
+  if (!world) throw new Error(`World ${worldId} does not exist`);
+  return world;
 }
 
 /**

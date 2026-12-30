@@ -71,6 +71,13 @@
       "when": 1798631805662,
       "tag": "0009_honored_graves",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798632275173,
+      "tag": "0010_sieges",
+      "breakpoints": true
     }
   ]
 }

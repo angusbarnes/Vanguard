@@ -1,0 +1,109 @@
+import { and, eq } from 'drizzle-orm';
+import { buildings, productionJobs, type Transaction } from '@vanguard/db';
+import {
+  instanceTransferEntries,
+  spoilsOf,
+  subtractUnits,
+  transferEntries,
+} from '@vanguard/game-engine';
+import type { AssetBalances } from '@vanguard/shared';
+import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
+import { postTransaction, retireUniqueAsset } from '../assets/ledger';
+import type { GameContext } from '../context';
+import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { changingWork } from './damage';
+import { loadBuildingStates, productionAt, type BuildingRecord } from './records';
+
+/**
+ * Takes a building out of the game (spec 16.7). Its asset and contents leave
+ * through the ledger, less the part that its destroyer takes; the row stays as
+ * a record. Returns the goods that were taken. The building must be locked and
+ * settled.
+ */
+export async function destroyBuilding(
+  ctx: GameContext,
+  tx: Transaction,
+  building: BuildingRecord,
+  by: {
+    /** Game time, ms. */
+    at: number;
+    playerId: string;
+    /** Units that have joined the army which did it. */
+    captured: Readonly<Record<string, number>>;
+    armyAccountId: string;
+    description: string;
+  },
+): Promise<AssetBalances> {
+  const { worldId, inventoryAccountId, ownerPlayerId } = building;
+  const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);
+  const ownerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
+  const destroyerAccountId = await findPlayerAccountId(tx, worldId, by.playerId);
+  if (!state || !ownerAccountId || !destroyerAccountId) {
+    throw new Error(`Building ${building.id} cannot be settled`);
+  }
+
+  // What it had produced before the damage is part of the contents.
+  const produced = productionAt(ctx.definitions, building, state, by.at);
+  const output = produced ? { [produced.profile.assetId]: produced.produced } : {};
+  const contents = { ...state.inventory };
+  for (const [id, n] of Object.entries(output)) contents[id] = (contents[id] ?? 0) + n;
+  const { goods } = spoilsOf(ctx.definitions, contents);
+  const lost = subtractUnits(subtractUnits(contents, goods), by.captured);
+
+  const graveyard = await getSystemAccountId(tx, worldId, 'battle');
+  await postTransaction(tx, {
+    worldId,
+    type: 'BUILDING_DESTROYED',
+    actorPlayerId: by.playerId,
+    reference: { type: 'building', id: building.id },
+    description: by.description,
+    gameTime: by.at,
+    entries: [
+      ...transferEntries(
+        await getSystemAccountId(tx, worldId, 'production'),
+        inventoryAccountId,
+        output,
+      ),
+      ...transferEntries(inventoryAccountId, destroyerAccountId, goods),
+      ...transferEntries(inventoryAccountId, by.armyAccountId, by.captured),
+      ...transferEntries(inventoryAccountId, graveyard, lost),
+      ...instanceTransferEntries(
+        ownerAccountId,
+        graveyard,
+        building.buildingType,
+        building.assetInstanceId,
+      ),
+    ],
+  });
+  await retireUniqueAsset(tx, building.assetInstanceId);
+
+  await tx
+    .update(productionJobs)
+    .set({ status: 'lost' })
+    .where(
+      and(eq(productionJobs.buildingId, building.id), eq(productionJobs.status, 'in_progress')),
+    );
+  // A damaged building has stopped already, but it may fall at the first hit.
+  await changingWork(ctx, tx, building, by.at, building.damagedAt === null, async () => {
+    const at = new Date(by.at);
+    await tx
+      .update(buildings)
+      .set({
+        status: 'destroyed',
+        health: 0,
+        damagedAt: building.damagedAt ?? at,
+        destroyedAt: at,
+        destroyedByPlayerId: by.playerId,
+        defensive: false,
+      })
+      .where(eq(buildings.id, building.id));
+  });
+
+  await publishToWorld(tx, worldId, 'world.building.removed', { buildingId: building.id });
+  await publishToPlayer(tx, ownerPlayerId, 'player.building.changed', { buildingId: building.id });
+  if (Object.keys(goods).length > 0) {
+    const balances = await getBalances(tx, destroyerAccountId);
+    await publishToPlayer(tx, by.playerId, 'player.assets.changed', { balances });
+  }
+  return goods;
+}

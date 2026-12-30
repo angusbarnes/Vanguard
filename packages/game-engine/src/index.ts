@@ -22,6 +22,7 @@ export * from './military/forces';
 export * from './military/simulation';
 export * from './buildings/placement';
 export * from './buildings/range';
+export * from './buildings/damage';
 export * from './world/map';
 export * from './world/random';
 export * from './world/generation';

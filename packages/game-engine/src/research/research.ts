@@ -14,24 +14,31 @@ export interface ResearchSource {
 }
 
 export interface ResearchProject {
-  startedAt: number;
+  /** Work done since this moment counts, on top of `banked`. */
+  countedFrom: number;
+  /** Progress from before, as given by `researchProgressAt`. */
+  banked: number;
   /** Points needed to complete it. */
   points: number;
 }
 
-/** Points are compared as thousandths of a point x milliseconds per hour, in whole numbers. */
+/**
+ * Progress is kept in thousandths of a point x milliseconds per hour, in whole
+ * numbers, so that saving it loses nothing.
+ */
 const POINT = 3_600_000_000n;
 
 const rateOf = (source: ResearchSource) => BigInt(Math.round(source.pointsPerHour * 1000));
 const contributesFrom = (project: ResearchProject, source: ResearchSource) =>
-  Math.max(project.startedAt, source.activeFrom);
+  Math.max(project.countedFrom, source.activeFrom);
 
 /**
- * Whole points earned by `now`. Each university contributes from the moment it
+ * Everything achieved by `now`. Each university contributes from the moment it
  * is active. Nothing is stored along the way: like production, progress is
- * worked out from elapsed time.
+ * worked out from elapsed time. Only when a university stops or starts again
+ * must this be banked, and counted on from there.
  */
-export function researchPointsAt(
+export function researchProgressAt(
   project: ResearchProject,
   sources: readonly ResearchSource[],
   now: number,
@@ -39,9 +46,17 @@ export function researchPointsAt(
   const earned = sources.reduce((sum, s) => {
     const elapsed = Math.max(0, now - contributesFrom(project, s));
     return sum + rateOf(s) * BigInt(elapsed);
-  }, 0n);
-  return Math.min(project.points, Number(earned / POINT));
+  }, BigInt(project.banked));
+  return Number(earned);
 }
+
+/** The same in whole points. */
+export const researchPointsAt = (
+  project: ResearchProject,
+  sources: readonly ResearchSource[],
+  now: number,
+): number =>
+  Math.min(project.points, Number(BigInt(researchProgressAt(project, sources, now)) / POINT));
 
 /** The moment the project has all its points, or null if no university works on it. */
 export function researchCompletesAt(
@@ -53,7 +68,7 @@ export function researchCompletesAt(
     .filter((s) => s.rate > 0n)
     .sort((a, b) => a.from - b.from);
 
-  let missing = BigInt(project.points) * POINT;
+  let missing = BigInt(project.points) * POINT - BigInt(project.banked);
   let rate = 0n;
   for (const [i, arrival] of arrivals.entries()) {
     rate += arrival.rate;

@@ -29,6 +29,8 @@ beforeEach(() => {
   state = {
     armies: new Map(),
     battles: new Map(),
+    buildings: new Map(),
+    now: 0,
     research: new Map(),
     changedArmies: new Set(),
     changedBattles: new Set(),
@@ -52,6 +54,8 @@ function army(
     pursuing: null,
     joining: null,
     victoryBattleId: null,
+    target: null,
+    nextStrikeAt: null,
   };
   state.armies.set(id, created);
   return created;
@@ -163,6 +167,7 @@ describe('battles', () => {
     const fight = (steps: number) => {
       state.armies.clear();
       state.battles.clear();
+      state.now = 0;
       army('a', 'alice', 0, 0, { infantry: 40 });
       army('b', 'bob', 1, 0, { infantry: 20 });
       const log: MilitaryOccurrence[] = [];
@@ -184,6 +189,7 @@ describe('battles', () => {
       Array.from({ length: 60 }, (_, seed) => {
         state.armies.clear();
         state.battles.clear();
+        state.now = 0;
         ctx.newSeed = () => seed;
         army('a', 'alice', 0, 0, { infantry: hers });
         army('b', 'bob', 1, 0, { infantry: his });

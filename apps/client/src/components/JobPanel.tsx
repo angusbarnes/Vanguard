@@ -19,7 +19,7 @@ export function JobPanel({
   clock: GameClock;
 }) {
   const { job } = building;
-  const recruits = buildingDefinition(building.buildingType)?.garrison ?? false;
+  const recruits = buildingDefinition(building.buildingType)?.garrison !== undefined;
   if (job) {
     const name = definitions.recipes.get(job.recipeId)?.name ?? job.recipeId;
     return (

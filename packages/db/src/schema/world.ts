@@ -30,6 +30,8 @@ export const worlds = pgTable('worlds', {
   height: integer('height').notNull(),
   /** Per-world settings (e.g. source map file, generator seed). Balance values live in game config. */
   configuration: jsonb('configuration').$type<Record<string, unknown>>().notNull().default({}),
+  /** Game time up to which armies, battles and sieges have been simulated. */
+  militaryUpdatedAt: timestamp('military_updated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

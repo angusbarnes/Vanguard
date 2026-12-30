@@ -1,19 +1,25 @@
 import { eq } from 'drizzle-orm';
 import { armies, type Transaction, type WorldRow } from '@vanguard/db';
 import {
-  armySpeed,
   changeCourse,
   distanceBetween,
   isMoving,
+  marchLeg,
   positionAt,
   pursue,
+  sendToBuilding,
   standingAt,
-  travelTime,
+  strikeDamage,
   type ArmyState,
+  type BuildingState,
   type MapPoint,
-  type MovementLeg,
 } from '@vanguard/game-engine';
-import type { Army, JoinBattleRequest, MoveArmyRequest } from '@vanguard/shared';
+import type {
+  Army,
+  JoinBattleRequest,
+  MoveArmyRequest,
+  StationArmyResponse,
+} from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { withMilitary, type Military } from '../battles/military';
 import { battleNotFound } from '../battles/service';
@@ -60,25 +66,101 @@ export async function moveArmy(
   }
   return giveOrder(ctx, world, playerId, armyId, (military, army) => {
     const { simulation, state, now } = military;
-    const battle = army.battleId && state.battles.get(army.battleId);
-    if (battle) {
-      const { engagementRadius } = ctx.definitions.config.battle;
-      if (distanceBetween(battle.location, destination) <= engagementRadius + MIN_DISTANCE) {
-        throw new AppError(
-          409,
-          'INSIDE_BATTLE',
-          `To retreat, go more than ${engagementRadius} tiles away from the battle.`,
-        );
-      }
-    }
+    requireWayOut(ctx, military, army, destination);
     if (distanceBetween(positionAt(army.leg, now), destination) < MIN_DISTANCE) {
       throw new AppError(409, 'ALREADY_THERE', `${nameOf(military, army)} is already there.`);
     }
-    changeCourse(simulation, state, army, now, { leg: legTo(military, army, { x, y }) });
+    changeCourse(simulation, state, army, now, {
+      leg: marchLeg(simulation, state, army, { x, y }, now),
+    });
   });
 }
 
-/** Makes a moving army stand where it is. In a battle, it fights again. */
+/** To leave a battle, an army has to go outside its circle. */
+function requireWayOut(
+  ctx: GameContext,
+  { state }: Military,
+  army: ArmyState,
+  destination: MapPoint,
+): void {
+  const battle = army.battleId && state.battles.get(army.battleId);
+  if (!battle) return;
+  const { engagementRadius } = ctx.definitions.config.battle;
+  if (distanceBetween(battle.location, destination) <= engagementRadius + MIN_DISTANCE) {
+    throw new AppError(
+      409,
+      'INSIDE_BATTLE',
+      `To retreat, go more than ${engagementRadius} tiles away from the battle.`,
+    );
+  }
+}
+
+/** Sends an army into one of the player's garrisons. In a battle, that is a retreat. */
+export async function stationArmy(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  buildingId: string,
+): Promise<StationArmyResponse> {
+  return ctx.db.transaction(async (tx) => {
+    const military = await withMilitary(ctx, tx, world.id, async (m) => {
+      const army = ownArmy(m, playerId, armyId);
+      const building = m.state.buildings.get(buildingId);
+      if (building?.ownerId !== playerId) {
+        throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
+      }
+      requireGarrison(ctx, building, m.now);
+      requireWayOut(ctx, m, army, building.position);
+      sendToBuilding(m.simulation, m.state, army, { buildingId, order: 'station' }, m.now);
+    });
+    // It may have been next to the building, and be inside already.
+    return { army: military.state.armies.has(armyId) ? ownView(military, armyId) : null };
+  });
+}
+
+/** Whether units can live in a building of the player now. */
+export function requireGarrison(
+  ctx: GameContext,
+  building: Pick<BuildingState, 'type' | 'activeFrom'>,
+  now: number,
+): void {
+  if (building.activeFrom > now) {
+    throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
+  }
+  if (!ctx.definitions.buildings.get(building.type)?.garrison) {
+    throw new AppError(409, 'NOT_A_GARRISON', 'Units cannot be stationed in this building.');
+  }
+}
+
+/** Sends an army to destroy another player's building. */
+export async function attackBuilding(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  buildingId: string,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    const { simulation, state, now } = military;
+    refuseInBattle(military, army);
+    const building = state.buildings.get(buildingId);
+    if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'That building is gone.');
+    if (building.ownerId === playerId) {
+      throw new AppError(409, 'OWN_BUILDING', 'Choose a building of another player.');
+    }
+    if (strikeDamage(ctx.definitions, army.units) === 0) {
+      throw new AppError(
+        409,
+        'ARMY_TOO_WEAK',
+        `${nameOf(military, army)} is too weak to damage a building.`,
+      );
+    }
+    sendToBuilding(simulation, state, army, { buildingId, order: 'attack' }, now);
+  });
+}
+
+/** Makes an army stand where it is, or stop attacking a building. In a battle, it fights again. */
 export async function stopArmy(
   ctx: GameContext,
   world: WorldRow,
@@ -87,8 +169,8 @@ export async function stopArmy(
 ): Promise<Army> {
   return giveOrder(ctx, world, playerId, armyId, (military, army) => {
     const { simulation, state, now } = military;
-    if (!isMoving(army.leg, now)) {
-      throw new AppError(409, 'ARMY_NOT_MOVING', `${nameOf(military, army)} is not moving.`);
+    if (!isMoving(army.leg, now) && !army.target) {
+      throw new AppError(409, 'ARMY_NOT_MOVING', `${nameOf(military, army)} has nothing to stop.`);
     }
     changeCourse(simulation, state, army, now, {
       leg: standingAt(positionAt(army.leg, now), now),
@@ -134,7 +216,7 @@ export async function joinBattle(
       throw new AppError(409, 'OTHER_SIDE', 'You are fighting on the other side of this battle.');
     }
     changeCourse(simulation, state, army, now, {
-      leg: legTo(military, army, battle.location),
+      leg: marchLeg(simulation, state, army, battle.location, now),
       joining: { battleId, side },
     });
   });
@@ -143,7 +225,8 @@ export async function joinBattle(
 /**
  * Handler for ARMY_ARRIVAL. The army is there already, by the clock; this only
  * tells its owner. An event left over from an order that was replaced or
- * stopped no longer matches the arrival time, and does nothing.
+ * stopped no longer matches the arrival time, and does nothing. An army that has
+ * something to do where it arrives has messages of its own.
  */
 export async function announceArrival(
   _ctx: GameContext,
@@ -151,7 +234,7 @@ export async function announceArrival(
   event: DueEvent,
 ): Promise<void> {
   const [army] = await loadArmies(tx, eq(armies.id, event.entityId));
-  if (!army || army.arrivalAt.getTime() !== event.dueGameTime) return;
+  if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== event.dueGameTime) return;
   const at = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
   await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
     message: `${armyName(army)} arrived at ${at}.`,
@@ -198,21 +281,4 @@ export function ownView({ state, records }: Military, armyId: string): Army {
   const record = records.get(armyId);
   if (!army || !record) throw new Error(`Army ${armyId} could not be read back`);
   return toArmy(record, army.units, true);
-}
-
-function legTo({ simulation, state, now }: Military, army: ArmyState, to: MapPoint): MovementLeg {
-  const start = positionAt(army.leg, now);
-  const speed = armySpeed(
-    simulation.registry,
-    army.units,
-    state.research.get(army.ownerId) ?? [],
-    now,
-  );
-  if (speed <= 0) throw new Error(`Army ${army.id} cannot move`);
-  return {
-    start,
-    destination: to,
-    departureAt: now,
-    arrivalAt: now + travelTime(distanceBetween(start, to), speed),
-  };
 }

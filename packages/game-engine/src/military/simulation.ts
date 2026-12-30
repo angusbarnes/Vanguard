@@ -1,4 +1,5 @@
 import { MINUTE_MS } from '../clock/game-clock';
+import { spoilsOf, strikeDamage } from '../buildings/damage';
 import type { DefinitionRegistry } from '../definitions/registry';
 import type { CompletedResearch } from '../research/research';
 import { addUnits, resolveRound, retreatLosses, subtractUnits, unitTotal } from './combat';
@@ -10,15 +11,17 @@ import {
   isMoving,
   positionAt,
   standingAt,
+  travelTime,
   type MapPoint,
   type MovementLeg,
 } from './movement';
 
 /**
- * The military simulation of one world (spec 13 to 15).
+ * The military simulation of one world (spec 13 to 16).
  *
  * `advanceMilitary` jumps from one occurrence to the next in the order they
- * happen: armies meeting, joining, leaving, and rounds of battle. Only the
+ * happen: armies meeting, joining, leaving, rounds of battle, units going into
+ * buildings and coming out, and strikes at buildings. Only the
  * state decides what comes next, so it does not matter how often or how late
  * it is called. Everything it needs is passed in, and it reports what happened
  * for the caller to store.
@@ -45,6 +48,39 @@ export interface ArmyState {
   joining: { battleId: string; side: SideNumber } | null;
   /** Armies that won together leave each other alone until one of them gets an order. */
   victoryBattleId: string | null;
+  /**
+   * The building it was sent to, and what to do there. Unlike other orders this
+   * one outlives a battle that the army wins: it walks on afterwards.
+   */
+  target: BuildingOrder | null;
+  /** When it strikes its target next. Null unless it is there, attacking. */
+  nextStrikeAt: number | null;
+}
+
+export interface BuildingOrder {
+  buildingId: string;
+  /** Go inside, or destroy it. */
+  order: 'station' | 'attack';
+}
+
+/** A standing building, as far as armies are concerned. */
+export interface BuildingState {
+  id: string;
+  ownerId: string;
+  /** Definition id. */
+  type: string;
+  /** Its centre, in tiles. */
+  position: MapPoint;
+  /** When its construction is, or was, finished. */
+  activeFrom: number;
+  health: number;
+  damagedAt: number | null;
+  /** The units inside. */
+  units: Units;
+  /** Units that will be finished here, unless the building is damaged first. */
+  training: { completesAt: number; units: Units } | null;
+  /** The units inside attack enemies who come close. */
+  defensive: boolean;
 }
 
 export type ParticipantStatus = 'fighting' | 'retreating' | 'retreated' | 'destroyed' | 'survived';
@@ -83,6 +119,10 @@ export interface MilitaryState {
   armies: Map<string, ArmyState>;
   /** Battles in progress, and those completed since the state was loaded. */
   battles: Map<string, BattleState>;
+  /** All that stand. Destroyed ones are taken out. */
+  buildings: Map<string, BuildingState>;
+  /** The moment up to which everything has happened. Nothing can happen before it. */
+  now: number;
   /** Completed research by player, for army speed. */
   research: ReadonlyMap<string, readonly CompletedResearch[]>;
   /** Ids of what changed, for the caller to store. */
@@ -90,7 +130,7 @@ export interface MilitaryState {
   changedBattles: Set<string>;
 }
 
-export type MilitaryOccurrence = { battleId: string; at: number } & (
+type BattleOccurrence = { battleId: string } & (
   | { type: 'battle_started'; armyIds: [string, string] }
   | { type: 'army_joined'; armyId: string }
   | {
@@ -106,9 +146,24 @@ export type MilitaryOccurrence = { battleId: string; at: number } & (
   | { type: 'battle_ended'; winner: SideNumber | null }
 );
 
+/** `armyId` is the army that went in, came out, or attacks. */
+type BuildingOccurrence = { buildingId: string; armyId: string } & (
+  | { type: 'army_stationed'; units: Units }
+  /** The units of a building came out, as a new army, against `enemyArmyId`. */
+  | { type: 'guards_deployed'; units: Units; enemyArmyId: string }
+  | { type: 'siege_started' }
+  /** The army has become too weak to do any damage. */
+  | { type: 'siege_abandoned' }
+  | { type: 'building_damaged'; health: number }
+  /** `captured` units have joined the army. */
+  | { type: 'building_destroyed'; captured: Units }
+);
+
+export type MilitaryOccurrence = { at: number } & (BattleOccurrence | BuildingOccurrence);
+
 export interface SimulationContext {
   registry: DefinitionRegistry;
-  /** Makes ids for new battles. */
+  /** Makes ids for new battles and armies. */
   newId: () => string;
   /** Makes their seeds: whole numbers from 0 up to 2^32. */
   newSeed: () => number;
@@ -128,9 +183,12 @@ export function advanceMilitary(
   const log: MilitaryOccurrence[] = [];
   for (;;) {
     const next = findNext(ctx, state);
-    if (!next || next.at > until) return log;
+    if (!next || next.at > until) break;
+    state.now = next.at;
     next.apply(log);
   }
+  state.now = Math.max(state.now, until);
+  return log;
 }
 
 /** When something happens next if nobody gives another order. */
@@ -146,7 +204,7 @@ export function changeCourse(
   state: MilitaryState,
   army: ArmyState,
   now: number,
-  order: { leg: MovementLeg } & Partial<Pick<ArmyState, 'pursuing' | 'joining'>>,
+  order: { leg: MovementLeg } & Partial<Pick<ArmyState, 'pursuing' | 'joining' | 'target'>>,
 ): void {
   partFromAllies(ctx, army, now);
   const battle = army.battleId && state.battles.get(army.battleId);
@@ -158,6 +216,8 @@ export function changeCourse(
   army.leg = order.leg;
   army.pursuing = order.pursuing ?? null;
   army.joining = order.joining ?? null;
+  army.target = order.target ?? null;
+  army.nextStrikeAt = null;
   state.changedArmies.add(army.id);
   adjustPursuers(ctx, state, army, now);
 }
@@ -184,6 +244,41 @@ export function pursue(
   });
 }
 
+/** Sends an army to a building, to go inside or to attack it. */
+export function sendToBuilding(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  target: BuildingOrder,
+  now: number,
+): void {
+  const building = state.buildings.get(target.buildingId);
+  if (!building) throw new Error(`Building ${target.buildingId} is not standing`);
+  changeCourse(ctx, state, army, now, {
+    leg: marchLeg(ctx, state, army, placeAt(ctx, building, target.order, army, now), now),
+    target,
+  });
+}
+
+/** The way from where an army is now to a point, at the speed it has now. */
+export function marchLeg(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  to: MapPoint,
+  now: number,
+): MovementLeg {
+  const start = positionAt(army.leg, now);
+  const speed = armySpeed(ctx.registry, army.units, state.research.get(army.ownerId) ?? [], now);
+  if (speed <= 0) throw new Error(`Army ${army.id} cannot move`);
+  return {
+    start,
+    destination: to,
+    departureAt: now,
+    arrivalAt: now + travelTime(distanceBetween(start, to), speed),
+  };
+}
+
 /** Takes an army out of the world: destroyed, or emptied by its owner. */
 export function removeArmy(state: MilitaryState, armyId: string): void {
   state.armies.delete(armyId);
@@ -205,19 +300,24 @@ interface Upcoming {
   apply: (log: MilitaryOccurrence[]) => void;
 }
 
-/** Leaving comes before arriving, and arriving before the round, so newcomers fight in it. */
-const RANK = { leave: 0, join: 1, meet: 2, round: 3 } as const;
+/**
+ * Leaving comes before arriving, and arriving before the round, so newcomers
+ * fight in it. Buildings come after armies: units that have just come out fight
+ * before they would go back in, and before anyone strikes the building.
+ */
+const RANK = { leave: 0, join: 1, meet: 2, guard: 3, building: 4, round: 5 } as const;
 
 function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null {
   const { engagementRadius } = ctx.registry.config.battle;
   let next: Upcoming | null = null;
   const consider = (
-    at: number | null,
+    time: number | null,
     rank: number,
     key: string,
     apply: (at: number, log: MilitaryOccurrence[]) => void,
   ) => {
-    if (at === null) return;
+    if (time === null) return;
+    const at = Math.max(time, state.now); // An order or a new unit may make something overdue.
     const sooner =
       !next ||
       at < next.at ||
@@ -275,6 +375,30 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
       );
     }
   });
+
+  for (const army of free) {
+    if (!army.target || army.pursuing !== null) continue;
+    const { target } = army;
+    consider(army.nextStrikeAt ?? army.leg.arrivalAt, RANK.building, army.id, (at, log) =>
+      actAtBuilding(ctx, state, army, target, at, log),
+    );
+  }
+
+  for (const building of state.buildings.values()) {
+    const radius = building.defensive && garrisonOf(ctx, building)?.defensiveRadius;
+    const manned = radius ? mannedFrom(building) : null;
+    if (!radius || manned === null) continue;
+    for (const enemy of state.armies.values()) {
+      if (!isTargetFor(state, building, enemy)) continue;
+      const from = Math.max(state.now, manned, enemy.leg.departureAt, enemy.engageableFrom);
+      consider(
+        firstContact(enemy.leg, standingAt(building.position, 0), radius, from),
+        RANK.guard,
+        `${building.id}${enemy.id}`,
+        (at, log) => deployGuards(ctx, state, building, enemy, at, log),
+      );
+    }
+  }
   return next;
 }
 
@@ -365,7 +489,10 @@ function enter(
   side: SideNumber,
   at: number,
 ): void {
-  changeCourse(ctx, state, army, at, { leg: standingAt(positionAt(army.leg, at), at) });
+  changeCourse(ctx, state, army, at, {
+    leg: standingAt(positionAt(army.leg, at), at),
+    target: army.target,
+  });
   army.battleId = battle.id;
   const entry = { side, status: 'fighting' as const, joinedAt: at, leftAt: null, wounds: {} };
   const earlier = battle.participants.find((p) => p.armyId === army.id);
@@ -402,6 +529,7 @@ function fightRound(
       units: army.units,
       wounds: p.wounds,
       fighting: p.status === 'fighting',
+      protection: protectionOf(ctx, state, army, at),
     }));
   const sideSize = (side: Line) => side.reduce((n, { army }) => n + unitTotal(army.units), 0);
   const [one, two] = [line(1), line(2)];
@@ -506,7 +634,255 @@ function endIfDecided(
     state.changedArmies.add(army.id);
     adjustPursuers(ctx, state, army, at);
   }
+  dropAttacksOnAllies(state, battle);
   log.push({ type: 'battle_ended', battleId: battle.id, at, winner });
+}
+
+/** Nobody goes on to attack the building of somebody they have just won with. */
+function dropAttacksOnAllies(state: MilitaryState, battle: BattleState): void {
+  for (const p of battle.participants) {
+    const army = p.status === 'survived' && state.armies.get(p.armyId);
+    if (!army || army.target?.order !== 'attack') continue;
+    const owner = state.buildings.get(army.target.buildingId)?.ownerId;
+    if (owner && wonBeside(state, army, owner)) army.target = null;
+  }
+}
+
+/** Whether an army won its last battle together with a player, and has had no order since. */
+function wonBeside(state: MilitaryState, army: ArmyState, playerId: string): boolean {
+  const battle = army.victoryBattleId && state.battles.get(army.victoryBattleId);
+  return (
+    !!battle && battle.participants.some((p) => p.ownerId === playerId && p.side === battle.winner)
+  );
+}
+
+// --- Buildings (spec 16) ---
+
+/** Close enough to count as being there, in tiles. */
+const THERE = 1e-6;
+
+const garrisonOf = (ctx: SimulationContext, building: BuildingState) =>
+  ctx.registry.buildings.get(building.type)?.garrison;
+
+/** Where an army has to stand to carry out its order at a building. */
+function placeAt(
+  ctx: SimulationContext,
+  building: BuildingState,
+  order: BuildingOrder['order'],
+  army: ArmyState,
+  now: number,
+): MapPoint {
+  const { position } = building;
+  if (order === 'station') return position;
+  const from = positionAt(army.leg, now);
+  const distance = distanceBetween(from, position);
+  const { range } = ctx.registry.config.siege;
+  if (distance <= range + THERE) return from;
+  // It stops as soon as the building is in range.
+  const part = range / distance;
+  return {
+    x: position.x + (from.x - position.x) * part,
+    y: position.y + (from.y - position.y) * part,
+  };
+}
+
+/** An army without anything else to do carries out its order at a building, or walks there. */
+function actAtBuilding(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  target: BuildingOrder,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  const building = state.buildings.get(target.buildingId);
+  const possible =
+    building &&
+    (target.order === 'attack'
+      ? building.ownerId !== army.ownerId
+      : building.ownerId === army.ownerId &&
+        building.activeFrom <= at &&
+        garrisonOf(ctx, building) !== undefined);
+  if (!possible) {
+    dropOrder(state, army);
+    return;
+  }
+  const place = placeAt(ctx, building, target.order, army, at);
+  if (distanceBetween(positionAt(army.leg, at), place) > THERE) {
+    // A battle or a pursuit has taken it elsewhere.
+    army.leg = marchLeg(ctx, state, army, place, at);
+    army.nextStrikeAt = null;
+    state.changedArmies.add(army.id);
+    adjustPursuers(ctx, state, army, at);
+  } else if (target.order === 'station') {
+    enterBuilding(state, army, building, at, log);
+  } else {
+    attackBuilding(ctx, state, army, building, at, log);
+  }
+}
+
+function dropOrder(state: MilitaryState, army: ArmyState): void {
+  army.target = null;
+  army.nextStrikeAt = null;
+  state.changedArmies.add(army.id);
+}
+
+function enterBuilding(
+  state: MilitaryState,
+  army: ArmyState,
+  building: BuildingState,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  building.units = addUnits(building.units, army.units);
+  removeArmy(state, army.id);
+  log.push({
+    type: 'army_stationed',
+    at,
+    armyId: army.id,
+    buildingId: building.id,
+    units: army.units,
+  });
+}
+
+/** Begins an attack, or strikes. Whoever is inside comes out first. */
+function attackBuilding(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  building: BuildingState,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  const { strikeMinutes } = ctx.registry.config.siege;
+  const about = { at, armyId: army.id, buildingId: building.id };
+  const damage = strikeDamage(ctx.registry, army.units);
+  if (damage === 0) {
+    dropOrder(state, army);
+    log.push({ type: 'siege_abandoned', ...about });
+    return;
+  }
+  const begins = army.nextStrikeAt === null;
+  army.nextStrikeAt = at + strikeMinutes * MINUTE_MS;
+  // Nobody may attack under the protection of a truce.
+  army.engageableFrom = Math.min(army.engageableFrom, at);
+  state.changedArmies.add(army.id);
+  if (begins) log.push({ type: 'siege_started', ...about });
+
+  const manned = garrisonOf(ctx, building) ? mannedFrom(building) : null;
+  if (manned !== null && manned <= at) {
+    deployGuards(ctx, state, building, army, at, log);
+    return;
+  }
+  if (begins) return;
+
+  building.health -= damage;
+  building.damagedAt ??= at;
+  if (building.health > 0) {
+    log.push({ type: 'building_damaged', ...about, health: building.health });
+    return;
+  }
+  const captured = spoilsOf(ctx.registry, unitsIn(building, at)).units;
+  army.units = addUnits(army.units, captured);
+  state.buildings.delete(building.id);
+  for (const other of state.armies.values()) {
+    if (other.target?.buildingId === building.id) dropOrder(state, other); // It finishes its walk.
+  }
+  log.push({ type: 'building_destroyed', ...about, captured });
+}
+
+/** Whether units being trained are, or will be, finished before damage stops it. */
+const willBeTrained = ({ training, damagedAt }: BuildingState): boolean =>
+  training !== null && (damagedAt === null || training.completesAt <= damagedAt);
+
+/** From when there are units in a building; null if there will be none. */
+function mannedFrom(building: BuildingState): number | null {
+  if (unitTotal(building.units) > 0) return -Infinity;
+  const { training } = building;
+  return training && willBeTrained(building) && unitTotal(training.units) > 0
+    ? training.completesAt
+    : null;
+}
+
+function unitsIn(building: BuildingState, at: number): Units {
+  const { training } = building;
+  return training && training.completesAt <= at && willBeTrained(building)
+    ? addUnits(building.units, training.units)
+    : building.units;
+}
+
+/** Whether the units in a defensive building go after an army once it is close. */
+const isTargetFor = (state: MilitaryState, building: BuildingState, army: ArmyState): boolean =>
+  army.ownerId !== building.ownerId &&
+  !isRetreating(state, army) &&
+  !wonBeside(state, army, building.ownerId);
+
+const isRetreating = (state: MilitaryState, army: ArmyState): boolean =>
+  army.battleId !== null &&
+  state.battles
+    .get(army.battleId)
+    ?.participants.some((p) => p.armyId === army.id && p.status === 'retreating') === true;
+
+/**
+ * Everyone inside a building comes out against an army. They go after it if
+ * they have to, and back inside when there is nobody left to fight.
+ */
+function deployGuards(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  building: BuildingState,
+  enemy: ArmyState,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  const units = unitsIn(building, at);
+  if (building.training && building.training.completesAt <= at && willBeTrained(building)) {
+    building.training = null;
+  }
+  building.units = {};
+  const guards: ArmyState = {
+    id: ctx.newId(),
+    ownerId: building.ownerId,
+    units,
+    leg: standingAt(building.position, at),
+    battleId: null,
+    engageableFrom: at,
+    pursuing: null,
+    joining: null,
+    victoryBattleId: null,
+    target: null,
+    nextStrikeAt: null,
+  };
+  state.armies.set(guards.id, guards);
+  pursue(ctx, state, guards, enemy, at);
+  guards.target = { buildingId: building.id, order: 'station' };
+  log.push({
+    type: 'guards_deployed',
+    at,
+    armyId: guards.id,
+    buildingId: building.id,
+    units,
+    enemyArmyId: enemy.id,
+  });
+}
+
+/** How much less damage an army takes near an active capital of its own player; 1 is none. */
+function protectionOf(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  at: number,
+): number {
+  const position = positionAt(army.leg, at);
+  let percent = 0; // The best one counts; several do not add up.
+  for (const b of state.buildings.values()) {
+    const effects = ctx.registry.buildings.get(b.type)?.effects;
+    if (!effects || b.ownerId !== army.ownerId || b.activeFrom > at) continue;
+    if (distanceBetween(b.position, position) <= effects.protectionRadius) {
+      percent = Math.max(percent, effects.defenceBonusPercent);
+    }
+  }
+  return 1 + percent / 100;
 }
 
 // --- Pursuit ---

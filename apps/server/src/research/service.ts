@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import {
   buildings,
   playerResearch,
@@ -10,9 +10,11 @@ import {
 import {
   missingPrerequisites,
   researchCompletesAt,
+  researchProgressAt,
   transferEntries,
   type CompletedResearch,
   type DefinitionRegistry,
+  type ResearchProject,
   type ResearchSource,
 } from '@vanguard/game-engine';
 import type { ResearchResponse, StartResearchResponse } from '@vanguard/shared';
@@ -28,8 +30,9 @@ import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
 
 /**
- * Research (spec 11.1). Progress is never stored: it follows from the start of
- * the project and the moments the player's universities became active.
+ * Research (spec 11.1). Progress follows from the moments the player's
+ * universities became active. It is stored only when one of them stops or
+ * starts again, by `interruptResearch`.
  */
 
 export interface ResearchProjectState {
@@ -41,6 +44,7 @@ export interface ResearchProjectState {
 export interface PlayerResearchState {
   completed: CompletedResearch[];
   project: ResearchProjectState | null;
+  /** Without the damaged ones. */
   universities: ResearchSource[];
 }
 
@@ -77,6 +81,7 @@ export async function loadResearch(
         inArray(buildings.ownerPlayerId, [...playerIds]),
         inArray(buildings.buildingType, [...pointsPerHour.keys()]),
         ne(buildings.status, 'destroyed'),
+        isNull(buildings.damagedAt),
       ),
     )
     .orderBy(asc(buildings.constructionCompletesAt), asc(buildings.id));
@@ -117,9 +122,15 @@ function completionTime(
   row: PlayerResearchRow,
   universities: readonly ResearchSource[],
 ): number | null {
+  const project = toProject(registry, row);
+  return project && researchCompletesAt(project, universities);
+}
+
+/** Null for research that was removed from the definitions. */
+function toProject(registry: DefinitionRegistry, row: PlayerResearchRow): ResearchProject | null {
   const points = registry.research.get(row.researchId)?.points;
-  if (points === undefined) return null; // Removed from the definitions.
-  return researchCompletesAt({ startedAt: row.startedAt.getTime(), points }, universities);
+  if (points === undefined) return null;
+  return { countedFrom: row.countedFrom.getTime(), banked: row.bankedProgress, points };
 }
 
 /**
@@ -168,6 +179,8 @@ function toResponse(state: PlayerResearchState, now: number): ResearchResponse {
         ? {
             researchId: project.row.researchId,
             startedAt: project.row.startedAt.toISOString(),
+            bankedProgress: project.row.bankedProgress,
+            countedFrom: project.row.countedFrom.toISOString(),
             completesAt: project.completesAt === null ? null : iso(project.completesAt),
           }
         : null,
@@ -218,12 +231,22 @@ export async function startResearch(
         );
       }
       if (!state.universities.some((u) => u.activeFrom <= now)) {
-        throw new AppError(409, 'NO_UNIVERSITY', 'Research needs a finished university.');
+        throw new AppError(
+          409,
+          'NO_UNIVERSITY',
+          'Research needs a finished, undamaged university.',
+        );
       }
 
       const [row] = await tx
         .insert(playerResearch)
-        .values({ worldId: world.id, playerId, researchId, startedAt: new Date(now) })
+        .values({
+          worldId: world.id,
+          playerId,
+          researchId,
+          startedAt: new Date(now),
+          countedFrom: new Date(now),
+        })
         .returning();
       if (!row) throw new Error('Research insert returned no row');
       const cost = transferEntries(
@@ -285,6 +308,45 @@ export async function scheduleCompletion(
   });
 }
 
+/**
+ * Saves the progress of the player's project, if any, and then lets `change`
+ * stop or restart one of their universities. From this moment on progress is
+ * counted with the universities that are left.
+ */
+export async function interruptResearch(
+  ctx: GameContext,
+  tx: Transaction,
+  owner: { worldId: string; playerId: string },
+  /** Game time, ms. */
+  at: number,
+  change: () => Promise<void>,
+): Promise<void> {
+  const { worldId, playerId } = owner;
+  const { project, universities } = await loadPlayerResearch(ctx, tx, worldId, playerId);
+  if (project && project.completesAt !== null && project.completesAt <= at) {
+    await finishProject(ctx, tx, project);
+  } else if (project) {
+    const counted = toProject(ctx.definitions, project.row);
+    const from = Math.max(at, project.row.countedFrom.getTime());
+    if (counted) {
+      await tx
+        .update(playerResearch)
+        .set({
+          bankedProgress: researchProgressAt(counted, universities, from),
+          countedFrom: new Date(from),
+        })
+        .where(eq(playerResearch.id, project.row.id));
+    }
+  }
+  await change();
+  await scheduleCompletion(ctx, tx, worldId, playerId);
+  if (project) {
+    await publishToPlayer(tx, playerId, 'player.research.changed', {
+      researchId: project.row.researchId,
+    });
+  }
+}
+
 /** Records completion at the calculated time, however late this happens. */
 async function finishProject(
   ctx: GameContext,
@@ -323,7 +385,7 @@ export async function completeResearch(
   const { project } = await loadPlayerResearch(ctx, tx, event.worldId, row.playerId);
   if (!project || project.completesAt === null) return;
   if (project.completesAt > event.dueGameTime) {
-    // The definition was changed after this was scheduled.
+    // The definition was changed after this was scheduled, or a university stopped.
     await scheduleCompletion(ctx, tx, event.worldId, row.playerId);
     return;
   }

@@ -13,6 +13,7 @@ import {
 import {
   produce,
   productionProfile,
+  workedUntil,
   type CompletedResearch,
   type DefinitionRegistry,
   type ProductionState,
@@ -99,7 +100,17 @@ export interface BuildingState {
   research: readonly CompletedResearch[];
 }
 
-export const isJobDue = (job: ProductionJobRow, now: number) => job.completesAt.getTime() <= now;
+/** Until when a building has done its work: damage stops most of them. */
+export const workedAt = (registry: DefinitionRegistry, b: BuildingRow, now: number): number =>
+  workedUntil(registry.buildings.get(b.buildingType), b.damagedAt?.getTime() ?? null, now);
+
+/** Whether a job is finished. In a damaged building it waits. */
+export const isJobDue = (
+  registry: DefinitionRegistry,
+  b: BuildingRow,
+  job: ProductionJobRow,
+  now: number,
+) => job.completesAt.getTime() <= workedAt(registry, b, now);
 
 /**
  * Jobs in progress, by building id. Deliberately not a join in
@@ -165,7 +176,7 @@ export function productionAt(
   return produce(registry, definition, b.deposit, research, {
     stored: b.deposit ? (inventory[b.deposit.resourceId] ?? 0) : 0,
     lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
-    now,
+    now: workedAt(registry, b, now),
   });
 }
 
@@ -181,6 +192,8 @@ export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding
     name: b.name,
     constructionStartedAt: b.constructionStartedAt.toISOString(),
     constructionCompletesAt: b.constructionCompletesAt.toISOString(),
+    health: b.health,
+    damagedAt: b.damagedAt?.toISOString() ?? null,
   };
 }
 
@@ -203,7 +216,7 @@ export function toOwnedBuilding(
   };
   if (produced) add(produced.profile.assetId, produced.produced);
   const { job } = state;
-  const jobDue = job !== null && isJobDue(job, now);
+  const jobDue = job !== null && isJobDue(registry, b, job, now);
   if (jobDue) Object.entries(job.outputs).forEach(([id, n]) => add(id, n));
 
   return {
@@ -229,6 +242,7 @@ export function toOwnedBuilding(
             completesAt: job.completesAt.toISOString(),
           }
         : null,
+    defensive: b.defensive,
   };
 }
 

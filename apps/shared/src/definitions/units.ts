@@ -14,6 +14,7 @@ export const UNIT_DEFINITIONS = [
     defence: 5,
     mobility: 1,
     siegePower: 1,
+    capturable: false,
   },
   {
     id: 'cavalry',
@@ -24,6 +25,7 @@ export const UNIT_DEFINITIONS = [
     defence: 3,
     mobility: 1.8,
     siegePower: 1,
+    capturable: false,
   },
   {
     id: 'tank',
@@ -34,6 +36,7 @@ export const UNIT_DEFINITIONS = [
     defence: 25,
     mobility: 0.7,
     siegePower: 12,
+    capturable: true,
   },
 ] as const satisfies readonly UnitDefinition[];
 

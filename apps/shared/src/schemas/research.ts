@@ -10,14 +10,17 @@ export const researchResponseSchema = z.object({
     .object({
       researchId: z.string(),
       startedAt: z.string(),
+      /** Progress made before `countedFrom`, in the engine's fine unit. */
+      bankedProgress: z.number(),
+      countedFrom: z.string(),
       /** Null while no university works on it. */
       completesAt: z.string().nullable(),
     })
     .nullable(),
   /**
-   * Every university, including unfinished ones, with the moment it starts
-   * contributing. Progress at any time follows from this and the project's
-   * start, using the engine's `researchPointsAt`.
+   * Every undamaged university, including unfinished ones, with the moment it
+   * starts contributing. Progress at any time follows from this and the
+   * project, using the engine's `researchPointsAt`.
    */
   universities: z.array(z.object({ activeFrom: z.string(), pointsPerHour: z.number() })),
 });

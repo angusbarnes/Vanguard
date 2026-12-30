@@ -63,6 +63,13 @@ export async function startJob(
     if (!recipe.madeAt.includes(locked.buildingType)) {
       throw new AppError(409, 'RECIPE_NOT_AVAILABLE', `${recipe.name} is not made at a ${name}.`);
     }
+    if (locked.damagedAt) {
+      throw new AppError(
+        409,
+        'BUILDING_DAMAGED',
+        `This ${name.toLowerCase()} must be repaired first.`,
+      );
+    }
     await settleBuildings(ctx, tx, [locked], now);
     if ((await loadCurrentJobs(tx, [buildingId])).has(buildingId)) {
       throw new AppError(409, 'BUILDING_BUSY', 'This building is already working on something.');
@@ -147,7 +154,7 @@ export async function settleBuildings(
       statusAt(b, now) === 'active' ? await finishConstruction(tx, b, buildingName(ctx, b)) : b,
     );
     const job = jobs.get(b.id);
-    if (job && isJobDue(job, now)) await finishJob(ctx, tx, b, job);
+    if (job && isJobDue(ctx.definitions, b, job, now)) await finishJob(ctx, tx, b, job);
   }
   return settled;
 }

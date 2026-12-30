@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import {
   armies,
   battleParticipants,
   battleRounds,
   battles,
+  buildings,
+  worlds,
   type BattleParticipantRow,
   type BattleRow,
   type DbExecutor,
@@ -14,32 +16,38 @@ import {
   advanceMilitary,
   isMoving,
   nextMilitaryMoment,
+  splitContents,
+  tileCentre,
   transferEntries,
   unitTotal,
   type ArmyState,
   type BattleState,
+  type BuildingState,
   type MilitaryOccurrence,
   type MilitaryState,
   type SimulationContext,
 } from '@vanguard/game-engine';
-import { getSystemAccountId } from '../assets/accounts';
+import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import {
   armyName,
   legColumns,
   legOf,
   loadArmies,
+  targetOf,
   toArmy,
   withUnits,
   type ArmyRecord,
 } from '../armies/records';
 import { getGameTime } from '../clock/service';
+import { loadBuildings, loadCurrentJobs } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { lockWorld } from '../world/service';
 import { newBattleSeed } from './seeds';
+import { insertGuards, recordAtBuilding } from './sieges';
 import { awardTrophies } from './trophies';
 
 /**
@@ -72,12 +80,18 @@ export async function withMilitary(
   /** Game time (ms) that counts as the present, for events that are processed late. */
   until?: number,
 ): Promise<Military> {
-  await lockWorld(tx, worldId);
+  const { militaryUpdatedAt } = await lockWorld(tx, worldId);
   const now = until ?? (await getGameTime(ctx, tx, worldId));
-  const military = await loadMilitary(ctx, tx, worldId, now);
-  await catchUp(tx, military);
+  const military = await loadMilitary(ctx, tx, worldId, now, militaryUpdatedAt);
+  await catchUp(ctx, tx, military);
   await command(military);
-  await catchUp(tx, military);
+  // The command may have changed what is inside a building, or the building itself.
+  military.state.buildings = await loadStandingBuildings(ctx, tx, worldId);
+  await catchUp(ctx, tx, military);
+  await tx
+    .update(worlds)
+    .set({ militaryUpdatedAt: new Date(military.state.now) })
+    .where(eq(worlds.id, worldId));
   await setAlarm(tx, military);
   return military;
 }
@@ -89,12 +103,12 @@ export async function withMilitary(
 export async function runInWorld<T>(
   ctx: GameContext,
   worldId: string,
-  command: (tx: Transaction, now: number) => Promise<T>,
+  command: (tx: Transaction, now: number, military: Military) => Promise<T>,
 ): Promise<T> {
   return ctx.db.transaction(async (tx) => {
     const result: { value?: T } = {};
-    await withMilitary(ctx, tx, worldId, async ({ now }) => {
-      result.value = await command(tx, now);
+    await withMilitary(ctx, tx, worldId, async (military) => {
+      result.value = await command(tx, military.now, military);
     });
     return result.value as T;
   });
@@ -106,8 +120,9 @@ export async function resumeMilitary(
   tx: Transaction,
   worldId: string,
 ): Promise<void> {
-  await lockWorld(tx, worldId);
-  await setAlarm(tx, await loadMilitary(ctx, tx, worldId, await getGameTime(ctx, tx, worldId)));
+  const { militaryUpdatedAt } = await lockWorld(tx, worldId);
+  const now = await getGameTime(ctx, tx, worldId);
+  await setAlarm(tx, await loadMilitary(ctx, tx, worldId, now, militaryUpdatedAt));
 }
 
 async function setAlarm(tx: Transaction, { simulation, state, worldId }: Military): Promise<void> {
@@ -129,17 +144,28 @@ async function loadMilitary(
   tx: Transaction,
   worldId: string,
   now: number,
+  updatedAt: Date | null,
 ): Promise<Military> {
   const loaded = await withUnits(tx, await loadArmies(tx, eq(armies.worldId, worldId)));
+  // Those still going on, and those whose victors still stand side by side.
+  const victories = loaded.flatMap(({ army }) => army.victoryBattleId ?? []);
+  const wonTogether = victories.length > 0 ? inArray(battles.id, victories) : undefined;
   const battleRows = await tx
     .select()
     .from(battles)
-    .where(and(eq(battles.worldId, worldId), eq(battles.status, 'active')));
+    .where(and(eq(battles.worldId, worldId), or(eq(battles.status, 'active'), wonTogether)));
   const participants = await loadParticipants(
     tx,
     battleRows.map((b) => b.id),
   );
-  const owners = [...new Set(loaded.map(({ army }) => army.ownerPlayerId))];
+  const standing = await loadStandingBuildings(ctx, tx, worldId);
+  // Whoever owns a building may have an army at any moment, when its units come out.
+  const owners = [
+    ...new Set([
+      ...loaded.map(({ army }) => army.ownerPlayerId),
+      ...[...standing.values()].map((b) => b.ownerId),
+    ]),
+  ];
   const research = await loadResearch(ctx.definitions, tx, worldId, owners);
   return {
     now,
@@ -148,6 +174,8 @@ async function loadMilitary(
     state: {
       armies: new Map(loaded.map(({ army, units }) => [army.id, toArmyState(army, units)])),
       battles: new Map(battleRows.map((b) => [b.id, toBattleState(b, participants)])),
+      buildings: standing,
+      now: updatedAt?.getTime() ?? 0,
       research: new Map(owners.map((id) => [id, knownCompletions(research.get(id))])),
       changedArmies: new Set(),
       changedBattles: new Set(),
@@ -156,12 +184,60 @@ async function loadMilitary(
   };
 }
 
+/** Buildings as the simulation sees them, with the units that are inside or being trained. */
+async function loadStandingBuildings(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+): Promise<Map<string, BuildingState>> {
+  const records = await loadBuildings(tx, eq(buildings.worldId, worldId));
+  const contents = await getBalancesByAccount(
+    tx,
+    records.map((b) => b.inventoryAccountId),
+  );
+  const jobs = await loadCurrentJobs(
+    tx,
+    records.map((b) => b.id),
+  );
+  const unitsIn = (amounts: Readonly<Record<string, number>>) =>
+    splitContents(ctx.definitions, amounts).units;
+  return new Map(
+    records.map((b) => {
+      const job = jobs.get(b.id);
+      return [
+        b.id,
+        {
+          id: b.id,
+          ownerId: b.ownerPlayerId,
+          type: b.buildingType,
+          position: tileCentre({ x: b.tileX, y: b.tileY }),
+          activeFrom: b.constructionCompletesAt.getTime(),
+          health: b.health,
+          damagedAt: b.damagedAt?.getTime() ?? null,
+          units: unitsIn(contents.get(b.inventoryAccountId) ?? {}),
+          training: job
+            ? { completesAt: job.completesAt.getTime(), units: unitsIn(job.outputs) }
+            : null,
+          defensive: b.defensive,
+        },
+      ];
+    }),
+  );
+}
+
 /** Lets the simulation run up to the present, and stores everything that changed. */
-async function catchUp(tx: Transaction, military: Military): Promise<void> {
+async function catchUp(ctx: GameContext, tx: Transaction, military: Military): Promise<void> {
   const { state, simulation, now } = military;
   const log = advanceMilitary(simulation, state, now);
+  // New armies first: battles refer to them.
+  for (const occurrence of log) {
+    if (occurrence.type === 'guards_deployed') await insertGuards(tx, military, occurrence);
+  }
   await storeBattles(tx, military);
-  for (const occurrence of log) await record(tx, military, occurrence);
+  for (const occurrence of log) {
+    if ('buildingId' in occurrence) await recordAtBuilding(ctx, tx, military, occurrence);
+    else await record(tx, military, occurrence);
+  }
   await storeArmies(tx, military);
   state.changedArmies.clear();
   state.changedBattles.clear();
@@ -239,6 +315,9 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       joinBattleId: army.joining?.battleId ?? null,
       joinSide: army.joining?.side ?? null,
       victoryBattleId: army.victoryBattleId,
+      targetBuildingId: army.target?.buildingId ?? null,
+      targetOrder: army.target?.order ?? null,
+      nextStrikeAt: toDate(army.nextStrikeAt),
     };
     await tx.update(armies).set(columns).where(eq(armies.id, id));
     Object.assign(record, columns);
@@ -261,14 +340,15 @@ const NO_ORDERS = {
   joinBattleId: null,
   joinSide: null,
   victoryBattleId: null,
+  targetBuildingId: null,
+  targetOrder: null,
+  nextStrikeAt: null,
 };
 
-/** Writes the ledger, the history and the notifications for one occurrence. */
-async function record(
-  tx: Transaction,
-  military: Military,
-  event: MilitaryOccurrence,
-): Promise<void> {
+type BattleOccurrence = Exclude<MilitaryOccurrence, { buildingId: string }>;
+
+/** Writes the ledger, the history and the notifications for one occurrence of a battle. */
+async function record(tx: Transaction, military: Military, event: BattleOccurrence): Promise<void> {
   const battle = military.state.battles.get(event.battleId);
   if (!battle) throw new Error(`Battle ${event.battleId} is not loaded`);
   const coordinates = `(${Math.floor(battle.location.x)}, ${Math.floor(battle.location.y)})`;
@@ -346,7 +426,7 @@ async function postLosses(
   tx: Transaction,
   military: Military,
   losses: Readonly<Record<string, Record<string, number>>>,
-  event: MilitaryOccurrence,
+  event: BattleOccurrence,
   description: string,
 ): Promise<void> {
   if (Object.values(losses).every((units) => unitTotal(units) === 0)) return;
@@ -366,7 +446,7 @@ async function postLosses(
 
 const playersIn = (battle: BattleState) => new Set(battle.participants.map((p) => p.ownerId));
 
-function recordOf(military: Military, armyId: string): ArmyRecord {
+export function recordOf(military: Military, armyId: string): ArmyRecord {
   const found = military.records.get(armyId);
   if (!found) throw new Error(`Army ${armyId} is not loaded`);
   return found;
@@ -387,6 +467,8 @@ export const toArmyState = (army: ArmyRecord, units: Record<string, number>): Ar
       ? { battleId: army.joinBattleId, side: army.joinSide }
       : null,
   victoryBattleId: army.victoryBattleId,
+  target: targetOf(army),
+  nextStrikeAt: army.nextStrikeAt?.getTime() ?? null,
 });
 
 const toBattleState = (

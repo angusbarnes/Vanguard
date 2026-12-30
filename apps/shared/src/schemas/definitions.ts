@@ -79,6 +79,8 @@ export const buildingDefinitionSchema = z.object({
     durationMinutes: z.number().int().nonnegative(),
     /** The first one each player builds costs nothing and completes instantly. */
     freeFirst: z.boolean(),
+    /** So is the next, for a player whose last one was destroyed. Nobody is out of the game. */
+    freeAfterLoss: z.boolean().optional(),
   }),
   production: z
     .object({
@@ -95,6 +97,8 @@ export const buildingDefinitionSchema = z.object({
       collectionRadius: z.number().positive(),
       /** Other players cannot build within this distance. */
       protectionRadius: z.number().positive(),
+      /** The owner's armies within the protection radius take this much less: damage / (1 + n/100). */
+      defenceBonusPercent: z.number().nonnegative(),
     })
     .nullable(),
   /**
@@ -104,9 +108,22 @@ export const buildingDefinitionSchema = z.object({
   incomePerDay: assetAmountsSchema.optional(),
   /** Set for buildings that generate research points while active (spec 11.1). */
   research: z.object({ pointsPerHour: z.number().positive() }).optional(),
-  /** Whether units can be stationed here (spec 12.2). */
-  garrison: z.boolean().optional(),
+  /**
+   * Set for buildings that house units (spec 12.2). They come out and fight when
+   * the building is attacked (spec 16.3).
+   */
+  garrison: z
+    .object({
+      /**
+       * With the defensive setting on, they also attack every enemy who comes
+       * this close, in tiles (spec 16.4). Null for buildings without the setting.
+       */
+      defensiveRadius: z.number().positive().nullable(),
+    })
+    .optional(),
   health: z.number().int().positive(),
+  /** Whether it carries on while damaged. Other buildings stop until they are repaired. */
+  worksWhileDamaged: z.boolean().optional(),
 });
 
 /** A manufactured, fungible good. */
@@ -139,6 +156,8 @@ export const unitDefinitionSchema = z.object({
   defence: z.number().nonnegative(),
   mobility: z.number().positive(),
   siegePower: z.number().nonnegative(),
+  /** Equipment that an attacker can take from a building. Soldiers cannot be captured. */
+  capturable: z.boolean(),
 });
 
 /** Something a building can make. Amounts and duration are for a quantity of one. */
@@ -214,6 +233,19 @@ export const gameConfigSchema = z.object({
       vanishesAt: z.number().min(0).lt(1),
     }),
   }),
+  /** Attacks on buildings (spec 16). */
+  siege: z.object({
+    /** An army attacks from this many tiles away. */
+    range: z.number().positive(),
+    /** Game time between strikes. */
+    strikeMinutes: z.number().positive(),
+    /** Part of an army's siege power that is dealt as damage each strike, rounded down. */
+    damageRate: z.number().positive(),
+    /** Part of the goods and equipment in a building that its destroyer takes, rounded down. */
+    lootPercent: z.number().min(0).max(100),
+  }),
+  /** Full repair of a building about to fall, compared to building a new one. */
+  repairCostPercent: z.number().nonnegative(),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;

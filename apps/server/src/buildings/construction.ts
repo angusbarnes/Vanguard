@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, between, eq, ne } from 'drizzle-orm';
+import { and, between, countDistinct, eq, ne } from 'drizzle-orm';
 import {
   assetJournalEntries,
   assetTransactions,
@@ -67,9 +67,7 @@ export async function constructBuilding(
     return await runInWorld(ctx, world.id, async (tx, now) => {
       const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);
 
-      const free =
-        definition.construction.freeFirst &&
-        !(await hasFounded(tx, world.id, playerId, definition.id));
+      const free = await isFree(tx, world.id, playerId, definition);
       const completesAt = free ? now : now + definition.construction.durationMinutes * MINUTE_MS;
 
       const buildingId = randomUUID();
@@ -222,18 +220,45 @@ async function checkPlacement(
 }
 
 /**
- * Whether the player has already used the free first construction of a type.
- * Read from the ledger, which never forgets, so losing or selling the
- * building does not earn another one.
+ * Whether the next building of a type costs the player nothing: the first one,
+ * and for some types also the one that follows when the last was destroyed.
  */
-async function hasFounded(
+async function isFree(
+  db: DbExecutor,
+  worldId: string,
+  playerId: string,
+  { id, construction }: BuildingDefinition,
+): Promise<boolean> {
+  if (!construction.freeFirst) return false;
+  const founded = await countFoundings(db, worldId, playerId, id);
+  if (founded === 0) return true;
+  if (!construction.freeAfterLoss) return false;
+  const own = await db
+    .select({ status: buildings.status })
+    .from(buildings)
+    .where(
+      and(
+        eq(buildings.worldId, worldId),
+        eq(buildings.ownerPlayerId, playerId),
+        eq(buildings.buildingType, id),
+      ),
+    );
+  // Each one lost earns at most one, and only for those who have none left.
+  return own.every((b) => b.status === 'destroyed') && founded <= own.length;
+}
+
+/**
+ * How many buildings of a type the player has had for free. Read from the
+ * ledger, which never forgets, so selling one does not earn another.
+ */
+async function countFoundings(
   db: DbExecutor,
   worldId: string,
   playerId: string,
   buildingType: string,
-): Promise<boolean> {
-  const rows = await db
-    .select({ id: assetTransactions.id })
+): Promise<number> {
+  const [row] = await db
+    .select({ n: countDistinct(assetTransactions.id) })
     .from(assetTransactions)
     .innerJoin(assetJournalEntries, eq(assetJournalEntries.transactionId, assetTransactions.id))
     .where(
@@ -243,9 +268,8 @@ async function hasFounded(
         eq(assetTransactions.worldId, worldId),
         eq(assetJournalEntries.assetDefinitionId, buildingType),
       ),
-    )
-    .limit(1);
-  return rows.length > 0;
+    );
+  return row?.n ?? 0;
 }
 
 export async function listFreeConstructions(
@@ -255,9 +279,7 @@ export async function listFreeConstructions(
 ): Promise<string[]> {
   const free: string[] = [];
   for (const d of ctx.definitions.buildings.values()) {
-    if (d.construction.freeFirst && !(await hasFounded(ctx.db, worldId, playerId, d.id))) {
-      free.push(d.id);
-    }
+    if (await isFree(ctx.db, worldId, playerId, d)) free.push(d.id);
   }
   return free;
 }

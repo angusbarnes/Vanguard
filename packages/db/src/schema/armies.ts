@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { assetAccounts } from './assets';
 import { battles } from './battles';
+import { buildings } from './buildings';
 import { players } from './players';
 import { worlds } from './world';
 
@@ -25,6 +26,9 @@ import { worlds } from './world';
  */
 
 export const armyStatusEnum = pgEnum('army_status', ['active', 'disbanded']);
+
+/** What an army is to do at the building it is sent to. */
+export const buildingOrderEnum = pgEnum('building_order', ['station', 'attack']);
 
 export const armies = pgTable(
   'armies',
@@ -62,11 +66,19 @@ export const armies = pgTable(
     joinSide: smallint('join_side').$type<1 | 2>(),
     /** Armies that won together leave each other alone until one gets an order. */
     victoryBattleId: uuid('victory_battle_id').references(() => battles.id),
+    targetBuildingId: uuid('target_building_id').references(() => buildings.id),
+    targetOrder: buildingOrderEnum('target_order'),
+    /** Set while it attacks its target building. */
+    nextStrikeAt: timestamp('next_strike_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique('armies_number_unique').on(t.worldId, t.ownerPlayerId, t.number),
     check('armies_arrive_after_departure', sql`${t.arrivalAt} >= ${t.departureAt}`),
+    check(
+      'armies_target_has_order',
+      sql`(${t.targetBuildingId} is null) = (${t.targetOrder} is null)`,
+    ),
   ],
 );
 

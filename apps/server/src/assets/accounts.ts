@@ -9,10 +9,11 @@ import { postTransaction } from './ledger';
 /**
  * SYSTEM accounts: where value enters and leaves the game.
  * - production: source of everything buildings produce, and of the income from capitals
- * - construction: sink for construction costs, source of new buildings
+ * - construction: sink for construction and repair costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
- * - battle: sink for units lost in battle, source of trophies
+ * - battle: sink for units lost in battle and for destroyed buildings with what was lost
+ *   in them, source of trophies
  * - grants: source of starting resources
  * - admin: counterpart of administrative adjustments
  */

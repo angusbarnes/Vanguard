@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -49,6 +50,13 @@ export const buildings = pgTable(
     /** The deposit this building works, for mines and lumbermills. */
     depositId: bigint('deposit_id', { mode: 'number' }).references(() => tileResourceDeposits.id),
     health: integer('health').notNull(),
+    /** Since when it has been damaged; null while it is whole. Most buildings stop working at this moment. */
+    damagedAt: timestamp('damaged_at', { withTimezone: true }),
+    /** Destroyed buildings are kept as a record. */
+    destroyedAt: timestamp('destroyed_at', { withTimezone: true }),
+    destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),
+    /** The units inside attack enemies who come close (spec 16.4). */
+    defensive: boolean('defensive').notNull().default(false),
     status: buildingStatusEnum('status').notNull(),
     constructionStartedAt: timestamp('construction_started_at', { withTimezone: true }).notNull(),
     constructionCompletesAt: timestamp('construction_completes_at', {
@@ -70,6 +78,11 @@ export const buildings = pgTable(
       .where(sql`${t.status} <> 'destroyed'`),
     index('buildings_owner_idx').on(t.ownerPlayerId),
     index('buildings_type_idx').on(t.buildingType),
+    check(
+      'buildings_destroyed_has_time',
+      sql`(${t.status} = 'destroyed') = (${t.destroyedAt} is not null)`,
+    ),
+    check('buildings_standing_has_health', sql`(${t.status} = 'destroyed') = (${t.health} <= 0)`),
     check(
       'buildings_active_has_production_time',
       sql`${t.status} <> 'active' or ${t.lastProductionAt} is not null`,

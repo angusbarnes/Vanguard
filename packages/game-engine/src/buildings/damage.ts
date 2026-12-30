@@ -1,0 +1,59 @@
+import type { AssetAmounts, BuildingDefinition } from '@vanguard/shared';
+import type { DefinitionRegistry } from '../definitions/registry';
+import type { UnitCounts } from '../military/combat';
+
+/** Damage to buildings, and what follows from it (spec 16). Times are game time in ms. */
+
+/**
+ * Until when a building has done its work: up to now, or up to the moment it
+ * was damaged. Production, jobs and research all stop at the same moment, and
+ * none of them has to be written down when it comes.
+ */
+export const workedUntil = (
+  definition: BuildingDefinition | undefined,
+  damagedAt: number | null,
+  now: number,
+): number => (damagedAt === null || definition?.worksWhileDamaged ? now : Math.min(now, damagedAt));
+
+/** Damage of one strike. Rounding down makes a handful of soldiers harmless. */
+export function strikeDamage(registry: DefinitionRegistry, units: UnitCounts): number {
+  let power = 0;
+  for (const [id, n] of Object.entries(units))
+    power += n * (registry.units.get(id)?.siegePower ?? 0);
+  return Math.floor(power * registry.config.siege.damageRate);
+}
+
+/** What it costs to make a building whole again: in proportion to the damage. */
+export function repairCost(
+  registry: DefinitionRegistry,
+  definition: BuildingDefinition,
+  health: number,
+): AssetAmounts {
+  const missing = Math.max(0, definition.health - health);
+  const scale = missing * registry.config.repairCostPercent;
+  return Object.fromEntries(
+    Object.entries(definition.construction.cost)
+      // Multiplied first and divided last, so that whole results stay whole.
+      .map(([id, n]): [string, number] => [id, Math.ceil((n * scale) / (definition.health * 100))])
+      .filter(([, n]) => n > 0),
+  );
+}
+
+export interface Spoils {
+  /** For the inventory of whoever destroyed the building. */
+  goods: Record<string, number>;
+  /** Equipment, for the army that did it. */
+  units: Record<string, number>;
+}
+
+/** The part of a destroyed building's contents that its destroyer takes. The rest is lost. */
+export function spoilsOf(registry: DefinitionRegistry, contents: UnitCounts): Spoils {
+  const spoils: Spoils = { goods: {}, units: {} };
+  for (const [id, n] of Object.entries(contents)) {
+    const unit = registry.units.get(id);
+    if (unit && !unit.capturable) continue;
+    const taken = Math.floor((n * registry.config.siege.lootPercent) / 100);
+    if (taken > 0) spoils[unit ? 'units' : 'goods'][id] = taken;
+  }
+  return spoils;
+}

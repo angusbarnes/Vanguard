@@ -1,18 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import {
   armyIdParamsSchema,
+  buildingOrderRequestSchema,
   createArmyRequestSchema,
   moveArmyRequestSchema,
   pursueArmyRequestSchema,
   transferArmyUnitsRequestSchema,
   type ArmyListResponse,
   type ArmyResponse,
+  type StationArmyResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
-import { listArmies, moveArmy, pursueArmy, stopArmy } from './orders';
+import { attackBuilding, listArmies, moveArmy, pursueArmy, stationArmy, stopArmy } from './orders';
 import { createArmy, transferArmyUnits } from './units';
 
 /** Army routes (spec 20.6). */
@@ -53,6 +55,20 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const { id } = parseInput(armyIdParamsSchema, request.params);
     const { targetArmyId } = parseInput(pursueArmyRequestSchema, request.body);
     return { army: await pursueArmy(ctx, await currentWorld(), player.id, id, targetArmyId) };
+  });
+
+  app.post('/api/armies/:id/station', async (request): Promise<StationArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { buildingId } = parseInput(buildingOrderRequestSchema, request.body);
+    return stationArmy(ctx, await currentWorld(), player.id, id, buildingId);
+  });
+
+  app.post('/api/armies/:id/attack', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { buildingId } = parseInput(buildingOrderRequestSchema, request.body);
+    return { army: await attackBuilding(ctx, await currentWorld(), player.id, id, buildingId) };
   });
 
   app.post('/api/armies/:id/stop', async (request): Promise<ArmyResponse> => {

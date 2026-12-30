@@ -28,11 +28,11 @@ import { postTransaction } from '../assets/ledger';
 import { toArmyState, withMilitary, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
-import { loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
+import { loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
-import { nameOf, ownArmy, ownView, refuseInBattle } from './orders';
-import { legColumns, loadArmies } from './records';
+import { nameOf, ownArmy, ownView, refuseInBattle, requireGarrison } from './orders';
+import { legColumns, loadArmies, type ArmyRecord } from './records';
 
 /**
  * Forming and changing armies (spec 12.3). Deploying, splitting, reinforcing,
@@ -159,12 +159,11 @@ async function loadHolders(
     }
     const building = lockedBuildings.find((b) => b.id === ref.id);
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-    if (statusAt(building, now) !== 'active') {
-      throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
-    }
-    if (!ctx.definitions.buildings.get(building.buildingType)?.garrison) {
-      throw new AppError(409, 'NOT_A_GARRISON', 'Armies form and rest at a barracks or outpost.');
-    }
+    requireGarrison(
+      ctx,
+      { type: building.buildingType, activeFrom: building.constructionCompletesAt.getTime() },
+      now,
+    );
     return {
       accountId: building.inventoryAccountId,
       position: tileCentre({ x: building.tileX, y: building.tileY }),
@@ -177,36 +176,48 @@ async function loadHolders(
   return holders;
 }
 
-/** Adds a row for an army that is about to receive its first units. */
+/** Adds an army that is about to receive its first units. */
 async function insertArmy(
   tx: Transaction,
-  { state, records, worldId, now }: Military,
+  military: Military,
   playerId: string,
   source: Holder,
 ): Promise<ArmyState> {
+  const record = await insertArmyRow(tx, military, {
+    ownerPlayerId: playerId,
+    ...legColumns(standingAt(source.position, military.now)),
+    // Splitting off changes nothing about a truce.
+    engageableFrom: new Date(source.army?.engageableFrom ?? military.now),
+    victoryBattleId: source.army?.victoryBattleId ?? null,
+  });
+  const army = toArmyState(record, {});
+  military.state.armies.set(army.id, army);
+  return army;
+}
+
+/** Adds the row and the account of an army, with the owner's next number. */
+export async function insertArmyRow(
+  tx: Transaction,
+  { records, worldId }: Military,
+  army: Omit<typeof armies.$inferInsert, 'worldId' | 'number' | 'inventoryAccountId'>,
+): Promise<ArmyRecord> {
   const [last] = await tx
     .select({ number: max(armies.number) })
     .from(armies)
-    .where(and(eq(armies.worldId, worldId), eq(armies.ownerPlayerId, playerId)));
+    .where(and(eq(armies.worldId, worldId), eq(armies.ownerPlayerId, army.ownerPlayerId)));
   const [created] = await tx
     .insert(armies)
     .values({
+      ...army,
       worldId,
-      ownerPlayerId: playerId,
       number: (last?.number ?? 0) + 1,
       inventoryAccountId: await createArmyAccount(tx, worldId),
-      ...legColumns(standingAt(source.position, now)),
-      // Splitting off changes nothing about a truce.
-      engageableFrom: new Date(source.army?.engageableFrom ?? now),
-      victoryBattleId: source.army?.victoryBattleId ?? null,
     })
     .returning({ id: armies.id });
   const [record] = created ? await loadArmies(tx, eq(armies.id, created.id)) : [];
   if (!record) throw new Error('New army could not be read back');
-  const army = toArmyState(record, {});
-  records.set(army.id, record);
-  state.armies.set(army.id, army);
-  return army;
+  records.set(record.id, record);
+  return record;
 }
 
 /** Moves the units in the ledger and in the simulation. An army left empty is disbanded. */
