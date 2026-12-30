@@ -40,6 +40,7 @@ import {
   type ArmyRecord,
 } from '../armies/records';
 import { getGameTime } from '../clock/service';
+import { finishRepairs, nextRepairEnd } from '../buildings/damage';
 import { resumeProduction } from '../buildings/jobs';
 import { loadBuildings, loadCurrentJobs } from '../buildings/records';
 import type { GameContext } from '../context';
@@ -84,11 +85,11 @@ export async function withMilitary(
   const { militaryUpdatedAt } = await lockWorld(tx, worldId);
   const now = until ?? (await getGameTime(ctx, tx, worldId));
   const military = await loadMilitary(ctx, tx, worldId, now, militaryUpdatedAt);
-  await catchUp(ctx, tx, military);
+  await catchUpWithRepairs(ctx, tx, military);
   await command(military);
   // The command may have changed what is inside a building, or the building itself.
   military.state.buildings = await loadStandingBuildings(ctx, tx, worldId);
-  await catchUp(ctx, tx, military);
+  await catchUp(ctx, tx, military, now);
   await tx
     .update(worlds)
     .set({ militaryUpdatedAt: new Date(military.state.now) })
@@ -227,10 +228,35 @@ async function loadStandingBuildings(
   );
 }
 
-/** Lets the simulation run up to the present, and stores everything that changed. */
-async function catchUp(ctx: GameContext, tx: Transaction, military: Military): Promise<void> {
-  const { state, simulation, now } = military;
-  const log = advanceMilitary(simulation, state, now);
+/**
+ * Repairs change what armies find at a building. So the simulation runs up to
+ * the end of each one that is due, and then goes on with the building whole.
+ */
+async function catchUpWithRepairs(
+  ctx: GameContext,
+  tx: Transaction,
+  military: Military,
+): Promise<void> {
+  const { worldId, now } = military;
+  for (;;) {
+    const due = await nextRepairEnd(tx, worldId);
+    if (due === null || due > now) break;
+    await catchUp(ctx, tx, military, due);
+    await finishRepairs(ctx, tx, worldId, due);
+    military.state.buildings = await loadStandingBuildings(ctx, tx, worldId);
+  }
+  await catchUp(ctx, tx, military, now);
+}
+
+/** Lets the simulation run up to a moment, and stores everything that changed. */
+async function catchUp(
+  ctx: GameContext,
+  tx: Transaction,
+  military: Military,
+  until: number,
+): Promise<void> {
+  const { state, simulation } = military;
+  const log = advanceMilitary(simulation, state, until);
   // New armies first: battles refer to them.
   for (const occurrence of log) {
     if (occurrence.type === 'guards_deployed') await insertGuards(tx, military, occurrence);

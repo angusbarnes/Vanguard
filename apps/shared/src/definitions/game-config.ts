@@ -26,5 +26,7 @@ export const GAME_CONFIG = {
   },
   /** Attacks on buildings (spec 16). */
   siege: { range: 1, strikeMinutes: 5, damageRate: 0.25, lootPercent: 50 },
+  /** Each project keeps one builder busy. */
+  construction: { maxProjects: 5, repairMinutes: 20 },
   repairCostPercent: 80,
 } as const satisfies GameConfig;

@@ -44,7 +44,8 @@ export const eventHandlers: EventHandlers = {
   MANUFACTURING_COMPLETE: { handle: inStep(completeJob) },
   RESEARCH_COMPLETE: { handle: inStep(completeResearch) },
   ARMY_ARRIVAL: { handle: inStep(announceArrival) },
-  // Being in step is all it takes. It also sets the alarm for what comes next.
+  // Being in step is all it takes. That finishes repairs, and sets the alarm for what comes next.
+  BUILDING_REPAIR_COMPLETE: { handle: inStep(async () => undefined) },
   MILITARY_UPDATE: { handle: inStep(async () => undefined) },
   OFFLINE_COLLECTION: { handle: inStep(runOfflineCollection) },
   AUTO_COLLECTION: {

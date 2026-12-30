@@ -52,6 +52,9 @@ export const buildings = pgTable(
     health: integer('health').notNull(),
     /** Since when it has been damaged; null while it is whole. Most buildings stop working at this moment. */
     damagedAt: timestamp('damaged_at', { withTimezone: true }),
+    /** Set while it is being repaired, or waits for a builder who will (spec 7.4, 16.5). */
+    repairStartedAt: timestamp('repair_started_at', { withTimezone: true }),
+    repairCompletesAt: timestamp('repair_completes_at', { withTimezone: true }),
     /** Destroyed buildings are kept as a record. */
     destroyedAt: timestamp('destroyed_at', { withTimezone: true }),
     destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),
@@ -60,6 +63,7 @@ export const buildings = pgTable(
     /** What it makes over and over, in a building that works continuously (spec 11.2). */
     continuousRecipeId: text('continuous_recipe_id'),
     status: buildingStatusEnum('status').notNull(),
+    /** In the future for a building that waits for a builder (spec 7.4). */
     constructionStartedAt: timestamp('construction_started_at', { withTimezone: true }).notNull(),
     constructionCompletesAt: timestamp('construction_completes_at', {
       withTimezone: true,
@@ -85,6 +89,11 @@ export const buildings = pgTable(
       sql`(${t.status} = 'destroyed') = (${t.destroyedAt} is not null)`,
     ),
     check('buildings_standing_has_health', sql`(${t.status} = 'destroyed') = (${t.health} <= 0)`),
+    check(
+      'buildings_repair_has_times',
+      sql`(${t.repairStartedAt} is null) = (${t.repairCompletesAt} is null)
+        and (${t.repairCompletesAt} is null or ${t.damagedAt} is not null)`,
+    ),
     check(
       'buildings_active_has_production_time',
       sql`${t.status} <> 'active' or ${t.lastProductionAt} is not null`,

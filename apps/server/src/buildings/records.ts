@@ -194,6 +194,8 @@ export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding
     constructionCompletesAt: b.constructionCompletesAt.toISOString(),
     health: b.health,
     damagedAt: b.damagedAt?.toISOString() ?? null,
+    repairStartedAt: b.repairStartedAt?.toISOString() ?? null,
+    repairCompletesAt: b.repairCompletesAt?.toISOString() ?? null,
   };
 }
 

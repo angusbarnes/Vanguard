@@ -19,12 +19,16 @@ export const publicBuildingSchema = z.object({
   status: buildingStatusSchema,
   /** Capitals can be named. */
   name: z.string().nullable(),
+  /** In the future while it waits for a builder. */
   constructionStartedAt: z.string(),
   constructionCompletesAt: z.string(),
   /** The definition says how much it has when it is whole. */
   health: z.number().int(),
   /** Since when it has been damaged. */
   damagedAt: z.string().nullable(),
+  /** Set once repairs are ordered. In the future while they wait for a builder. */
+  repairStartedAt: z.string().nullable(),
+  repairCompletesAt: z.string().nullable(),
 });
 
 export const depositRefSchema = z.object({

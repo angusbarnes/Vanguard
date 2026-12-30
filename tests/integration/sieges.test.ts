@@ -76,6 +76,12 @@ const find = async (army: Army, player = alice) =>
 const order = (player: TestPlayer, army: Army, name: string, payload: object = {}) =>
   player.request('POST', `/api/armies/${army.id}/${name}`, payload);
 const repair = (id: string, player = bob) => player.request('POST', `/api/buildings/${id}/repair`);
+/** Orders repairs and waits until they are done. */
+async function repairNow(id: string) {
+  expect((await repair(id)).statusCode).toBe(200);
+  minutes(20);
+  await work();
+}
 const setDefensive = (id: string, defensive: boolean, player = bob) =>
   player.request('POST', `/api/buildings/${id}/defensive`, { defensive });
 
@@ -162,9 +168,16 @@ describe('a siege', () => {
     // 20% of 60 wood and 20 iron, times 0.8, rounded up.
     expect((before.wood ?? 0) - (after.wood ?? 0)).toBe(10);
     expect((before.iron ?? 0) - (after.iron ?? 0)).toBe(4);
+    expect(code([first, second].find((r) => r.statusCode === 409)!)).toBe('REPAIR_ORDERED');
+    minutes(19);
+    await work();
+    expect(await view(building.id)).toMatchObject({ health: 80, contents: damaged.contents });
+    minutes(1);
+    await work();
     expect(await view(building.id)).toMatchObject({
       health: 100,
       damagedAt: null,
+      repairStartedAt: null,
       contents: damaged.contents,
     });
 
@@ -234,6 +247,65 @@ describe('a siege', () => {
     expect(await run(60)).toEqual(late);
   });
 
+  it('interrupts repairs, whose materials go back to the owner', async () => {
+    const outpost = await place(bob, 'outpost', 25, 3);
+    t.clock.advanceHours(1);
+    const army = await besiege(outpost);
+    minutes(6);
+    await order(alice, army, 'stop');
+    const before = await bob.balances();
+    expect((await repair(outpost)).statusCode).toBe(200);
+    expect((await bob.balances()).wood).toBeLessThan(before.wood!);
+    expect((await order(alice, army, 'attack', { buildingId: outpost })).statusCode).toBe(200);
+    minutes(12);
+    await work();
+    expect(await bob.balances()).toEqual(before);
+    expect(await view(outpost)).toMatchObject({ health: 120, repairCompletesAt: null });
+    expect(code(await repair(outpost))).toBe('UNDER_SIEGE');
+    // The event for the end of the repairs finds nothing to do.
+    await order(alice, army, 'move', { x: 22, y: 15 });
+    minutes(30);
+    await work();
+    expect(await view(outpost)).toMatchObject({ health: 120 });
+  });
+
+  it('finds a building whole if repairs end before the next hit, however late the worker', async () => {
+    const outpost = await place(bob, 'outpost', 25, 3);
+    t.clock.advanceHours(1);
+    const army = await besiege(outpost);
+    minutes(6); // One hit.
+    await order(alice, army, 'move', { x: 22, y: 3 }); // More than 20 minutes there and back.
+    await repair(outpost);
+    minutes(12);
+    await order(alice, army, 'attack', { buildingId: outpost });
+    const { arrivalAt } = (await find(army))!;
+    t.clock.advanceHours((Date.parse(arrivalAt) - t.clock.now().getTime()) / 3_600_000);
+    minutes(6);
+    await work();
+    // 150 again after the repairs, and one more hit.
+    expect(await view(outpost)).toMatchObject({ health: 140, repairCompletesAt: null });
+  });
+
+  it('frees the builder of an unfinished building, for the next one that waits', async () => {
+    const target = await place(bob, 'university', 25, 3); // 4 hours, like the others.
+    for (const x of [4, 5, 6, 7]) await place(bob, 'university', x, 15);
+    const waiting = await place(bob, 'university', 8, 15);
+    const ordered = await row(waiting);
+    expect(ordered.constructionStartedAt).toEqual((await row(target)).constructionCompletesAt);
+    await besiege(target, 60);
+    t.clock.advanceHours(1.5);
+    await work();
+    const { status, destroyedAt } = await row(target);
+    expect(status).toBe('destroyed');
+    const { constructionStartedAt, constructionCompletesAt } = await row(waiting);
+    expect(constructionStartedAt).toEqual(destroyedAt);
+    expect(constructionCompletesAt.getTime()).toBe(destroyedAt!.getTime() + 4 * 3_600_000);
+    // The event for its new end is the one that counts.
+    t.clock.advanceHours((constructionCompletesAt.getTime() - t.clock.now().getTime()) / 3_600_000);
+    await work();
+    expect((await row(waiting)).status).toBe('active');
+  });
+
   it('takes tanks out of a factory, and loses the job in progress', async () => {
     const factory = await place(bob, 'factory', 25, 3);
     t.clock.advanceHours(4);
@@ -299,7 +371,7 @@ describe('interrupted work', () => {
     await work();
     expect((await view(barracks)).contents).toEqual({});
     const { damagedAt } = await row(barracks);
-    expect((await repair(barracks)).statusCode).toBe(200);
+    await repairNow(barracks);
     const pause = t.clock.now().getTime() - damagedAt!.getTime();
     expect(Date.parse((await view(barracks)).job!.completesAt)).toBe(due + pause);
     t.clock.advanceHours((due + pause - t.clock.now().getTime()) / 3_600_000);
@@ -325,7 +397,7 @@ describe('interrupted work', () => {
     expect(Date.parse((await research()).completesAt!)).toBeCloseTo(slower, -1);
 
     t.clock.advanceHours(0.25);
-    expect((await repair(near!)).statusCode).toBe(200);
+    await repairNow(near!);
     const repairedAt = t.clock.now().getTime();
     const missing = points - before * 20 - ((repairedAt - damagedAt!.getTime()) / 3_600_000) * 10;
     expect(Date.parse((await research()).completesAt!)).toBeCloseTo(

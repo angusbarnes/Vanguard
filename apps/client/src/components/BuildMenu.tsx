@@ -8,6 +8,7 @@ import type { WorldMapData } from '../game/map/WorldMapData';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { AmountList, AssetIcon } from './Assets';
+import { BuilderStatus } from './Projects';
 
 interface BuildMenuProps {
   tile: TileCoordinate;
@@ -26,6 +27,7 @@ export function BuildMenu(props: BuildMenuProps) {
   const impossible = plans.filter((p) => !p.result.ok);
   return (
     <>
+      {props.game.clock && <BuilderStatus game={props.game} clock={props.game.clock} />}
       <ul className="build-menu">
         {possible.map(({ definition, deposits }) => (
           <BuildOption key={definition.id} definition={definition} options={deposits} {...props} />

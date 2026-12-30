@@ -253,6 +253,13 @@ export const gameConfigSchema = z.object({
     /** Part of the goods and equipment in a building that its destroyer takes, rounded down. */
     lootPercent: z.number().min(0).max(100),
   }),
+  /** Construction and repairs (spec 7.4). */
+  construction: z.object({
+    /** Projects of one player that progress at the same time. Others wait their turn. */
+    maxProjects: z.number().int().positive(),
+    /** Game time that every repair takes, however great the damage. */
+    repairMinutes: z.number().positive(),
+  }),
   /** Full repair of a building about to fall, compared to building a new one. */
   repairCostPercent: z.number().nonnegative(),
 });

@@ -13,16 +13,23 @@ export interface TileCoordinate {
   y: number;
 }
 
+/** From one moment in game time to another, in ms. */
+export interface Period {
+  startsAt: number;
+  completesAt: number;
+}
+
 /** What the map needs to draw a building. */
 export interface MapBuilding extends TileCoordinate {
   id: string;
   buildingType: string;
   name: string | null;
+  ownerId: string;
   own: boolean;
   underConstruction: boolean;
-  /** Game time, ms. */
-  startedAt: number;
-  completesAt: number;
+  /** Of its construction and of repairs, if any (game time, ms). The start of one that waits is in the future. */
+  construction: Period;
+  repair: Period | null;
   /** From 0 to 1. Less than 1 shows a health bar. */
   health: number;
   /** Region outline in tiles, for active capitals. */

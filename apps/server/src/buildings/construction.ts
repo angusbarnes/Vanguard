@@ -35,8 +35,8 @@ import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
-import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
+import { planProject, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
   loadOwnedBuildings,
@@ -46,7 +46,8 @@ import {
 } from './records';
 
 /**
- * Starts construction (spec 6.5, 7). Placement check, payment, the new asset,
+ * Orders construction (spec 6.5, 7). It starts at once if a builder is free, and
+ * otherwise when its turn comes (spec 7.4). Placement check, payment, the new asset,
  * the building and its completion event are one database transaction.
  */
 export async function constructBuilding(
@@ -68,7 +69,15 @@ export async function constructBuilding(
       const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);
 
       const free = await isFree(tx, world.id, playerId, definition);
-      const completesAt = free ? now : now + definition.construction.durationMinutes * MINUTE_MS;
+      const { startsAt, completesAt } = free
+        ? { startsAt: now, completesAt: now }
+        : await planProject(
+            ctx,
+            tx,
+            { worldId: world.id, playerId },
+            now,
+            definition.construction.durationMinutes * MINUTE_MS,
+          );
 
       const buildingId = randomUUID();
       const constructionAccountId = await getSystemAccountId(tx, world.id, 'construction');
@@ -109,19 +118,11 @@ export async function constructBuilding(
         depositId,
         health: definition.health,
         status: free ? 'active' : 'under_construction',
-        constructionStartedAt: new Date(now),
+        constructionStartedAt: new Date(startsAt),
         constructionCompletesAt: new Date(completesAt),
         lastProductionAt: free ? new Date(now) : null,
       });
-      if (!free) {
-        await scheduleEvent(tx, {
-          worldId: world.id,
-          type: 'BUILDING_CONSTRUCTION_COMPLETE',
-          entityType: 'building',
-          entityId: buildingId,
-          dueGameTime: completesAt,
-        });
-      }
+      if (!free) await scheduleProjectEnd(tx, world.id, buildingId, 'construction', completesAt);
 
       // Another university brings the current research project forward.
       if (definition.research) await scheduleCompletion(ctx, tx, world.id, playerId);
@@ -323,7 +324,8 @@ export async function completeConstruction(
   event: DueEvent,
 ): Promise<void> {
   const [building] = await loadBuildings(tx, eq(buildings.id, event.entityId), { lock: true });
-  if (!building) return; // Destroyed in the meantime.
+  // Destroyed in the meantime, or the event is from before a change of plan.
+  if (!building || statusAt(building, event.dueGameTime) !== 'active') return;
   await finishConstruction(tx, building, buildingName(ctx, building));
 }
 

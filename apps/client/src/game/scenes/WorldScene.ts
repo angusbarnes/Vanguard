@@ -7,7 +7,7 @@ import {
   type MapPoint,
 } from '@vanguard/game-engine';
 import { CONSTRUCTION_FRAME, MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
-import type { GameBridge, MapBuilding, TileCoordinate } from '../bridge';
+import type { GameBridge, MapBuilding, Period, TileCoordinate } from '../bridge';
 import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
@@ -42,7 +42,7 @@ const OWN_COLOUR = 0xd9b45a;
 const RIVAL_COLOUR = 0xd0553f;
 const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
-const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c } as const;
+const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c, repair: 0x9fc4e8 } as const;
 const MIN_FLAG_PIXELS = 9;
 const MIN_ALERT_PIXELS = 11;
 
@@ -282,7 +282,7 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** Construction in progress, and the health of damaged buildings. Both at once are stacked. */
+  /** Construction and repairs in progress, and the health of damaged buildings, stacked. */
   private drawProgress(): void {
     this.sinceProgressDrawn = 0;
     this.progressBars.clear();
@@ -291,14 +291,17 @@ export class WorldScene extends Phaser.Scene {
     const now = gameTimeAt(this.clock, performance.now());
     this.drawStorageAlerts(now);
     for (const b of this.buildings) {
-      if (b.underConstruction) {
-        const total = Math.max(1, b.completesAt - b.startedAt);
-        this.drawBar(b, 0, (now - b.startedAt) / total, BAR_COLOUR.good);
-      }
+      let row = 0;
+      const project = (period: Period | null, colour: number) => {
+        if (!period || now < period.startsAt) return; // Waits for a builder.
+        const total = Math.max(1, period.completesAt - period.startsAt);
+        this.drawBar(b, row++, (now - period.startsAt) / total, colour);
+      };
+      if (b.underConstruction) project(b.construction, BAR_COLOUR.good);
+      project(b.repair, BAR_COLOUR.repair);
       if (b.health < 1) {
         const { good, low, critical } = BAR_COLOUR;
-        const colour = b.health > 0.6 ? good : b.health > 0.3 ? low : critical;
-        this.drawBar(b, b.underConstruction ? 1 : 0, b.health, colour);
+        this.drawBar(b, row, b.health, b.health > 0.6 ? good : b.health > 0.3 ? low : critical);
       }
     }
   }

@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lte, min } from 'drizzle-orm';
 import { buildings, productionJobs, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   distanceBetween,
+  MINUTE_MS,
   positionAt,
   repairCost,
   tileCentre,
@@ -9,7 +10,12 @@ import {
 } from '@vanguard/game-engine';
 import type { BuildingCommandResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { ensurePlayerAccount, getBalances, getSystemAccountId } from '../assets/accounts';
+import {
+  ensurePlayerAccount,
+  findPlayerAccountId,
+  getBalances,
+  getSystemAccountId,
+} from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { runInWorld, type Military } from '../battles/military';
 import type { GameContext } from '../context';
@@ -18,6 +24,7 @@ import { interruptResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
+import { planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
   loadBuildingStates,
@@ -40,11 +47,12 @@ import {
 export async function damageBuilding(
   ctx: GameContext,
   tx: Transaction,
-  building: BuildingRecord,
+  hit: BuildingRecord,
   health: number,
   /** Game time, ms. */
   at: number,
 ): Promise<void> {
+  const building = await cancelRepair(ctx, tx, hit, at);
   const damagedAt = building.damagedAt ?? new Date(at);
   await changingWork(ctx, tx, building, at, building.damagedAt === null, async () => {
     await tx.update(buildings).set({ health, damagedAt }).where(eq(buildings.id, building.id));
@@ -55,6 +63,14 @@ export async function damageBuilding(
     'world.building.changed',
     toPublicBuilding({ ...building, health, damagedAt }, at),
   );
+  if (hit.repairCompletesAt) {
+    await reassignBuilders(
+      ctx,
+      tx,
+      { worldId: building.worldId, playerId: building.ownerPlayerId },
+      at,
+    );
+  }
 }
 
 /** Makes a change that stops or restarts a building. For a university, research has to know. */
@@ -74,7 +90,10 @@ export async function changingWork(
   await interruptResearch(ctx, tx, owner, at, change);
 }
 
-/** Pays for a building to be made whole. It continues where it stopped. */
+/**
+ * Pays for a building to be made whole, and orders it. The work takes one of
+ * the player's builders (spec 7.4).
+ */
 export async function repairBuilding(
   ctx: GameContext,
   world: WorldRow,
@@ -83,71 +102,51 @@ export async function repairBuilding(
 ): Promise<BuildingCommandResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now, military) => {
-    const locked = await loadBuildings(
+    const [building] = await loadBuildings(
       tx,
       and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
       { lock: true },
     );
-    if (!locked[0]) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-    if (!locked[0].damagedAt) {
+    const definition = building && ctx.definitions.buildings.get(building.buildingType);
+    if (!definition) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
+    if (!building.damagedAt) {
       throw new AppError(409, 'NOT_DAMAGED', 'This building is not damaged.');
     }
-    if (isUnderSiege(ctx, military, locked[0])) {
+    if (building.repairCompletesAt) {
+      throw new AppError(409, 'REPAIR_ORDERED', 'Repairs have been ordered already.');
+    }
+    if (isUnderSiege(ctx, military, building)) {
       throw new AppError(409, 'UNDER_SIEGE', 'Drive the attackers away first.');
     }
-    const [building] = await settleBuildings(ctx, tx, locked, now);
-    const definition = ctx.definitions.buildings.get(locked[0].buildingType);
-    if (!building?.damagedAt || !definition) throw new Error('Building could not be settled');
-    // Until then it had worked, and from now on it continues.
-    const stoppedAt = workedAt(ctx.definitions, building, now);
 
-    // What it had produced is written down, because its production restarts now.
-    const state = (await loadBuildingStates(ctx, tx, world.id, [building])).get(building.id);
-    const production = state && productionAt(ctx.definitions, building, state, now);
-    const entries = [
-      ...transferEntries(
-        playerAccountId,
-        await getSystemAccountId(tx, world.id, 'construction'),
-        repairCost(ctx.definitions, definition, building.health),
-      ),
-      ...(production
-        ? transferEntries(
-            await getSystemAccountId(tx, world.id, 'production'),
-            building.inventoryAccountId,
-            { [production.profile.assetId]: production.produced },
-          )
-        : []),
-    ];
-    const name = buildingName(ctx, building);
-    if (entries.length > 0) {
+    const payment = transferEntries(
+      playerAccountId,
+      await getSystemAccountId(tx, world.id, 'construction'),
+      repairCost(ctx.definitions, definition, building.health),
+    );
+    if (payment.length > 0)
       await postTransaction(tx, {
         worldId: world.id,
         type: 'REPAIR',
         actorPlayerId: playerId,
         reference: { type: 'building', id: building.id },
-        description: `Repaired ${name} at (${building.tileX}, ${building.tileY})`,
+        description: `Repairs to ${placeName(ctx, building)}`,
         gameTime: now,
-        entries,
+        entries: payment,
       });
-    }
-
+    const { startsAt, completesAt } = await planProject(
+      ctx,
+      tx,
+      { worldId: world.id, playerId },
+      now,
+      ctx.definitions.config.construction.repairMinutes * MINUTE_MS,
+    );
     const change = {
-      health: definition.health,
-      damagedAt: null,
-      // Time spent on an unfinished unit still counts.
-      ...(production && {
-        lastProductionAt: new Date(
-          Math.max(
-            production.lastProductionAt, // Damaged before it was finished.
-            now - Math.max(0, stoppedAt - production.lastProductionAt),
-          ),
-        ),
-      }),
+      repairStartedAt: new Date(startsAt),
+      repairCompletesAt: new Date(completesAt),
     };
-    await changingWork(ctx, tx, building, now, true, async () => {
-      await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
-    });
-    if (now > stoppedAt) await resumeJob(tx, building, now - stoppedAt);
+    await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
+    await scheduleProjectEnd(tx, world.id, building.id, 'repair', completesAt);
 
     const balances = await getBalances(tx, playerAccountId);
     await publishToWorld(
@@ -163,6 +162,141 @@ export async function repairBuilding(
     };
   });
 }
+
+/** When the first of the repairs in a world is finished (game time, ms), if there are any. */
+export async function nextRepairEnd(tx: Transaction, worldId: string): Promise<number | null> {
+  const [row] = await tx
+    .select({ at: min(buildings.repairCompletesAt) })
+    .from(buildings)
+    .where(eq(buildings.worldId, worldId));
+  return row?.at?.getTime() ?? null;
+}
+
+/** Finishes the repairs that are due by a moment in game time (ms), each at its own time. */
+export async function finishRepairs(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+  until: number,
+): Promise<void> {
+  const due = await loadBuildings(
+    tx,
+    and(eq(buildings.worldId, worldId), lte(buildings.repairCompletesAt, new Date(until))),
+    { lock: true },
+  );
+  const at = (b: BuildingRecord) => b.repairCompletesAt?.getTime() ?? until;
+  for (const b of due.sort((a, z) => at(a) - at(z))) await finishRepair(ctx, tx, b, at(b));
+}
+
+/** Makes a building whole. It continues where it stopped. */
+async function finishRepair(
+  ctx: GameContext,
+  tx: Transaction,
+  damaged: BuildingRecord,
+  now: number,
+): Promise<void> {
+  const { worldId, ownerPlayerId } = damaged;
+  const [building] = await settleBuildings(ctx, tx, [damaged], now);
+  const definition = ctx.definitions.buildings.get(damaged.buildingType);
+  if (!building || !definition) throw new Error(`Building ${damaged.id} could not be settled`);
+  // Until then it had worked, and from now on it continues.
+  const stoppedAt = workedAt(ctx.definitions, building, now);
+
+  // What it had produced is written down, because its production restarts now.
+  const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);
+  const production = state && productionAt(ctx.definitions, building, state, now);
+  if (production && production.produced > 0) {
+    await postTransaction(tx, {
+      worldId,
+      type: 'PRODUCTION',
+      actorPlayerId: null,
+      reference: { type: 'building', id: building.id },
+      description: `Produced by ${placeName(ctx, building)} before it was damaged`,
+      gameTime: now,
+      entries: transferEntries(
+        await getSystemAccountId(tx, worldId, 'production'),
+        building.inventoryAccountId,
+        { [production.profile.assetId]: production.produced },
+      ),
+    });
+  }
+
+  const change = {
+    ...NO_REPAIR,
+    health: definition.health,
+    damagedAt: null,
+    // Time spent on an unfinished unit still counts.
+    ...(production && {
+      lastProductionAt: new Date(
+        Math.max(
+          production.lastProductionAt, // Damaged before it was finished.
+          now - Math.max(0, stoppedAt - production.lastProductionAt),
+        ),
+      ),
+    }),
+  };
+  await changingWork(ctx, tx, building, now, true, async () => {
+    await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
+  });
+  if (now > stoppedAt) await resumeJob(tx, building, now - stoppedAt);
+
+  await publishToWorld(
+    tx,
+    worldId,
+    'world.building.changed',
+    toPublicBuilding({ ...building, ...change }, now),
+  );
+  await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
+    message: `${placeName(ctx, building)} is repaired.`,
+  });
+}
+
+/**
+ * Ends repairs that were ordered but not finished, because the building was hit
+ * again. The owner gets the materials back. Does not change what is left of the
+ * building, nor what waits for the builder.
+ */
+export async function cancelRepair(
+  ctx: GameContext,
+  tx: Transaction,
+  building: BuildingRecord,
+  /** Game time, ms. */
+  at: number,
+): Promise<BuildingRecord> {
+  if (!building.repairCompletesAt) return building;
+  const { worldId, ownerPlayerId } = building;
+  const definition = ctx.definitions.buildings.get(building.buildingType);
+  const ownerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
+  if (!definition || !ownerAccountId) throw new Error(`Cannot refund repairs of ${building.id}`);
+  // Its health is still what it was when they were paid for: every hit ends up here.
+  const refund = transferEntries(
+    await getSystemAccountId(tx, worldId, 'construction'),
+    ownerAccountId,
+    repairCost(ctx.definitions, definition, building.health),
+  );
+  if (refund.length > 0)
+    await postTransaction(tx, {
+      worldId,
+      type: 'REPAIR_CANCELLED',
+      actorPlayerId: null,
+      reference: { type: 'building', id: building.id },
+      description: `Repairs to ${placeName(ctx, building)} were interrupted`,
+      gameTime: at,
+      entries: refund,
+    });
+  await tx.update(buildings).set(NO_REPAIR).where(eq(buildings.id, building.id));
+  const balances = await getBalances(tx, ownerAccountId);
+  await publishToPlayer(tx, ownerPlayerId, 'player.assets.changed', { balances });
+  await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
+    message: `Repairs to ${placeName(ctx, building)} were interrupted. You have the materials back.`,
+  });
+  return { ...building, ...NO_REPAIR };
+}
+
+const NO_REPAIR = { repairStartedAt: null, repairCompletesAt: null };
+
+const placeName = (ctx: GameContext, b: BuildingRecord) =>
+  `${buildingName(ctx, b)} at (${b.tileX}, ${b.tileY})`;
 
 /** Moves a paused job by the time it stood still. */
 async function resumeJob(tx: Transaction, building: BuildingRecord, pause: number): Promise<void> {

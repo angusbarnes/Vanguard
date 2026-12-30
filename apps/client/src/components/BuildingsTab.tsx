@@ -14,6 +14,7 @@ import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { BuildingLink } from './BuildingLink';
+import { BuilderStatus } from './Projects';
 
 /** Every building the player owns, what it is doing, and what can be collected. */
 export function BuildingsTab({
@@ -42,6 +43,7 @@ export function BuildingsTab({
   );
   return (
     <>
+      <BuilderStatus game={game} clock={clock} />
       {error && <p className="form-error">{error}</p>}
       <table className="data-table">
         <thead>
@@ -54,7 +56,7 @@ export function BuildingsTab({
         <tbody>
           {sorted.map((b) => {
             const goods = b.status === 'active' ? totalOf(contentsNow(b, now).goods) : 0;
-            const { text, attention } = b.damagedAt ? damage(b) : activity(b, game, now);
+            const { text, attention } = b.damagedAt ? damage(b, now) : activity(b, game, now);
             return (
               <tr key={b.id}>
                 <td>
@@ -83,10 +85,23 @@ export function BuildingsTab({
   );
 }
 
-const damage = (b: OwnedBuilding) => ({
-  text: `Damaged (${formatHealth(b)})${isStopped(b) ? ', needs repair' : ''}`,
-  attention: true,
-});
+const damage = (b: OwnedBuilding, now: number) => {
+  const health = `Damaged (${formatHealth(b)})`;
+  return b.repairStartedAt && b.repairCompletesAt
+    ? { text: `${health}. Repairs: ${progress(b.repairStartedAt, b.repairCompletesAt, now)}` }
+    : { text: `${health}${isStopped(b) ? ', needs repair' : ''}`, attention: true };
+};
+
+const left = (iso: string, now: number) => {
+  const ms = Date.parse(iso) - now;
+  return ms > 0 ? `${formatDuration(ms)} left` : 'finishing…';
+};
+
+/** Of a project, which may still have to wait for a builder. */
+const progress = (startedAt: string, completesAt: string, now: number) => {
+  const wait = Date.parse(startedAt) - now;
+  return wait > 0 ? `starts in ${formatDuration(wait)}` : left(completesAt, now);
+};
 
 /** What a building is doing; `attention` marks one that is standing still. */
 function activity(
@@ -94,12 +109,10 @@ function activity(
   game: GameState,
   now: number,
 ): { text: string; attention?: boolean } {
-  const left = (iso: string) => {
-    const ms = Date.parse(iso) - now;
-    return ms > 0 ? `${formatDuration(ms)} left` : 'finishing…';
-  };
   if (b.status === 'under_construction') {
-    return { text: `Building, ${left(b.constructionCompletesAt)}` };
+    return {
+      text: `Building: ${progress(b.constructionStartedAt, b.constructionCompletesAt, now)}`,
+    };
   }
   const { goods, units } = contentsNow(b, now);
   const p = b.production;
@@ -118,7 +131,7 @@ function activity(
   const makes = recipesFor(definitions, b.buildingType).length > 0;
   if (b.job) {
     const name = definitions.recipes.get(b.job.recipeId)?.name ?? b.job.recipeId;
-    parts.push(`${b.job.quantity} × ${name}, ${left(b.job.completesAt)}`);
+    parts.push(`${b.job.quantity} × ${name}, ${left(b.job.completesAt, now)}`);
   } else if (b.continuousRecipeId) {
     const recipe = definitions.recipes.get(b.continuousRecipeId);
     parts.push(`Waiting for ${formatAmounts(recipe?.inputs ?? {})}`);

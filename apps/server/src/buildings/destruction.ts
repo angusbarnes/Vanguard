@@ -11,7 +11,8 @@ import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
-import { changingWork } from './damage';
+import { cancelRepair, changingWork } from './damage';
+import { reassignBuilders } from './projects';
 import { loadBuildingStates, productionAt, type BuildingRecord } from './records';
 
 /**
@@ -23,7 +24,7 @@ import { loadBuildingStates, productionAt, type BuildingRecord } from './records
 export async function destroyBuilding(
   ctx: GameContext,
   tx: Transaction,
-  building: BuildingRecord,
+  fallen: BuildingRecord,
   by: {
     /** Game time, ms. */
     at: number;
@@ -34,6 +35,7 @@ export async function destroyBuilding(
     description: string;
   },
 ): Promise<AssetBalances> {
+  const building = await cancelRepair(ctx, tx, fallen, by.at);
   const { worldId, inventoryAccountId, ownerPlayerId } = building;
   const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);
   const ownerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
@@ -98,6 +100,8 @@ export async function destroyBuilding(
       })
       .where(eq(buildings.id, building.id));
   });
+
+  await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, by.at);
 
   await publishToWorld(tx, worldId, 'world.building.removed', { buildingId: building.id });
   await publishToPlayer(tx, ownerPlayerId, 'player.building.changed', { buildingId: building.id });

@@ -29,6 +29,8 @@ export type TransactionType =
   | 'FOUNDING'
   | 'COLLECTION'
   | 'REPAIR'
+  | 'REPAIR_CANCELLED'
+  | 'PRODUCTION'
   | 'BUILDING_DESTROYED'
   | 'JOB_STARTED'
   | 'JOB_COMPLETED'

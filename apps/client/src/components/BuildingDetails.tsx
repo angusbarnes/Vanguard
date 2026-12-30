@@ -18,7 +18,7 @@ import { AttackBuilding, BuildingHealth } from './BuildingHealth';
 import { CapitalName } from './CapitalName';
 import { Garrison } from './Garrison';
 import { JobPanel } from './JobPanel';
-import { ProgressLine } from './ProgressLine';
+import { ProjectLine } from './Projects';
 import { UnitTransfer } from './UnitTransfer';
 
 /** A building in the tile inspector: full details for its owner, the public view for others. */
@@ -49,7 +49,7 @@ export function BuildingDetails({
       </p>
       <BuildingHealth building={building} own={own} game={game} onShowArmy={onShowArmy} />
       {building.status === 'under_construction' && clock && (
-        <ProgressLine
+        <ProjectLine
           label="Under construction"
           startedAt={building.constructionStartedAt}
           completesAt={building.constructionCompletesAt}

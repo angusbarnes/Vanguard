@@ -4,12 +4,13 @@ import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
 import { armyName, ownArmies } from '../game/armies';
 import { formatHealth, isStopped } from '../game/contents';
 import { buildingDefinition, definitions } from '../game/definitions';
-import { formatDuration } from '../game/format';
+import { formatDuration, minutesToMs } from '../game/format';
 import { siegeDuration } from '../game/orders';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { ArmyLink } from './ArmyParts';
 import { AmountList } from './Assets';
+import { ProjectLine } from './Projects';
 
 /** Damage to a building and who is causing it. Its owner can have it repaired. */
 export function BuildingHealth({
@@ -38,7 +39,18 @@ export function BuildingHealth({
         {building.damagedAt && ` (${formatHealth(building)})`}
       </p>
       <progress className="health" max={definition.health} value={building.health} />
-      {own && building.damagedAt && (
+      {building.repairStartedAt && building.repairCompletesAt && game.clock && (
+        <ProjectLine
+          label="Repairs"
+          startedAt={building.repairStartedAt}
+          completesAt={building.repairCompletesAt}
+          clock={game.clock}
+        />
+      )}
+      {own && isStopped(building) && (
+        <p className="warn">Damaged. It does not work until it is repaired.</p>
+      )}
+      {own && building.damagedAt && !building.repairCompletesAt && (
         <Repair building={building} besieged={attackers.length > 0} game={game} />
       )}
     </div>
@@ -61,9 +73,10 @@ function Repair({
   const affordable = Object.entries(cost).every(([id, n]) => (game.balances[id] ?? 0) >= n);
   return (
     <>
-      {isStopped(building) && (
-        <p className="warn">Damaged. It does not work until it is repaired.</p>
-      )}
+      <p className="muted">
+        Repairs take a builder{' '}
+        {formatDuration(minutesToMs(definitions.config.construction.repairMinutes))}.
+      </p>
       <div className="build-footer">
         <AmountList amounts={cost} balances={game.balances} />
         <button

@@ -206,10 +206,20 @@ function WorldView(props: WorldViewProps) {
         name: b.name,
         x: b.x,
         y: b.y,
+        ownerId: b.ownerId,
         own: b.ownerId === playerId,
         underConstruction: b.status === 'under_construction',
-        startedAt: Date.parse(b.constructionStartedAt),
-        completesAt: Date.parse(b.constructionCompletesAt),
+        construction: {
+          startsAt: Date.parse(b.constructionStartedAt),
+          completesAt: Date.parse(b.constructionCompletesAt),
+        },
+        repair:
+          b.repairStartedAt && b.repairCompletesAt
+            ? {
+                startsAt: Date.parse(b.repairStartedAt),
+                completesAt: Date.parse(b.repairCompletesAt),
+              }
+            : null,
         radius:
           (b.status === 'active' &&
             buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||

@@ -152,6 +152,61 @@ describe('construction', () => {
   });
 });
 
+describe('building projects', () => {
+  const HOUR = 3_600_000;
+  const start = Date.parse('2030-01-01T00:00:00Z');
+  /** Hours from the start of the test. */
+  const hours = (iso: string) => (Date.parse(iso) - start) / HOUR;
+  const outpost = async (x: number) =>
+    (await alice.mustBuild({ buildingType: 'outpost', x, y: 5 })).building;
+  const times = async () =>
+    (await alice.buildings()).buildings
+      .sort((a, b) => a.x - b.x)
+      .map((b) => [hours(b.constructionStartedAt), hours(b.constructionCompletesAt)]);
+
+  beforeEach(async () => {
+    await makeAdmin(bob);
+    await bob.request('POST', '/api/admin/assets/adjust', {
+      playerId: alice.id,
+      assets: { wood: 5000, iron: 5000, copper: 5000, gold: 5000 },
+      reason: 'setup',
+    });
+  });
+
+  it('progress five at a time, and the others follow in order', async () => {
+    for (let x = 0; x < 4; x++) await outpost(x);
+    await alice.mustBuild({ buildingType: 'barracks', x: 4, y: 5 }); // 2 hours
+    const { wood } = await alice.balances();
+    const sixth = await outpost(5);
+    expect(sixth.status).toBe('under_construction');
+    expect((await alice.balances()).wood).toBe(wood! - 80); // Paid when ordered.
+    for (let x = 6; x < 10; x++) await outpost(x);
+    const [now, next] = [
+      [0, 1],
+      [1, 2],
+    ];
+    const plan = [now, now, now, now, [0, 2], next, next, next, next, [2, 3]];
+    expect(await times()).toEqual(plan);
+
+    // Bob has builders of his own.
+    const other = await bob.mustBuild({ buildingType: 'outpost', x: 20, y: 5 });
+    expect(hours(other.building.constructionStartedAt)).toBe(0);
+    // A free capital needs no builder.
+    expect((await alice.mustBuild(capitalAt(5, 8))).building.status).toBe('active');
+
+    // Nobody has to be there for the next to begin.
+    t.clock.advanceHours(1.5);
+    const active = async () =>
+      (await alice.buildings()).buildings.filter(
+        (b) => b.status === 'active' && b.buildingType !== 'capital',
+      ).length;
+    expect(await active()).toBe(4);
+    t.clock.advanceHours(1.5);
+    await runWorker(t, worldId);
+    expect(await active()).toBe(10);
+  });
+});
+
 describe('collection', () => {
   const activeMine = async (p: TestPlayer) => {
     const { building } = await p.mustBuild(mineAt(2, 0));

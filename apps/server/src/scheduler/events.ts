@@ -3,6 +3,7 @@ import { scheduledEvents, type Transaction } from '@vanguard/db';
 /** Scheduled game events (spec 18.9). Due times are game time. */
 export type ScheduledEventType =
   | 'BUILDING_CONSTRUCTION_COMPLETE'
+  | 'BUILDING_REPAIR_COMPLETE'
   | 'AUTO_COLLECTION'
   | 'OFFLINE_COLLECTION'
   | 'MANUFACTURING_COMPLETE'

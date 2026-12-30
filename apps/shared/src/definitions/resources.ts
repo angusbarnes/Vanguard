@@ -47,6 +47,7 @@ export const ABUNDANCE_GRADE_DEFINITIONS = [
   { id: 'moderate', name: 'Moderate', rank: 1, productionMultiplier: 1.0 },
   { id: 'rich', name: 'Rich', rank: 2, productionMultiplier: 1.5 },
   { id: 'exceptional', name: 'Exceptional', rank: 3, productionMultiplier: 2.0 },
+  { id: 'oregasmic', name: 'Ore-gasmic', rank: 4, productionMultiplier: 2.5 },
 ] as const satisfies readonly AbundanceGradeDefinition[];
 
 export type ResourceId = (typeof RESOURCE_DEFINITIONS)[number]['id'];
