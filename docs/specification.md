@@ -429,6 +429,17 @@ The server remains authoritative.
 - **Speed limits:** 0.01× to 3600× (one game hour per real second). `INITIAL_GAME_SPEED` sets the speed of a newly created world.
 - **Client synchronisation:** the clock state arrives with `session.ready` on every connection and with `world.clock.changed`. The client anchors it to `performance.now()`, a monotonic timer, so a wrong or changing computer clock has no effect.
 
+## 5.5 What players see: days and real dates (owner's decision, 2026-12-31)
+
+Rules and stored timestamps use game time, as before. Only the display changed:
+
+- **The time of the world is a day counter:** "Day 12, 07:05", counted from the start of the world (`gameDayAt`). A day has 24 game hours.
+- **Everything that happened is dated in the real world,** in the player's own time zone: battles and their rounds, trophies and the asset history.
+- **The current clock settings cannot tell a real date,** because the speed may have been different then. So `game_clock_points` keeps a pair of real and game time from the start of the world and from every change of speed or pause. Between two pairs the clock ran evenly, so `realTimeAt` in the engine interpolates. After the last one it uses the current speed. What happened at the very moment of a pause is dated to its beginning.
+- **The alternative was a second, real timestamp on every event.** That would need a column in each table, and it would be wrong when the worker was late: what is due at 14:00 happened at 14:00, whenever it was processed.
+- Clients load the points from `GET /api/world/timeline` when they connect and whenever the clock changes.
+- **Worlds from before migration `0015`** get their points from the ledger, which recorded both times whenever a player gave a command. Their older dates are accurate to a few minutes, except where nobody played while the speed was changed.
+
 # 6. World map and geography
 
 ## 6.1 Map structure
@@ -869,11 +880,26 @@ Functions primarily as a forward military storage and deployment location.
 
 It allows players to establish military staging areas without requiring another capital.
 
+### Oil Refinery (added by the owner)
+
+Turns crude oil into fuel at a better rate than a factory. It is the first building that works continuously (11.2).
+
 ## 7.3 Building destruction
 
 **Changed in Milestone 7 (owner's decision).** Every building can be attacked, damaged, repaired and destroyed. The first version of this section allowed it only for capitals, to keep the military system from becoming a complex siege simulation. That is avoided by having one simple rule for all buildings instead: an army strikes, health goes down, and at zero the building is gone. The rules are in section 16.
 
 All buildings remain tradeable assets.
+
+## 7.4 Building projects (owner's decision, 2026-12-31)
+
+A project is the construction or the repair of one building. A player can have **five in progress** at a time (`construction.maxProjects`); others wait, in the order in which they were ordered.
+
+- **Ordering is never refused for lack of builders.** A queued building is paid for and takes its tile at once, like any other. So a plan cannot fail halfway, and nobody else can take the deposit.
+- **The queue has no state of its own.** Later projects never overtake earlier ones, so the start of each is known as soon as it is ordered: when the fifth-last of the unfinished projects ends (`nextProjectStart`). Each building stores that start and end, and a queued project is simply one that starts in the future. Nothing has to happen when its turn comes, however late the worker is.
+- **When a project ends early,** because its building was destroyed or its repair was interrupted, those still waiting move forward (`rescheduleProjects`). The completion events of the old times are then ignored.
+- **Free buildings are not projects:** a first or replaced capital stands at once.
+- Projects cannot be cancelled or put in another order yet ([register](backlog.md), G3 and G33).
+- The builders on the map (17.14) only illustrate this.
 
 # 8. Production, inventory and resource collection
 
@@ -925,6 +951,9 @@ The worker should check eligible buildings periodically.
 - It is one repeating scheduled event per world (19.2), so it follows game speed and pausing.
 - Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
 - Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
+- **It stops 12 game hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31). A last collection takes place exactly then, by the event `OFFLINE_COLLECTION`. After that buildings fill up, so a player who is away finds at most 24 hours of goods: 12 collected and 12 in store. It resumes with the first hourly run after they return.
+- **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the game time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
+- **Income (8.6) is not affected,** because it is not collected from anywhere.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
 
 ## 8.4 Manual collection
@@ -1131,7 +1160,7 @@ If an administrative correction is necessary, record a new adjustment transactio
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16).
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16); since then `REPAIR_CANCELLED` and `PRODUCTION` (what a building had made before it was damaged, written down when it is repaired).
 - **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. It also checks that destroyed buildings hold nothing. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
@@ -1313,11 +1342,16 @@ Military equipment produced in factories must be transferred to a barracks or ou
 | Recipe | Made at | Inputs | Output | Time | Requires |
 |---|---|---|---|---|---|
 | Fuel | Factory | 20 crude oil | 10 fuel | 30 min | – |
+| Fuel | Oil Refinery | 20 crude oil | 15 fuel | 20 min | – |
 | Tank | Factory | 100 iron, 40 copper, 20 gold, 10 fuel | 1 tank | 4 h | Advanced Manufacturing |
 | Infantry | Barracks | 15 iron, 10 wood | 1 infantry | 10 min | – |
 | Cavalry | Barracks | 25 iron, 20 wood, 5 gold | 1 cavalry | 20 min | Cavalry Training |
 
-- **Batches, not queues.** A job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
+- **Batches, not queues.** In most buildings a job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
+- **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. So far only the refinery works like this.
+  - Each unit is an ordinary job with a quantity of 1: paid for when it starts, delivered when it is finished. The next begins at the exact moment the last one ended, also when the worker is late.
+  - If an input runs out the building waits, and the owner is told once. It goes on by itself as soon as the central inventory holds enough again.
+  - Stopping or changing the recipe lets the unit in progress finish. Damage pauses it like any job.
 - **Inputs come from the player's central inventory**, at any distance. Outputs go to the building's own inventory.
 - **A job keeps the outputs it was started with**, so editing a recipe does not change jobs already running.
 - **Late workers do not matter.** A due job counts as finished as soon as anyone looks at it. Commands first make everything that is due permanent (`settleBuildings`), and the worker's `MANUFACTURING_COMPLETE` event does the same if no command got there first.
@@ -1409,7 +1443,7 @@ Army composition can be changed through valid transfer operations when the army 
 - **Deploy, split, reinforce, merge and station are one operation:** units go from one holder to another, where a holder is a garrison or an army and at least one side is an army. There is one set of rules, and one place that writes the ledger.
 - **Conditions:** the player owns both sides, buildings are finished garrisons, armies are standing still, and the two are within 1 tile (`army.interactionRange`). Distance to a building is measured from the centre of its tile.
 - **An army left without units is disbanded.** Its row is kept, because the ledger refers to it. Splitting off everything is refused, since it would only rename the army.
-- **Limit:** 20 armies per player (`army.maxPerPlayer`). Units that come out of a building by themselves (16.3) may exceed it. They are named "Army 1", "Army 2" and so on, and numbers are never reused.
+- **Limit:** 20 armies per player (`army.maxPerPlayer`). Units that come out of a building by themselves (16.3) may exceed it. They are named "Army 1", "Army 2" and so on. A new army gets the lowest number that none of the player's present armies has (owner's decision, 2026-12-31). The number is only a name: everything refers to the id, and old battle reports keep the number an army had.
 - **An army sent to an own garrison goes inside when it arrives** (Milestone 7; 12.6). An army standing within 1 tile can still be stationed by hand, also only some of its units.
 - **Locks** are always taken in the same order: the player's account (only when creating an army), then buildings, then armies, each by id. Two commands can therefore never block each other for good.
 - Composition is private. Other players see the owner, position, route and total size, and the server never sends them more than that.
@@ -1993,13 +2027,16 @@ A building below full health is damaged. **Damaged buildings stop working** unti
 - **Capitals keep working** (`worksWhileDamaged`): income, collection, protection and defence bonus last until the capital is destroyed. If one hit switched off protection, a rival could build beside a capital at once. If it stopped the income, a player with nothing left could never pay for repairs.
 - **Only the moment of the first hit is stored** (`damaged_at`). Production and jobs look at it when they are calculated (8.5). What was made before the hit stays, and can be collected.
 - **Garrisons still hold units**, and the defensive setting still works. Construction continues, and the finished building is damaged.
-- **Repair** is complete and instant:
+- **Repair** is complete, and paid for when it is ordered:
 
 ```text
 cost of each resource = ceil(construction cost * missing health / full health * 80%)
 ```
 
 - Repairs are refused while an army with the order to attack the building is within 2 tiles (`UNDER_SIEGE`). Otherwise a rich defender could undo every strike as it lands.
+- **It takes 20 minutes,** however great the damage (`construction.repairMinutes`; owner's decision, 2026-12-31), and occupies one of the player's five builders (7.4). The building stays damaged until then.
+- **A hit interrupts it.** The materials go back to the owner, who can order it again once the attackers are gone. The cost is then that of the new, greater damage.
+- **Order of events:** when repairs and strikes are both overdue, the military simulation runs up to the end of each repair and then goes on with the building whole. The result does not depend on when the worker ran.
 - Work continues where it stopped: a part-finished unit and a paused job keep their progress.
 
 ## 16.6 Defence bonus
@@ -2151,12 +2188,13 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `battles/battles.png`, `trophies/trophies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `builders/builders.png`, `battles/battles.png`, `trophies/trophies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
 - **Armies** (Milestone 5) are 32 × 32 px banners with two frames, `army_own` and `army_rival`. The foot of the pole stands on the army's position. The banner says whose army it is, not what is in it, because composition is private.
+- **Builders** are 16 × 16 px and face right, with their feet at the bottom edge. Three poses (`stand`, `walk`, `work`) for the player's own and for rivals', for example `builder_own_walk`.
 - **Battles** (Milestone 6) have one 32 × 32 px frame, `battle`, centred on the place of the battle.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. It only writes files that do not exist yet, so real art is safe. Delete a file to have it generated again.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
@@ -2254,6 +2292,14 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Defensive radius:** drawn like the capital's, but only for the selected building and only while the switch is on.
 - **Buildings tab:** damaged buildings are marked, and those that stand still say so.
 - **Battle panel:** "+20% defence near a capital" beside the armies that have it.
+
+## 17.14 Builders and projects (2026-12-31)
+
+- **Builders are decoration** (`game/builders.ts`, `rendering/BuilderLayer.ts`). The server only knows projects (7.4); each client makes up a builder for every project in progress, of all players. Nothing waits for them, nobody can click on or attack them, and two players may see them in different places.
+- **What they do:** leave the owner's nearest capital when the project starts, walk straight to it, and go round the corners of the tile, one every 3 minutes. Afterwards they go to the nearest project of the same owner that has no builder, or home, where they disappear. Without a capital they appear at the site.
+- **They move in game time**, so they keep up with a faster clock and stand still during a pause. Because the walk begins at the start of the project, a player who logs in later finds them already at work.
+- They are hidden below 50% zoom, where they would be specks.
+- **Projects** show their progress, or when a builder will be free, in the building panel and the buildings tab. Both that tab and the build menu say how many builders are at work. On the map, a blue bar shows the progress of repairs.
 
 # 18. Database design
 
@@ -2502,6 +2548,8 @@ This should support future building bonuses without hardcoding every interaction
 - `building_effects` is not needed: effects come from the definitions.
 - Milestone 6 (migration `0006_building_names`) adds `name`, used for capitals only.
 - Milestone 7 (migration `0010_sieges`) adds `damaged_at` (the first hit since the last repair), `destroyed_at`, `destroyed_by_player_id` and `defensive`. Checks ensure that exactly the destroyed buildings have a time of destruction and no health.
+- Migration `0013_continuous_recipes` adds `continuous_recipe_id` (11.2).
+- Migration `0014_building_projects` adds `repair_started_at` and `repair_completes_at`. Like `construction_started_at`, the start is in the future while the project waits (7.4).
 
 ## 18.5 Military tables
 
@@ -2764,7 +2812,7 @@ INDEX(entity_type, entity_id)
 UNIQUE(idempotency_key)
 ```
 
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed.
+**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed. Since 2026-12-31 also `OFFLINE_COLLECTION` (8.3) and `BUILDING_REPAIR_COMPLETE` (16.5).
 
 ## 18.10 Administrative tables
 
@@ -2939,6 +2987,7 @@ World requests should support bounding-box queries so the client can request onl
 | Route | Response |
 |---|---|
 | `GET /api/world` | `{ id, key, name, width, height, clock }`, where `clock` is the game clock state (5.4). |
+| `GET /api/world/timeline` | `{ points: [{ realTime, gameTime }], speedMultiplier }`, to find the real date of an event (5.5). |
 | `GET /api/world/tiles?x&y&width&height` | A compact snapshot of a rectangle (default: the whole world). The box is clamped to the world; a box starting outside the world is a 400 `BOUNDS_OUTSIDE_WORLD`; at most 128×128 tiles per request. |
 | `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
 | `GET /api/world/buildings?x&y&width&height` | All standing buildings in the rectangle (default: the whole world), with public information only: type, owner, position, status and construction times. |
@@ -2990,10 +3039,12 @@ A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_R
 
 | Route | Purpose |
 |---|---|
-| `POST /api/buildings/:id/repair` | Pays for a complete repair (16.5). Refusals: `NOT_DAMAGED`, `UNDER_SIEGE`, `INSUFFICIENT_ASSETS` |
+| `POST /api/buildings/:id/repair` | Pays for and orders a complete repair (16.5). Refusals: `NOT_DAMAGED`, `REPAIR_ORDERED`, `UNDER_SIEGE`, `INSUFFICIENT_ASSETS` |
 | `POST /api/buildings/:id/defensive` | `{ defensive }`: the defensive setting (16.4). Refusal: `NO_DEFENSIVE_SETTING` |
 
 Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
+
+**Added 2026-12-31.** `POST /api/buildings/:id/recipe` with `{ recipeId }`, or `null` to stop, sets what a continuous building makes (11.2). It is refused with `WORKS_IN_BATCHES` for other buildings, and the jobs route is refused with `WORKS_CONTINUOUSLY` for continuous ones. Everyone sees `repairStartedAt` and `repairCompletesAt`.
 
 ## 20.4 Assets
 
@@ -3794,6 +3845,14 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-31 | After M7 | 5.5, 20.2 | Day counter for the time of the world; events are dated in real time, from a stored timeline of the clock (owner's decision). |
+| 2026-12-31 | After M7 | 7.4, 18.4, 18.9, 20.3 | New section: five building projects at a time, others queued (owner's decision). |
+| 2026-12-31 | After M7 | 16.5, 9.5, 18.9, 20.3 | Repairs take 20 minutes and are interrupted by a hit, with a refund. |
+| 2026-12-31 | After M7 | 17.6, 17.14 | New section: builders on the map. |
+| 2026-12-31 | After M7 | 11.2, 7.2, 18.4, 20.3 | Continuous recipes, first used by the owner's oil refinery. |
+| 2026-12-31 | After M7 | 8.3, 18.9 | Automatic collection ends 12 game hours after a player has left (owner's decision). |
+| 2026-12-31 | After M7 | 12.3 | New armies get the lowest free number (owner's decision). |
+| 2026-12-31 | After M7 | 30.1 | Three questions about the rules above. |
 | 2026-12-30 | M7 | 26, 30.1 | Milestone 7 complete. Hiding in a garrison is settled; territory claims moved to Milestone 9 (owner's decision). |
 | 2026-12-30 | M7 | 17.10, 17.12, 17.13, 20.1 | Client for sieges, damage and guards; pins and honored graves are kept on the server. |
 | 2026-12-30 | M7 | 18.2, 18.4 to 18.7, 18.9, 20.3, 20.6, 20.7, 21 | Migrations `0009` and `0010`; routes and events for attacking, stationing, repair and the defensive setting. `CAPITAL_SIEGE_RESOLUTION` is not needed. |
@@ -3866,6 +3925,9 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
 - **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.
+- **Income while away (8.3).** Collection stops after 12 hours, but the capital's daily income goes on. Should it stop too?
+- **Storage of continuous buildings (11.2).** Manufactured goods have no storage limit, so a refinery that nobody collects from keeps going until the crude oil is used up. Should it stop at some amount, as mines do after 12 hours?
+- **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses.
 - **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). Planned for Milestone 9.

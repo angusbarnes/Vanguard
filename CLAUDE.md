@@ -52,6 +52,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 
 ## Current status
 Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing), 5 (military movement), 6 (battles) and 7 (capitals, sieges and protection) complete, 2026-12-30.
+Changes between milestones are listed in the spec's edit log (section 30).
 Next: Milestone 8 (trading). Write a plan first and ask before starting.
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
 Open questions are tracked in spec 30.1. Anything postponed beyond the MVP goes in docs/backlog.md, the long-term register.
