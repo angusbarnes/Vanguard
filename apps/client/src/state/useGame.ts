@@ -24,6 +24,7 @@ import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
 import { fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
+import { trophiesIn, type Trophy } from '../game/trophies';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
 
 export interface Toast {
@@ -45,8 +46,10 @@ export interface GameState {
   research: ResearchResponse | null;
   /** Every army in the world; `units` is set for the player's own only. */
   armies: readonly Army[];
-  /** Battles in progress, then the player's own finished ones. */
+  /** Battles in progress, then finished ones of anyone, newest first. */
   battles: readonly Battle[];
+  /** The player's own, the latest first. */
+  trophies: readonly Trophy[];
   toasts: readonly Toast[];
   notify: (message: string) => void;
   build: (request: ConstructBuildingRequest) => Promise<void>;
@@ -102,6 +105,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
   const [armies, setArmies] = useState<readonly Army[]>([]);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
+  const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
   const latestOwn = useLatest();
@@ -110,6 +114,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestResearch = useLatest();
   const latestArmies = useLatest();
   const latestBattles = useLatest();
+  const latestTrophies = useLatest();
 
   const notify = useCallback((message: string) => {
     const id = nextToastId.current++;
@@ -144,6 +149,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestBattles],
   );
 
+  const refreshTrophies = useCallback(
+    () =>
+      latestTrophies(gameApi.fetchAssets, (a) => setTrophies(trophiesIn(a.uniqueAssets))).catch(
+        console.warn,
+      ),
+    [latestTrophies],
+  );
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
       case 'session.ready':
@@ -154,6 +167,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshResearch();
         void refreshArmies();
         void refreshBattles();
+        void refreshTrophies();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
       case 'world.clock.changed':
@@ -196,6 +210,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.battle.changed':
         void refreshBattles();
+        return;
+      case 'player.trophy.awarded':
+        void refreshTrophies();
         return;
       case 'player.notification':
         notify(payload.message);
@@ -276,6 +293,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     research,
     armies,
     battles,
+    trophies,
     toasts,
     notify,
     ...commands,

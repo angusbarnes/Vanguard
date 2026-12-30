@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampToWorld,
   fitZoom,
+  pinch,
   screenToWorld,
   stepZoom,
   zoomAt,
@@ -29,6 +30,25 @@ describe('camera maths', () => {
     const moved = screenToWorld(after, cursor);
     expect(moved.x).toBeCloseTo(before.x, 9);
     expect(moved.y).toBeCloseTo(before.y, 9);
+  });
+
+  it('pinches around what is between the fingers, and follows them', () => {
+    const limits = { min: 0.25, max: 3 };
+    const from = [
+      { x: 100, y: 200 },
+      { x: 200, y: 200 },
+    ] as const;
+    const to = [
+      { x: 130, y: 220 },
+      { x: 330, y: 220 },
+    ] as const;
+    const after = pinch(cam, from, to, limits);
+    expect(after.zoom).toBeCloseTo(2, 9);
+    const before = screenToWorld(cam, { x: 150, y: 200 });
+    const moved = screenToWorld(after, { x: 230, y: 220 });
+    expect(moved.x).toBeCloseTo(before.x, 9);
+    expect(moved.y).toBeCloseTo(before.y, 9);
+    expect(pinch(cam, to, from, { min: 0.8, max: 3 }).zoom).toBe(0.8);
   });
 
   it('clamps the view centre to the world', () => {

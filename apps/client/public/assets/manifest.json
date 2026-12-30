@@ -75,7 +75,18 @@
     "frameWidth": 32,
     "frameHeight": 32,
     "frames": {
-      "battle": 0
+      "battle": 0,
+      "grave": 1
+    }
+  },
+  "trophies": {
+    "image": "trophies/trophies.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "victory_medal": 0,
+      "victory_cup": 1,
+      "captured_standard": 2
     }
   }
 }

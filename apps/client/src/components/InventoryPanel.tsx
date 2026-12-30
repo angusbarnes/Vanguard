@@ -1,7 +1,7 @@
 import type { GameClock } from '@vanguard/game-engine';
 import type { TileCoordinate } from '../game/bridge';
 import { contentsNow } from '../game/contents';
-import { assetName, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import { assetName, buildingDefinition, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -10,12 +10,14 @@ import { AssetIcon } from './Assets';
 import { BuildingsTab } from './BuildingsTab';
 import { HistoryTab } from './HistoryTab';
 import { Panel } from './Panel';
+import { TrophiesTab } from './TrophiesTab';
 import { UnitsTab } from './UnitsTab';
 
 const TABS = [
   { id: 'resources', label: 'Resources' },
   { id: 'buildings', label: 'Buildings' },
   { id: 'units', label: 'Units' },
+  { id: 'trophies', label: 'Trophies' },
   { id: 'history', label: 'History' },
 ] as const;
 export type InventoryTab = (typeof TABS)[number]['id'];
@@ -28,6 +30,7 @@ export function InventoryPanel({
   pinned,
   onShowTile,
   onShowArmy,
+  onShowBattle,
   onClose,
 }: {
   game: GameState;
@@ -36,6 +39,7 @@ export function InventoryPanel({
   pinned: PinnedResources;
   onShowTile: (tile: TileCoordinate) => void;
   onShowArmy: (id: string) => void;
+  onShowBattle: (id: string) => void;
   onClose: () => void;
 }) {
   const { clock } = game;
@@ -65,6 +69,7 @@ export function InventoryPanel({
         {tab === 'units' && (
           <UnitsTab game={game} onShowTile={onShowTile} onShowArmy={onShowArmy} />
         )}
+        {tab === 'trophies' && <TrophiesTab trophies={game.trophies} onShowBattle={onShowBattle} />}
         {tab === 'history' && <HistoryTab balances={game.balances} />}
       </div>
     </Panel>
@@ -91,6 +96,8 @@ function ResourcesTab({
     }
     const p = b.production;
     if (p) income[p.assetId] = (income[p.assetId] ?? 0) + p.ratePerHour;
+    const daily = buildingDefinition(b.buildingType)?.incomePerDay ?? {};
+    for (const [id, n] of Object.entries(daily)) income[id] = (income[id] ?? 0) + n / 24;
   }
   const section = (title: string, ids: readonly string[]) => (
     <>
@@ -111,7 +118,11 @@ function ResourcesTab({
             </span>
           </td>
           <td className="numeric">{(game.balances[id] ?? 0).toLocaleString()}</td>
-          <td className="numeric">{income[id] ? `+${income[id].toLocaleString()}` : '–'}</td>
+          <td className="numeric">
+            {income[id]
+              ? `+${income[id].toLocaleString(undefined, { maximumFractionDigits: 1 })}`
+              : '–'}
+          </td>
           <td>
             <button
               type="button"

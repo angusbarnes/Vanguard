@@ -1,5 +1,6 @@
 import type { GameState } from '../state/useGame';
 import { ownArmies } from '../game/armies';
+import { sideOf } from '../game/battles';
 import { definitions } from '../game/definitions';
 import { ArmyLink, ArmyStatus } from './ArmyParts';
 import { BattleList } from './BattlePanel';
@@ -22,6 +23,8 @@ export function MilitaryPanel({
 }) {
   const { clock } = game;
   const own = ownArmies(game.armies);
+  // Other players' finished battles only leave a grave on the map.
+  const battles = game.battles.filter((b) => !b.completedAt || sideOf(b, playerId));
   return (
     <Panel title="Military" onClose={onClose}>
       {own.length === 0 ? (
@@ -52,13 +55,13 @@ export function MilitaryPanel({
         </>
       )}
       <h3>Battles</h3>
-      {game.battles.length === 0 ? (
+      {battles.length === 0 ? (
         <p className="muted">
           There is peace. Armies of different players fight when they come within{' '}
           {definitions.config.battle.engagementRadius} tiles of each other.
         </p>
       ) : (
-        <BattleList battles={game.battles} playerId={playerId} onShowBattle={onShowBattle} />
+        <BattleList battles={battles} playerId={playerId} onShowBattle={onShowBattle} />
       )}
     </Panel>
   );

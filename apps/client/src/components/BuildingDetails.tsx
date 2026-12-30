@@ -9,6 +9,7 @@ import {
   researchName,
   resourceName,
 } from '../game/definitions';
+import { formatAmounts } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -183,10 +184,11 @@ function Storage({
 
 function CapitalRegion({ capital, game }: { capital: OwnedBuilding; game: GameState }) {
   const { busy, error, run } = useCommand();
-  const radius = buildingDefinition(capital.buildingType)?.effects?.collectionRadius ?? 0;
+  const definition = buildingDefinition(capital.buildingType);
+  const radius = definition?.effects?.collectionRadius ?? 0;
   const served = game.ownBuildings.filter((b) => {
-    const definition = buildingDefinition(b.buildingType);
-    return definition && yieldsGoods(definitions, definition) && isWithinRadius(b, capital, radius);
+    const other = buildingDefinition(b.buildingType);
+    return other && yieldsGoods(definitions, other) && isWithinRadius(b, capital, radius);
   }).length;
   return (
     <div>
@@ -194,6 +196,11 @@ function CapitalRegion({ capital, game }: { capital: OwnedBuilding; game: GameSt
         Collects goods from your buildings within {radius} tiles every game hour, and keeps other
         players from building there.
       </p>
+      {definition?.incomePerDay && (
+        <p className="muted">
+          Supplies {formatAmounts(definition.incomePerDay)} per game day by itself.
+        </p>
+      )}
       <div className="build-footer">
         <span>
           {served} {served === 1 ? 'building' : 'buildings'} in range

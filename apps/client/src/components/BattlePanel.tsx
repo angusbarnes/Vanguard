@@ -2,16 +2,8 @@ import { useEffect, useState } from 'react';
 import type { GameClock } from '@vanguard/game-engine';
 import type { Battle, BattleArmy, BattleRound, BattleSide } from '@vanguard/shared';
 import { fetchBattle } from '../api/battles';
-import { armyName, ownArmies } from '../game/armies';
-import {
-  armiesOf,
-  battleName,
-  battleOutcome,
-  forceOf,
-  isPresent,
-  sideName,
-  sideOf,
-} from '../game/battles';
+import { armyName, formatTile, ownArmies, tileOf } from '../game/armies';
+import { armiesOf, battleOutcome, forceOf, isPresent, sideName, sideOf } from '../game/battles';
 import { formatDuration, formatGameTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
@@ -27,6 +19,11 @@ interface BattlePanelProps {
   game: GameState;
   clock: GameClock;
   playerId: string;
+  /** Whether its grave still stands on the player's map. */
+  hasGrave: boolean;
+  onHonor: () => void;
+  /** Shows where it took place. */
+  onShowPlace: () => void;
   onShowArmy: (id: string) => void;
   onClose: () => void;
 }
@@ -37,6 +34,9 @@ export function BattlePanel({
   game,
   clock,
   playerId,
+  hasGrave,
+  onHonor,
+  onShowPlace,
   onShowArmy,
   onClose,
 }: BattlePanelProps) {
@@ -44,18 +44,32 @@ export function BattlePanel({
     <aside className="inspector" aria-label="Selected battle">
       <header className="panel-header">
         <h2 className="amount">
-          <AssetIcon id="battle" size={24} />
-          {battleName(battle)}
+          <AssetIcon id={markerOf(battle)} size={24} />
+          {battle.name}
         </h2>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
           ×
         </button>
       </header>
-      <p>{battle.nextRoundAt ? <NextRound battle={battle} clock={clock} /> : null}</p>
+      <p>
+        <button type="button" className="link" onClick={onShowPlace}>
+          {hasGrave ? 'Show its grave' : 'Show the place'} at {formatTile(tileOf(battle.location))}
+        </button>
+      </p>
+      {battle.nextRoundAt && (
+        <p>
+          <NextRound battle={battle} clock={clock} />
+        </p>
+      )}
       {battle.completedAt && (
         <p>
           <strong>{battleOutcome(battle, playerId)}</strong>, {formatGameTime(battle.completedAt)}
         </p>
+      )}
+      {hasGrave && (
+        <button type="button" className="primary honor" onClick={onHonor}>
+          Honor the fallen
+        </button>
       )}
       <ForceBar battle={battle} playerId={playerId} />
       {SIDES.map((side) => (
@@ -83,6 +97,9 @@ function NextRound({ battle, clock }: { battle: Battle; clock: GameClock }) {
     </>
   );
 }
+
+/** Icon of a battle: crossed swords while it lasts, then a grave. */
+const markerOf = (battle: Battle) => (battle.completedAt ? 'grave' : 'battle');
 
 const sideClass = (battle: Battle, side: BattleSide, playerId: string) => {
   const mine = sideOf(battle, playerId);
@@ -118,7 +135,7 @@ function Side({
   game,
   playerId,
   onShowArmy,
-}: Omit<BattlePanelProps, 'clock' | 'onClose'> & { side: BattleSide }) {
+}: Pick<BattlePanelProps, 'battle' | 'game' | 'playerId' | 'onShowArmy'> & { side: BattleSide }) {
   return (
     <section>
       <h3>
@@ -268,8 +285,8 @@ export function BattleList({
           <tr key={b.id}>
             <td>
               <button type="button" className="link amount" onClick={() => onShowBattle(b.id)}>
-                <AssetIcon id="battle" size={24} />
-                {battleName(b)}
+                <AssetIcon id={markerOf(b)} size={24} />
+                {b.name}
               </button>
             </td>
             <td>

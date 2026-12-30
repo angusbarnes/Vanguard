@@ -10,7 +10,8 @@
  *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/armies/armies.png     32x32 banners: own and rival
- *   apps/client/public/assets/battles/battles.png   32x32 marker of a battle in progress
+ *   apps/client/public/assets/battles/battles.png   32x32 markers: a battle in progress, and a grave
+ *   apps/client/public/assets/trophies/trophies.png  one 32x32 sprite per kind of trophy
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
@@ -26,6 +27,7 @@ import {
   ITEM_DEFINITIONS,
   RESOURCE_DEFINITIONS,
   TERRAIN_DEFINITIONS,
+  TROPHY_DEFINITIONS,
   UNIT_DEFINITIONS,
 } from '@vanguard/shared';
 import { createRandom } from '@vanguard/game-engine';
@@ -358,8 +360,8 @@ Object.entries(armyColours).forEach(([id, [cloth, shade]], i) => {
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/armies/armies.png'), armySheet);
 
-// --- Battle marker: crossed swords on a red disc ---
-const battleSheet = new PixelCanvas(TILE, TILE);
+// --- Battle markers: crossed swords on a red disc, then a gravestone ---
+const battleSheet = new PixelCanvas(TILE * 2, TILE);
 battleSheet.fillCircle(16, 16, 15, INK);
 battleSheet.fillCircle(16, 16, 13, hex('#a83a2a'));
 for (let n = 0; n < 18; n++) {
@@ -381,7 +383,75 @@ for (let n = 0; n < 6; n++) {
   battleSheet.fillRect(6 + n, 19 + n, 2, 2, hex('#d9b45a'));
   battleSheet.fillRect(24 - n, 19 + n, 2, 2, hex('#d9b45a'));
 }
+{
+  const ox = TILE;
+  battleSheet.fillCircle(ox + 16, 27, 11, INK); // The mound, cut off by the ground below.
+  battleSheet.fillCircle(ox + 16, 27, 10, hex('#6b4a2b'));
+  battleSheet.fillRect(ox, 30, TILE, 2, hex('#000000', 0));
+  battleSheet.fillCircle(ox + 16, 11, 9, INK);
+  battleSheet.fillRect(ox + 7, 11, 19, 16, INK);
+  battleSheet.fillCircle(ox + 16, 11, 8, hex('#aab0ab'));
+  battleSheet.fillRect(ox + 8, 11, 17, 15, hex('#aab0ab'));
+  battleSheet.fillRect(ox + 22, 9, 3, 17, hex('#868d88'));
+  battleSheet.fillRect(ox + 15, 7, 3, 13, hex('#4a504c'));
+  battleSheet.fillRect(ox + 11, 10, 11, 3, hex('#4a504c'));
+  for (const x of [3, 6, 26, 29]) battleSheet.fillRect(ox + x, 25, 1, 5, hex('#93c26b'));
+}
 writePng(resolve(ROOT, 'apps/client/public/assets/battles/battles.png'), battleSheet);
+
+// --- Trophies ---
+const trophyPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
+  victory_medal: (c, ox) => {
+    c.fillTriangle(ox + 5, 1, ox + 15, 1, ox + 18, 17, INK);
+    c.fillTriangle(ox + 26, 1, ox + 16, 1, ox + 13, 17, INK);
+    c.fillTriangle(ox + 7, 2, ox + 14, 2, ox + 17, 15, hex('#c4513c'));
+    c.fillTriangle(ox + 24, 2, ox + 17, 2, ox + 14, 15, hex('#5b86a8'));
+    c.fillCircle(ox + 16, 21, 9, INK);
+    c.fillCircle(ox + 16, 21, 8, hex('#d9b45a'));
+    c.fillCircle(ox + 16, 21, 6, hex('#f2d98a'));
+    // A star.
+    c.fillTriangle(ox + 11, 19, ox + 21, 19, ox + 16, 25, hex('#a37d2c'));
+    c.fillTriangle(ox + 12, 24, ox + 20, 24, ox + 16, 16, hex('#a37d2c'));
+  },
+  victory_cup: (c, ox) => {
+    for (const x of [8, 24]) {
+      c.fillCircle(ox + x, 9, 6, INK);
+      c.fillCircle(ox + x, 9, 5, hex('#d9b45a'));
+      c.fillCircle(ox + x, 9, 3, INK);
+    }
+    c.fillCircle(ox + 16, 13, 9, INK);
+    c.fillRect(ox + 7, 2, 19, 11, INK);
+    c.fillCircle(ox + 16, 13, 8, hex('#d9b45a'));
+    c.fillRect(ox + 8, 3, 17, 10, hex('#d9b45a'));
+    c.fillRect(ox + 10, 4, 3, 11, hex('#f7e7b0'));
+    c.fillRect(ox + 21, 4, 3, 11, hex('#a37d2c'));
+    c.fillRect(ox + 13, 21, 7, 5, INK);
+    c.fillRect(ox + 14, 21, 5, 5, hex('#a37d2c'));
+    c.fillRect(ox + 8, 25, 17, 6, INK);
+    c.fillRect(ox + 9, 26, 15, 4, hex('#6b4a2b'));
+  },
+  captured_standard: (c, ox) => {
+    c.fillRect(ox + 5, 1, 5, 30, INK);
+    c.fillRect(ox + 6, 2, 3, 28, hex('#a8733f'));
+    c.fillCircle(ox + 7, 3, 3, INK);
+    c.fillCircle(ox + 7, 3, 2, hex('#f2d98a'));
+    c.fillRect(ox + 9, 5, 20, 17, INK);
+    c.fillRect(ox + 9, 6, 19, 15, hex('#7a4f9a'));
+    c.fillRect(ox + 9, 11, 19, 5, hex('#e9dfc4'));
+    // Torn edge and a hole.
+    for (const y of [7, 13, 18]) c.fillRect(ox + 25, y, 4, 2, hex('#000000', 0));
+    c.fillRect(ox + 15, 17, 3, 3, INK);
+  },
+};
+const trophySheet = new PixelCanvas(TILE * TROPHY_DEFINITIONS.length, TILE);
+const trophyFrames: Record<string, number> = {};
+TROPHY_DEFINITIONS.forEach(({ id }, i) => {
+  const paint = trophyPainters[id];
+  if (!paint) throw new Error(`No placeholder painter for trophy "${id}"`);
+  paint(trophySheet, i * TILE);
+  trophyFrames[id] = i;
+});
+writePng(resolve(ROOT, 'apps/client/public/assets/trophies/trophies.png'), trophySheet);
 
 // --- Manifest (client) ---
 writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
@@ -429,7 +499,13 @@ writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
     image: 'battles/battles.png',
     frameWidth: TILE,
     frameHeight: TILE,
-    frames: { battle: 0 },
+    frames: { battle: 0, grave: 1 },
+  },
+  trophies: {
+    image: 'trophies/trophies.png',
+    frameWidth: TILE,
+    frameHeight: TILE,
+    frames: trophyFrames,
   },
 });
 

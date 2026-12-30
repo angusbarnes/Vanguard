@@ -42,6 +42,29 @@ export function zoomAt(cam: CameraState, screen: Point, newZoom: number): Camera
 }
 
 /**
+ * Two fingers move from `from` to `to`: the map follows them, so what was
+ * between them stays between them, and zooms by how far they spread.
+ */
+export function pinch(
+  cam: CameraState,
+  from: readonly [Point, Point],
+  to: readonly [Point, Point],
+  limits: { min: number; max: number },
+): CameraState {
+  const spread = ([a, b]: readonly [Point, Point]) => Math.hypot(a.x - b.x, a.y - b.y);
+  const middle = ([a, b]: readonly [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const [before, after] = [middle(from), middle(to)];
+  // Fingers that touch have no usable distance.
+  const factor = spread(to) / Math.max(1, spread(from));
+  const zoomed = zoomAt(cam, before, clamp(cam.zoom * factor, limits.min, limits.max));
+  return {
+    ...zoomed,
+    scrollX: zoomed.scrollX - (after.x - before.x) / zoomed.zoom,
+    scrollY: zoomed.scrollY - (after.y - before.y) / zoomed.zoom,
+  };
+}
+
+/**
  * Keeps the point at the centre of the view inside the world rectangle, so the
  * player can pan to the edge of the map but never lose it entirely.
  */

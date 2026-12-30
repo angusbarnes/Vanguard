@@ -8,8 +8,8 @@ export type WorldState =
   | { status: 'error'; message: string };
 
 /**
- * Loads the world summary and full tile snapshot. The MVP world (64x64) is
- * small enough to load in one request (~10 KB); bounding-box loading
+ * Loads the world summary and full tile snapshot. The MVP world
+ * (128x128) is the largest that fits in one request (~210 KB); bounding-box loading
  * (spec 20.2) is available for larger worlds.
  */
 export function useWorld(): WorldState & { reload: () => void } {

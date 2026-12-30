@@ -1,6 +1,6 @@
 import type * as Phaser from 'phaser';
 import type { MapPoint } from '@vanguard/game-engine';
-import { BATTLE_FRAME, TEXTURES, type AssetManifest } from '../assets/manifest';
+import { BATTLE_FRAMES, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapBattle } from '../bridge';
 
 const SPRITE = 32;
@@ -52,7 +52,7 @@ export class BattleLayer {
     for (const battle of this.battles) {
       const x = battle.location.x * t;
       const y = battle.location.y * t;
-      const frame = this.manifest.battles.frames[BATTLE_FRAME];
+      const frame = this.manifest.battles.frames[BATTLE_FRAMES.battle];
       if (frame !== undefined) {
         this.container.add(this.scene.add.image(x, y, TEXTURES.battles, frame).setScale(scale));
       }

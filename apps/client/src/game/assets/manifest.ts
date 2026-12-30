@@ -24,8 +24,10 @@ export const assetManifestSchema = z.object({
   buildings: sheetSchema,
   /** Banners: ARMY_FRAMES. */
   armies: sheetSchema,
-  /** The marker of a battle in progress: BATTLE_FRAME. */
+  /** The marker of a battle in progress, and the grave it leaves: BATTLE_FRAMES. */
   battles: sheetSchema,
+  /** One frame per kind of trophy; only the interface shows them. */
+  trophies: sheetSchema,
 });
 
 export type AssetManifest = z.infer<typeof assetManifestSchema>;
@@ -36,7 +38,7 @@ export const CONSTRUCTION_FRAME = 'under_construction';
 /** The banner says whose army it is, not what is in it. */
 export const ARMY_FRAMES = { own: 'army_own', rival: 'army_rival' } as const;
 
-export const BATTLE_FRAME = 'battle';
+export const BATTLE_FRAMES = { battle: 'battle', grave: 'grave' } as const;
 
 export const ASSET_BASE = '/assets/';
 export const MANIFEST_KEY = 'asset-manifest';

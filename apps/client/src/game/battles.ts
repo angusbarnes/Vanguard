@@ -1,5 +1,4 @@
 import type { Battle, BattleArmy, BattleSide } from '@vanguard/shared';
-import { formatTile, tileOf } from './armies';
 
 export const isPresent = (a: BattleArmy) => a.status === 'fighting' || a.status === 'retreating';
 
@@ -24,8 +23,6 @@ export function sideName(battle: Battle, side: BattleSide, playerId: string): st
   const last = all.pop() ?? '';
   return all.length > 0 ? `${all.join(', ')} and ${last}` : last;
 }
-
-export const battleName = (battle: Battle) => `Battle at ${formatTile(tileOf(battle.location))}`;
 
 export function battleOutcome(battle: Battle, playerId: string): string {
   if (!battle.completedAt) return 'In progress';

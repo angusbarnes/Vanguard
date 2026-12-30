@@ -262,6 +262,10 @@ input[aria-invalid='true'] {
   display: flex;
   flex-direction: column;
 }
+.phaser-container canvas {
+  /* Two fingers zoom the map, not the page. */
+  touch-action: none;
+}
 .phaser-container {
   flex: 1;
   min-height: 0;
@@ -562,6 +566,20 @@ button.pin[aria-pressed='true'] {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
+}
+.honor {
+  width: 100%;
+}
+.trophy-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.trophy-list li {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--panel-border);
 }
 .build-menu {
   list-style: none;

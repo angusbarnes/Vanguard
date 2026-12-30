@@ -1,4 +1,4 @@
-import { assetName as fungibleName, loadDefaultDefinitions } from '@vanguard/game-engine';
+import { assetName as nameOf, loadDefaultDefinitions } from '@vanguard/game-engine';
 import type { TerrainDefinition } from '@vanguard/shared';
 
 /**
@@ -17,9 +17,8 @@ export const gradeName = (id: string) => definitions.abundanceGrades.get(id)?.na
 export const buildingDefinition = (id: string) => definitions.buildings.get(id);
 export const buildingName = (id: string) => definitions.buildings.get(id)?.name ?? id;
 export const researchName = (id: string) => definitions.research.get(id)?.name ?? id;
-/** Name of any asset: resource, item, unit or building. */
-export const assetName = (id: string) =>
-  definitions.buildings.get(id)?.name ?? fungibleName(definitions, id);
+/** Name of any asset: resource, item, unit, building or trophy. */
+export const assetName = (id: string) => nameOf(definitions, id);
 
 export const RESOURCE_IDS = [...definitions.resources.keys()];
 export const ITEM_IDS = [...definitions.items.keys()];

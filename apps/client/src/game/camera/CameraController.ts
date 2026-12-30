@@ -3,6 +3,7 @@ import {
   clamp,
   clampToWorld,
   fitZoom,
+  pinch,
   screenToWorld,
   stepZoom,
   zoomAt,
@@ -10,7 +11,8 @@ import {
   type Point,
 } from './cameraMath';
 
-export const ZOOM_LEVELS = [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3] as const;
+export const ZOOM_LEVELS = [0.08, 0.12, 0.18, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3] as const;
+/** Zooming out ends here, or where the whole map fits if that is further out. */
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 /** Pointer travel (screen px) before a press becomes a drag instead of a click. */
@@ -27,13 +29,15 @@ export interface CameraControllerOptions {
 }
 
 /**
- * Map camera controls (spec 17.2): drag to pan, mouse wheel zooms towards the
- * cursor, WASD/arrow keys pan, +/- step through zoom levels. The view centre is
+ * Map camera controls (spec 17.2): drag to pan, two fingers zoom and pan, mouse
+ * wheel zooms towards the cursor, WASD/arrow keys pan, +/- step through zoom levels. The view centre is
  * kept inside the world.
  */
 export class CameraController {
   private dragStart: Point | null = null;
   private dragging = false;
+  /** Where two fingers were when last seen, while both are down. */
+  private fingers: [Point, Point] | null = null;
   private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
 
   constructor(
@@ -41,10 +45,11 @@ export class CameraController {
     private readonly options: CameraControllerOptions,
   ) {
     const input = scene.input;
+    input.addPointer(1); // Phaser follows one finger by default.
     input.on(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
     input.on(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
     input.on(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
-    input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancelDrag, this);
+    input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onPointerUpOutside, this);
     input.on(Phaser.Input.Events.POINTER_WHEEL, this.onWheel, this);
 
     if (input.keyboard) {
@@ -97,19 +102,22 @@ export class CameraController {
 
   /** Shows the whole map. */
   reset(): void {
-    const z = clamp(
-      fitZoom(this.state(), this.options.worldWidth, this.options.worldHeight),
-      MIN_ZOOM,
-      MAX_ZOOM,
-    );
+    const z = Math.min(this.wholeMapZoom(), MAX_ZOOM);
     this.centreOn({ x: this.options.worldWidth / 2, y: this.options.worldHeight / 2 }, z);
+  }
+
+  private wholeMapZoom(): number {
+    return fitZoom(this.state(), this.options.worldWidth, this.options.worldHeight);
+  }
+
+  private minZoom(): number {
+    return Math.min(MIN_ZOOM, this.wholeMapZoom());
   }
 
   zoomStep(direction: 1 | -1): void {
     const s = this.state();
-    this.apply(
-      zoomAt(s, { x: s.width / 2, y: s.height / 2 }, stepZoom(s.zoom, direction, ZOOM_LEVELS)),
-    );
+    const next = Math.max(this.minZoom(), stepZoom(s.zoom, direction, ZOOM_LEVELS));
+    this.apply(zoomAt(s, { x: s.width / 2, y: s.height / 2 }, next));
   }
 
   /** World position under a pointer. */
@@ -139,17 +147,29 @@ export class CameraController {
     this.scene.input.off(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
     this.scene.input.off(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
     this.scene.input.off(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
-    this.scene.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancelDrag, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onPointerUpOutside, this);
     this.scene.input.off(Phaser.Input.Events.POINTER_WHEEL, this.onWheel, this);
   }
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
+    this.fingers = this.twoFingers();
+    if (this.fingers) {
+      this.cancelDrag(); // Neither finger is a click any more.
+      return;
+    }
     if (!pointer.leftButtonDown() && !pointer.middleButtonDown()) return;
     this.dragStart = { x: pointer.x, y: pointer.y };
     this.dragging = false;
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    const fingers = this.twoFingers();
+    if (this.fingers && fingers) {
+      const limits = { min: this.minZoom(), max: MAX_ZOOM };
+      this.apply(pinch(this.state(), this.fingers, fingers, limits));
+      this.fingers = fingers;
+      return;
+    }
     if (!this.dragStart || !pointer.isDown) return;
     if (
       !this.dragging &&
@@ -165,10 +185,33 @@ export class CameraController {
     });
   }
 
+  private twoFingers(): [Point, Point] | null {
+    const { pointer1: a, pointer2: b } = this.scene.input;
+    if (!a?.isDown || !b?.isDown) return null;
+    return [
+      { x: a.x, y: a.y },
+      { x: b.x, y: b.y },
+    ];
+  }
+
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (this.fingers) {
+      this.endPinch();
+      return;
+    }
     const wasClick = this.dragStart && !this.dragging && pointer.leftButtonReleased();
     this.cancelDrag();
     if (wasClick) this.options.onClick(this.pointerToWorld(pointer));
+  }
+
+  /** The finger that stays down goes on dragging the map, without becoming a click. */
+  private endPinch(): void {
+    this.fingers = null;
+    const { pointer1, pointer2 } = this.scene.input;
+    const left = [pointer1, pointer2].find((p) => p?.isDown);
+    if (!left) return;
+    this.dragStart = { x: left.x, y: left.y };
+    this.dragging = true;
   }
 
   private cancelDrag(): void {
@@ -176,9 +219,14 @@ export class CameraController {
     this.dragging = false;
   }
 
+  private onPointerUpOutside(): void {
+    if (this.fingers) this.endPinch();
+    else this.cancelDrag();
+  }
+
   private onWheel(pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void {
     const s = this.state();
-    const next = clamp(s.zoom * WHEEL_ZOOM_FACTOR ** -dy, MIN_ZOOM, MAX_ZOOM);
+    const next = clamp(s.zoom * WHEEL_ZOOM_FACTOR ** -dy, this.minZoom(), MAX_ZOOM);
     this.apply(zoomAt(s, { x: pointer.x, y: pointer.y }, next));
   }
 }

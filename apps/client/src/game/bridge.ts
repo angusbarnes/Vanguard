@@ -46,11 +46,19 @@ export interface MapBattle {
   forces: readonly [{ size: number; colour: number }, { size: number; colour: number }];
 }
 
+/** The grave a battle leaves behind. */
+export interface MapGrave {
+  /** Of the battle. */
+  id: string;
+  location: MapPoint;
+}
+
 export interface BridgeEvents {
   /** Phaser -> React */
   'tile.hovered': TileCoordinate | null;
   'tile.selected': TileCoordinate | null;
   'army.selected': string;
+  /** A battle in progress, or the grave of one that is over. */
   'battle.selected': string;
   /** While choosing a destination: where the pointer is, in tiles. */
   'army.aimed': MapPoint | null;
@@ -63,6 +71,7 @@ export interface BridgeEvents {
   'view.clock': GameClock;
   'view.armies': readonly MapArmy[];
   'view.battles': readonly MapBattle[];
+  'view.graves': readonly MapGrave[];
   /** Whether the next click chooses a destination for the selected army. */
   'view.targeting': boolean;
   'view.zoomStep': 1 | -1;
@@ -70,7 +79,7 @@ export interface BridgeEvents {
   'view.select': TileCoordinate | null;
   /** Selects an army and shows where it is. */
   'view.selectArmy': string;
-  /** The same for a battle. The point is for one that is over, which has no marker. */
+  /** The same for a battle. The point is for one whose grave has been cleared. */
   'view.selectBattle': { id: string; location: MapPoint };
 }
 
@@ -87,6 +96,7 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.clock',
   'view.armies',
   'view.battles',
+  'view.graves',
   'view.targeting',
 ]);
 

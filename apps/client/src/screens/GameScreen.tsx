@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import type { MapPoint } from '@vanguard/game-engine';
 import type { CurrentPlayer } from '@vanguard/shared';
 import { ArmyPanel } from '../components/ArmyPanel';
@@ -20,6 +20,9 @@ import type { WorldMapData } from '../game/map/WorldMapData';
 import type { ConnectionStatus } from '../sockets/useRealtime';
 import { useAuth } from '../state/auth';
 import { useGame, type GameState } from '../state/useGame';
+import { useBattle } from '../state/useBattle';
+import { useHonoredGraves } from '../state/useHonoredGraves';
+import { useIsNarrow } from '../state/useIsNarrow';
 import { usePinnedResources, type PinnedResources } from '../state/usePinnedResources';
 import { useWorld } from '../state/useWorld';
 
@@ -160,24 +163,26 @@ function WorldView(props: WorldViewProps) {
   const { worldBuildings, ownBuildings, armies, battles, clock, moveArmy, notify } = game;
   const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
   const selectedArmy = armies.find((a) => a.id === selectedArmyId);
-  const selectedBattle =
-    selection && 'battleId' in selection && battles.find((b) => b.id === selection.battleId);
+  const selectedBattleId = selection && 'battleId' in selection ? selection.battleId : null;
+  const selectedBattle = useBattle(battles, selectedBattleId);
+  const { has: isHonored, honor } = useHonoredGraves(playerId);
+  // There is room for one panel at a time on a phone: opening a menu hides the
+  // inspector, and selecting something closes the menu.
+  const narrow = useIsNarrow();
+  const inspecting = !narrow || section === 'map';
+  const select = (next: Selection) => {
+    setSelection(next);
+    setTargeting(false);
+    if (narrow) onClosePanel();
+  };
+  const onMapSelection = useEffectEvent(select);
 
   useEffect(() => {
     const offs = [
       bridge.on('tile.hovered', setHovered),
-      bridge.on('tile.selected', (tile) => {
-        setSelection(tile && { tile });
-        setTargeting(false);
-      }),
-      bridge.on('army.selected', (armyId) => {
-        setSelection({ armyId });
-        setTargeting(false);
-      }),
-      bridge.on('battle.selected', (battleId) => {
-        setSelection({ battleId });
-        setTargeting(false);
-      }),
+      bridge.on('tile.selected', (tile) => onMapSelection(tile && { tile })),
+      bridge.on('army.selected', (armyId) => onMapSelection({ armyId })),
+      bridge.on('battle.selected', (battleId) => onMapSelection({ battleId })),
       bridge.on('army.aimed', setAim),
       bridge.on('camera.zoomed', setZoom),
     ];
@@ -244,6 +249,15 @@ function WorldView(props: WorldViewProps) {
     );
   }, [bridge, battles, playerId]);
 
+  useEffect(() => {
+    bridge.emit(
+      'view.graves',
+      battles
+        .filter((b) => b.completedAt && !isHonored(b.id))
+        .map(({ id, location }) => ({ id, location })),
+    );
+  }, [bridge, battles, isHonored]);
+
   // Choosing a destination: the next click on the map, unless Escape comes first.
   useEffect(() => {
     bridge.emit('view.targeting', targeting);
@@ -266,21 +280,19 @@ function WorldView(props: WorldViewProps) {
   );
 
   const selectTile = (tile: TileCoordinate | null) => {
-    setSelection(tile && { tile });
-    setTargeting(false);
+    select(tile && { tile });
     bridge.emit('view.select', tile);
   };
   const selectArmy = (armyId: string) => {
-    setSelection({ armyId });
-    setTargeting(false);
+    select({ armyId });
     bridge.emit('view.selectArmy', armyId);
   };
   const selectBattle = (battleId: string) => {
-    const battle = battles.find((b) => b.id === battleId);
-    if (!battle) return;
-    setSelection({ battleId });
-    setTargeting(false);
-    bridge.emit('view.selectBattle', { id: battleId, location: battle.location });
+    select({ battleId });
+    const location =
+      battles.find((b) => b.id === battleId)?.location ??
+      game.trophies.find((t) => t.battleId === battleId)?.location;
+    if (location) bridge.emit('view.selectBattle', { id: battleId, location });
   };
 
   return (
@@ -307,6 +319,7 @@ function WorldView(props: WorldViewProps) {
           pinned={props.pinned}
           onShowTile={selectTile}
           onShowArmy={selectArmy}
+          onShowBattle={selectBattle}
           onClose={onClosePanel}
         />
       )}
@@ -320,7 +333,7 @@ function WorldView(props: WorldViewProps) {
           onClose={onClosePanel}
         />
       )}
-      {selectedArmy && clock && (
+      {inspecting && selectedArmy && clock && (
         <ArmyPanel
           key={selectedArmy.id}
           army={selectedArmy}
@@ -335,18 +348,24 @@ function WorldView(props: WorldViewProps) {
           onClose={() => selectTile(null)}
         />
       )}
-      {selectedBattle && clock && (
+      {inspecting && selectedBattle && clock && (
         <BattlePanel
           key={selectedBattle.id}
           battle={selectedBattle}
           game={game}
           clock={clock}
           playerId={playerId}
+          hasGrave={selectedBattle.completedAt !== null && !isHonored(selectedBattle.id)}
+          onHonor={() => honor(selectedBattle.id)}
+          onShowPlace={() => {
+            const { id, location } = selectedBattle;
+            bridge.emit('view.selectBattle', { id, location });
+          }}
           onShowArmy={selectArmy}
           onClose={() => selectTile(null)}
         />
       )}
-      {selection && 'tile' in selection && (
+      {inspecting && selection && 'tile' in selection && (
         <TilePanel
           key={`${selection.tile.x},${selection.tile.y}`}
           tile={selection.tile}
