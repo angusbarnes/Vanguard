@@ -65,7 +65,7 @@ Select a tile to found your free capital, then build mines and lumbermills on ne
 | `pnpm world:import [--replace]`    | Import maps/<key>/<key>.tmj into the database                   |
 | `pnpm ledger:verify`               | Check all balances and owners against the ledger journal        |
 | `pnpm map:generate`                | Regenerate the Alpha World Tiled map (deterministic)            |
-| `pnpm assets:placeholder`          | Regenerate placeholder art (overwrites assets!)                 |
+| `pnpm assets:placeholder`          | Regenerate placeholder art                 |
 
 ## Architecture rules (short version)
 

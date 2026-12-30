@@ -41,11 +41,12 @@ pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:se
 - Plan first for anything touching the ledger, clock, or battles.
 - Run typecheck and tests before calling anything done. Commit per logical step.
 - Update "Current status" when a milestone completes.
+- Check the last few git commit messages to see any changes made where you were not a co-author
 
 ## Art conventions
 Provisional (spec 17.6): 32x32 tiles, 16x16 resource icons, one spritesheet per category in
 apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeholder art comes from
-`pnpm assets:placeholder` (overwrites!). Presentation data stays in the client, never in shared definitions.
+`pnpm assets:placeholder`. Presentation data stays in the client, never in shared definitions.
 
 ## Current status
 Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26.

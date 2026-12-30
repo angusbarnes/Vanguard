@@ -1,3 +1,5 @@
+Note: Claude / LLM agents, please ignore this file. It contains outdated context and is no longer source of truth
+
 # Vanguard developer guide
 
 A practical introduction to the codebase: how the parts fit together, where to find things, and how to make a change in each area. It describes the code as of Milestone 3 (2026-12-26).
@@ -229,7 +231,7 @@ Run these from the repository root.
 | `pnpm ledger:verify`                           | Audits every balance against its history                    |
 | `pnpm world:import`                            | Imports a map into the database                             |
 | `pnpm map:generate`                            | Regenerates the Alpha World map file                        |
-| `pnpm assets:placeholder`                      | Regenerates placeholder art. **Overwrites the art folder**  |
+| `pnpm assets:placeholder`                      | Regenerates placeholder art. |
 
 To run a script of one package, use `--filter`:
 

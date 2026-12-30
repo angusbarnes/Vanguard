@@ -463,6 +463,9 @@ The grid is a construction and geographic reference system, not a military movem
 
 ## 6.2 Terrain definitions
 
+> [!WARNING]
+> Terrain and resource distributions are work-in-progress and are likely to change. These notes are provided only as reference. It is likely that the current implementation has far more or different terrain and resource definitions.
+
 Initial terrain types:
 
 | Terrain | Properties |
@@ -471,7 +474,7 @@ Initial terrain types:
 | Forest | Lumbermill production |
 | Hills | Mineral deposits |
 | Mountains | Mineral deposits, restricted construction |
-| Water | Not buildable |
+| Water | restricted construction |
 | Desert | General construction, limited resources |
 
 These are data definitions rather than hardcoded conditions.
@@ -495,6 +498,8 @@ naturalResources     resource ids that may occur as deposits on this terrain
 
 Placement rules ask the building definitions which terrains they allow, rather than terrains listing buildings, so adding a new building never requires editing terrain data.
 
+> [!WARNING]
+> Terrain and resource distributions are work-in-progress and are likely to change. These notes are provided only as reference. It is likely that the current implementation has far more or different terrain and resource definitions.
 Initial values:
 
 | Terrain | constructionPolicy | naturalResources |
@@ -503,12 +508,15 @@ Initial values:
 | Forest | general | wood |
 | Hills | general | iron, copper, gold |
 | Mountains | restricted | iron, copper, gold |
-| Water | none | none |
+| Water | restricted | crude_oil |
 | Desert | general | gold |
 
 **Validation.** At start-up, the server and worker load every definition through the game engine's `createDefinitionRegistry`. It checks each record against its schema, rejects duplicate ids, and checks cross-references (e.g. a terrain naming a resource that does not exist). Invalid game data stops the process at start-up instead of surfacing later as a confusing rule error.
 
 ## 6.3 Resource distribution
+
+> [!WARNING]
+> Terrain and resource distributions are work-in-progress and are likely to change. These notes are provided only as reference. It is likely that the current implementation has far more or different terrain and resource definitions.
 
 Every tile can contain zero or more resource deposits.
 
@@ -518,6 +526,7 @@ Suggested resource types:
 - Copper.
 - Gold.
 - Wood.
+- Crude Oil
 
 Each deposit contains:
 

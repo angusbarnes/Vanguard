@@ -1,0 +1,29 @@
+# TODO
+NOTE: If you are claude or another LLM agent, please ignore this file. These notes are incomplete and unhelpful.
+
+- purge scheduled events when complete (batch removals)
+- Re-build UI menu's to allow building selection first and placement second
+- Assets in a card style inventory that can be searched. Seperate tab for buildings
+- Levelling for buildings (part of research)
+- Quality system (more produced better quality)
+- MCP server for AI players
+- Resource summary to list top 3 resources, view tab to see full list.
+- On map start with WASD controllable player to get basic first resources
+- Client side renderings of NPC's collecting resources (on demand for you, random when viewing non-owned)
+- by default hide resources unless in a propecting mode (or placing building)
+- research how individual army unit simulations would work and what would need to be changed
+- Alert markers when local storage is full
+- improve graphics
+- simplify data-driven additions for items and resources. Already pretty good, but should be able to specify generation rates and methods in the resource definition
+- overhaul resource distribution methods
+- Custom tilemap (riley can make??)
+- simplify reset command (one liner for full reset)
+- allow forced map regen even (trust admins to use this carefully)
+- Named capitals
+- Company / country registration and selection
+- mine and lumber mill retargetting / maybe mine's can mine 1 resource per level?
+- resource depletion (must last long time for mines) / levelling can allow better extraction / extraction curves work up to peak before slowing down
+Construction locks the whole world	Lock a region instead
+Every player receives the whole map and all building updates	Send only what's near their view
+Hourly auto-collection adds a lot of ledger history	Combine entries, archive old ones
+Live messages pass through PostgreSQL	Move them to Redis or similar
