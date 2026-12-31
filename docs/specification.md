@@ -261,6 +261,7 @@ The workspace packages are:
 
 | Package | Path | Purpose | May depend on |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 26, 30.1, 22 | MVP declared reached; Milestone 9 and the roadmap dropped in favour of goal-by-goal work, its contents moved to the long-term register (owner's decision). Architecture review added. |
 | `@vanguard/shared` | `apps/shared` | Data definitions (terrain, resources, ...), Zod schemas, API/socket types, constants | zod |
 | `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
 | `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
@@ -2765,7 +2766,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.8 Economy and building client (Milestone 3)
 
-- **Top bar:** pinned goods, builders and the game clock (17.18). Administrators get speed and pause controls in the player menu until the Milestone 9 interface.
+- **Top bar:** pinned goods, builders and the game clock (17.18). Administrators get speed and pause controls in the player menu until there is an administration interface.
 - **Building card:** an own building shows construction progress, or its rate, contents and Collect; a capital collects from everything in range. Another player's building shows only its type, owner and construction progress.
 - **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
@@ -3814,7 +3815,7 @@ POST /api/admin/configuration
 
 Every administrative write operation must record the administrator and reason.
 
-**Implementation (Milestone 3).** Only what is needed to test the economy; the rest follows in Milestone 9.
+**Implementation (Milestone 3).** Only what is needed to test the economy; the rest is in the [long-term register](backlog.md).
 
 - `GET` / `PUT /api/admin/clock`: read or change speed and pause.
 - `POST /api/admin/assets/adjust`: add or remove a player's resources and manufactured goods (not units), with a mandatory reason. It is recorded as an `ADMIN_ADJUSTMENT` transaction naming the administrator.
@@ -4187,7 +4188,7 @@ Production must have independent persistent storage and backups.
 
 # 26. Implementation roadmap
 
-Development should proceed in vertical slices, with a playable result at each major milestone.
+The MVP was built in vertical slices, milestones 1 to 8 below, and the owner declared it reached on 2027-01-01. Since then work proceeds goal by goal, as the owner asks for it; there is no roadmap. The milestones are kept as a record. Two points of the definition of done (section 28) are only partly met and are in the [long-term register](backlog.md): territory claims (item 8) and administrator tools (item 21). Priorities for the architecture are in the [architecture review](architecture-review.md).
 
 ## Milestone 1: Project foundation
 
@@ -4396,25 +4397,6 @@ The owner's scope of 2026-12-31: warehouses (8.9), convoys (8.10), trading posts
 ## Between Milestones 8 and 9: Wonders
 
 The owner asked to be surprised with new buildings, not all military. Ten buildings on general abilities (7.2, 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) and nine research projects (11.1). See the [plan](wonders-plan.md). Complete 2026-12-31.
-
-## Milestone 9: Administration and alpha polish
-
-Implement:
-
-- Player administration.
-- Inventory adjustments.
-- World editing.
-- Asset spawning.
-- Battle inspection.
-- Game clock controls.
-- Configuration management.
-- Backup and restore procedures.
-- Logging and error reporting.
-- Territory claims (6.4; moved here by the owner on 2026-12-30).
-
-Acceptance criteria:
-
-The administrator can independently inspect and correct the state of the world without directly modifying database records.
 
 # 27. Future architectural extensions
 
@@ -4662,5 +4644,5 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses.
-- **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). Planned for Milestone 9.
+- **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). In the [long-term register](backlog.md).
 - **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.

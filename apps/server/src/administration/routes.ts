@@ -14,7 +14,7 @@ import { getWorldByKey } from '../world/service';
 
 /**
  * Administration routes needed for testing the economy (spec 22). The full
- * administration API and interface arrive in Milestone 9.
+ * administration API and interface are in docs/backlog.md (T20).
  */
 export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const currentWorld = () => getWorldByKey(ctx.db, ctx.config.WORLD_KEY);

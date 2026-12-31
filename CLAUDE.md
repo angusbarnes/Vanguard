@@ -40,10 +40,11 @@ pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:se
   (`pnpm dev` stalls Vite under the preview harness, though it works in a terminal).
 
 ## Workflow
-- One milestone at a time; ask before starting the next (unless explicitly instructed to complete multiple).
+- Work goes goal by goal, as the owner prompts. There are no milestones; do not start unasked work.
 - Plan first for anything touching the ledger, clock, or battles.
 - Run typecheck and tests before calling anything done. Commit per logical step.
-- Update "Current status" when a milestone completes.
+- Update "Current status" when a goal changes what it says.
+- Tests cover mechanics, not content. Adding or re-pricing a definition that fits the schema must not break a test: never assert the full list of buildings, units or research, and read costs and rates from the definitions.
 - Check the last few git commit messages to see any changes made where you were not a co-author
 - Once your work has been completed, if all tests are passing and there are no merge conflicts or conflicts with uncommited or staged changes, please merge into main branch (if not already working on main)
 
@@ -53,13 +54,13 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 `pnpm assets:placeholder`. Presentation data stays in the client, never in shared definitions.
 
 ## Current status
-Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing), 5 (military movement), 6 (battles) and 7 (capitals, sieges and protection) complete, 2026-12-30; 8 (trading, with farming, housing and the battle depth proposal) complete, 2026-12-31.
+The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
+Architecture findings and suggested priorities: docs/architecture-review.md.
 The logistics and commerce overhaul (warehouses, convoys, trading posts, market, crops and animals; spec 8.7 to 8.10, 9.7, 10.6) is complete, 2026-12-31.
 Ten buildings with general abilities (auras, upkeep, tolls, recovery, sight, exhibits, limits; docs/wonders-plan.md, spec 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) are complete, 2026-12-31.
 The interface was redesigned (docs/ui-plan.md, spec 17.18), 2027-01-01. New screens use the pieces in apps/client/src/ui, and must work at 375 px: check phone and desktop.
 A change that ends or restarts an aura in the database must call `closeSurroundings` first (spec 7.6).
-Changes between milestones are listed in the spec's edit log (section 30).
-Next: Milestone 9 (administration and alpha polish). Write a plan first and ask before starting.
+Changes are listed in the spec's edit log (section 30).
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
 Open questions are tracked in spec 30.1. Anything postponed beyond the MVP goes in docs/backlog.md, the long-term register.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.
