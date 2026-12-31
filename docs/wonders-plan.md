@@ -1,6 +1,6 @@
 # Wonders and curiosities: ten buildings on eight mechanisms
 
-Status: in progress. The owner asked to be surprised with 5 to 10 new buildings, not all military, with
+Status: complete, 2026-12-31. The rules are in the spec (7.2, 7.6, 7.7, 8.11, 8.12, 12.7, 14.13). The owner asked to be surprised with 5 to 10 new buildings, not all military, with
 effects that other buildings can use later.
 
 ## Idea

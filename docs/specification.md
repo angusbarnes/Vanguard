@@ -852,6 +852,34 @@ To let another building house guards, give its definition `garrison: { defensive
 
 To turn another building into a store, a market or a trading post, give its definition the field. No code changes.
 
+### Definitions added with the wonders (2026-12-31)
+
+Ten buildings that change what happens around them. None has code of its own: each is an entry in the definitions that uses the general abilities listed below, which any other building can use too.
+
+| Building | Cost | Build time | Requires | What it does | Health |
+|---|---|---|---|---|---|
+| Apiary | 60 wood | 45 min | A farm | 5 honey an hour (food); farms within 3 tiles grow 25% more | 60 |
+| Power station | 200 iron, 150 copper, 80 wood | 4 h | Electrification | Industry within 4 tiles works 50% faster, for 2 fuel an hour | 200 |
+| Railway station | 250 iron, 150 wood | 3 h | Railways | Convoys are three times as fast between stores that each have one within 3 tiles | 200 |
+| Customs house | 120 wood, 60 iron, 20 gold | 2 h | Customs Law | Takes 5% of foreign convoys within 3 tiles | 200 |
+| Museum | 200 wood, 80 iron, 40 copper, 40 gold | 4 h | One per player | 40 coins a day for each of up to 30 trophies | 250 |
+| Field hospital | 120 wood, 40 iron, 30 copper | 1 h 30 min | Field Medicine | Saves 25% of own soldiers lost within 8 tiles | 150 |
+| Scrapyard | 80 wood, 60 iron | 1 h | Salvage | Makes scrap of 50% of all guns and vehicles lost within 10 tiles: 40 iron and 10 copper each | 150 |
+| Radio tower | 120 iron, 120 copper | 2 h | Radio | Shows what foreign armies, garrisons and convoys within 12 tiles consist of | 100 |
+| Film studio | 200 wood, 60 copper, 30 gold | 3 h | Cinema | Makes inflatable tanks (12.1) | 150 |
+| Clock tower | 3,000 wood, 2,000 iron, 1,500 copper, 500 gold | 2 days | Horology; one in the world | Everything of its owner's is 15% faster | 800 |
+
+| Field | Meaning | Section |
+|---|---|---|
+| `auras` | Raises the production, work speed or convoy speed of own buildings within a radius, or everywhere | 7.6 |
+| `upkeep` | Goods it needs every game hour to do its work | 7.6 |
+| `limit.perPlayer`, `limit.perWorld` | How many may stand | 7.7 |
+| `toll` | A share of the goods of foreign convoys that pass | 8.11 |
+| `exhibits` | Holds trophies and earns an income for each | 8.12 |
+| `reveals` | What its owner learns about others nearby | 12.7 |
+| `recovers` | What it gets back from battles nearby | 14.13 |
+| `tags` | Groups of buildings, for auras | 9.7 |
+
 ### University
 
 Enables research.
@@ -962,6 +990,36 @@ The owner asked for farms, for housing that needs food, and for a new builders' 
 - A farm produces like a mine (8.2) but needs no deposit. What it grows is described in 8.7.
 
 The numbers are in `GAME_CONFIG.population` (`eats` `#food`, `growthPerHour` 10, `declinePerHour` 10, `peoplePerFood` 10) and the building definitions. Two houses therefore need half of the output of one farm with potatoes, and give the first builders' hut after about five hours. The rules are in `packages/game-engine/src/economy/population.ts`; the food eaten leaves the game through the ledger (`CONSUMPTION`, to the system account `consumption`).
+
+## 7.6 Auras and upkeep (2026-12-31)
+
+A building can help others of the same owner. An aura names a `stat`, a percentage, a radius (`null` for everywhere) and, with `on`, the types or tags of building it is for.
+
+| Stat | What it raises |
+|---|---|
+| `production` | The rate and the storage of a producing building (8.5) |
+| `work_speed` | How fast jobs and recruitment go: 50% more speed is two thirds of the time |
+| `convoy_speed` | The speed of convoys, as far as the stores at **both** ends have it (8.10) |
+
+- **Several of the same type do not add up:** the best counts. Different types do. Three apiaries around a farm are therefore wasted, while an apiary and the Clock Tower give 40%.
+- **It stops** while its building is damaged, and at once when that is destroyed or changes hands.
+- **The speed of a job is fixed when it starts,** like everything else about it.
+
+**An aura is an interval in time**, from the completion of its building to the damage that stops it. Production is worked out from elapsed time (8.5), so the engine cuts that time where an aura begins or ends, exactly as it does for research. Nothing has to be written down when an aura begins or ends, and the result does not depend on when the worker runs.
+
+The one danger is a change that makes the database forget such an interval: a repair, destruction, a new owner, or being supplied again after a gap. Before each of these, `closeSurroundings` writes down what the buildings around it have produced. **Whoever adds another change of that kind must call it too.**
+
+**Upkeep.** A building with `upkeep` works only while it is paid for. The hourly run (8.3) takes what it needs for the hour to come, from the same places as the inputs of a factory (8.8), after collection and before people eat. `supplied_from` and `supplied_until` hold the time paid for without a gap. When there is not enough, the building stops at the end of its hour, its owner is told once, and it tries again every hour. A damaged building uses nothing.
+
+Rules: `buildings/auras.ts` in the engine; `buildings/upkeep.ts` and `buildings/surroundings.ts` on the server.
+
+## 7.7 Limits (2026-12-31)
+
+`limit.perPlayer` and `limit.perWorld` say how many of a building may stand, counting those under construction. Refusal: `LIMIT_REACHED`.
+
+- **When only one can stand in the world, everybody is told** where it is when its construction begins and when it is complete (`world.announcement`). That makes a race of it, and then a target.
+- It counts from the first day of construction, so whoever begins first has it. The others can still destroy it and build their own.
+- Requests to build are handled one at a time per world, so two players cannot both get the last one.
 
 # 8. Production, inventory and resource collection
 
@@ -1145,7 +1203,7 @@ Rules: `economy/storage.ts`; server: `apps/server/src/logistics/`.
 
 Goods travel between **stores**: warehouses, and capitals, which stand for the main inventory. Nobody builds or owns a convoy as a unit. One appears when goods are sent, by a player or by a trade (10.5), and disappears when it arrives.
 
-- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. A player can have 10 of their own on the way at a time; deliveries of trades and plunder do not count.
+- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. Railways add 10%, and railway stations at both ends make it three times as fast (7.6). The speed is fixed when it leaves. A player can have 10 of their own on the way at a time; deliveries of trades and plunder do not count.
 - **It cannot be recalled or redirected** by its owner. If its store is destroyed or changes hands, it turns to the owner's nearest other store. Without any, the goods reach the main inventory at once.
 - **Everybody sees convoys** and how much each carries. What it carries and what it is for is known to its owner only.
 
@@ -1161,6 +1219,25 @@ Goods travel between **stores**: warehouses, and capitals, which stand for the m
 **Convoys are part of the military simulation** (`military/convoys.ts`, 13.2), because raids, arrivals and battles must happen in the right order, however late the worker is. The goods are in an asset account of the convoy, so the ledger always says where they are.
 
 All numbers are in `GAME_CONFIG.convoy`.
+
+## 8.11 Tolls (2026-12-31)
+
+A building with a `toll` keeps a share of every good that a foreign convoy carries when it comes within the radius. The Customs House takes 5% within 3 tiles, rounded down for each good, so small loads pass free.
+
+- **Each player takes one toll from a convoy**, at the first of their buildings that it passes. A row of customs houses gains nothing, but those of several players do add up. The convoy remembers whom it has paid (`tolled_by`).
+- **Trophies are not taxed**, and neither are deliveries between the two parties of a trade.
+- The goods stay in the building until they are collected, like production (8.3, 8.4). They are recorded as `TOLL`.
+- It works without an army and does no harm to peace: no truce is broken and no battle begins. The remedy is another route, or a siege.
+- Tolls are part of the military simulation, in order with raids and arrivals. At the same moment a toll comes before a raid.
+
+## 8.12 Exhibitions (2026-12-31)
+
+A building with `exhibits` holds trophies (14.7) and earns `incomePerDayEach` for each: in a Museum 40 coins a day, for up to 30 of them.
+
+- **The income** is paid hourly to the main inventory like that of a capital (8.6), for the trophies that are there at the time. Damage stops it.
+- **Trophies are brought and taken by hand** while a capital reaches the museum, as with a warehouse (8.9). It takes no goods, and convoys do not go there.
+- **Whoever destroys it takes them all.** Trophies in a warehouse go back to their owner, but on display they are what the attacker has come for. This is the price of the income, and the first way for a trophy to change hands by force.
+- One per player, so that the risk cannot be spread.
 
 # 9. Asset and ownership system
 
@@ -1340,12 +1417,13 @@ A tag is a category of goods, so that several can satisfy the same need. Tags ar
 
 | Tag | Goods |
 |---|---|
-| `food` | Rations, potatoes, fish, eggs, chicken, steak |
+| `food` | Rations, potatoes, fish, eggs, chicken, steak, honey |
 | `animal_feed` | Wheat, corn |
 
 - **Wherever goods are asked for**, a tag can be written instead of an asset id, with a `#` in front: `{ '#animal_feed': 10 }`. That covers the inputs of recipes and what people eat. Only needs can be tags; what is made, moved or traded is always a definite asset.
 - **Any mixture will do**, taken in the order of 8.8. Needs for a definite asset are met before tags, so that `#food` does not take eggs that the same recipe asks for by name.
 - **Checked at start-up:** unknown tags, tags that nothing has, and recipes that make a tag are refused.
+- **Types of building can have tags too:** `agriculture` (farm) and `industry` (factory, refinery, film studio). Auras use them (7.6), but nothing can ask for a building as a good.
 - To add a kind of food, give it `tags: ['food']`. People eat it, houses are supplied with it, and the menus list it.
 
 Rules: `economy/needs.ts`.
@@ -1563,6 +1641,20 @@ Avoid a complicated research tree.
 
 A research definition can now change fighting as well as production: `digInMinutes`, `rangeBonus`, `supplyCapacityPercent` and `defenceBonusPercent`.
 
+**Research added with the wonders (2026-12-31).** Each opens a building of 7.2.
+
+| Research | Points | Requires | Gives |
+|---|---|---|---|
+| Electrification | 80 | Petrochemicals | Power station |
+| Railways | 80 | Military Logistics | Railway station; convoys 10% faster (`convoySpeedPercent`) |
+| Customs Law | 40 | – | Customs house |
+| Field Medicine | 50 | – | Field hospital |
+| Antibiotics | 120 | Field Medicine | Hospitals save 15% more (`recoveryPercent`) |
+| Salvage | 40 | – | Scrapyard |
+| Radio | 80 | Electrification | Radio tower |
+| Cinema | 60 | – | Film studio |
+| Horology | 200 | Advanced Manufacturing, Electrification | Clock tower |
+
 ## 11.2 Manufacturing
 
 Factories execute recipes.
@@ -1668,6 +1760,7 @@ Unit definitions are shared between the asset and combat systems.
 | Tank | armoured, front | 24 / 30 | 60 | 25 | 0.7 | 8 | | Breakthrough |
 | Field artillery | soft, rear | 30 / 8 | 15 | 1 | 0.6 | 10 | Range 4 | Ranged support |
 | Siege howitzer | soft, rear | 6 / 4 | 20 | 1 | 0.4 | 30 | Range 5 | Destroys buildings |
+| Inflatable tank | armoured, front | 0 / 0 | 6 | 0 | 1.5 | 0 | Looks like a tank; draws fire (12.7) | Bluff |
 
 Before the rebalance cavalry was simply a worse infantry and composition did not matter. The tank's siege power fell from 12 to 8, so that engineers and artillery are the siege specialists.
 
@@ -1859,6 +1952,21 @@ A movement order is always server-authoritative.
 - It is carried out by the military simulation, so it happens at the right game time however late the worker is.
 - If the building is gone when the army gets there, it stands where it is.
 - In a battle, choosing a rival's building is an ordinary retreat to that place.
+
+## 12.7 Sight and decoys (2026-12-31)
+
+Everybody sees where armies and convoys are, and how large. What they consist of is private, unless a building with `reveals` is close: the Radio Tower tells its owner about foreign armies, garrisons and cargo within 12 tiles.
+
+- **Only while it lasts.** Nothing is remembered: what leaves the radius is unknown again.
+- **A question of its own** (`GET /api/intelligence`, 20.12). Public views stay the same for everybody, which keeps world events simple, and the client asks again every 10 seconds while the player has a tower.
+
+**Decoys.** A unit with `appearsAs` is shown as another unit to everybody who only looks from outside. An Inflatable Tank counts as a tank to a radio tower.
+
+- **It is found out when the shooting starts:** those who take part in a battle see the real units.
+- **It draws fire.** `drawsFire` multiplies a unit's share of the enemy's fire. That of an Inflatable Tank counts eightfold, so a few of them protect the real tanks beside them for a round or two.
+- It has no attack, carries no plunder, and is worth nothing to a scrapyard.
+
+Rules: `military/sight.ts`; fire in `military/combat.ts`.
 
 # 13. Battle formation and proximity detection
 
@@ -2183,7 +2291,7 @@ Every victory brings a trophy: a Victory Medal, a Victory Cup or a Captured Stan
 - **Who gets one:** each player on the winning side with an army still there at the end. Allies get one each, of the same kind. Players whose armies retreated or were destroyed get none, and neither does anyone when both sides perish.
 - **Only for real battles.** Each side must have had at least 5 units (`battle.trophyMinimumForce`) *at one time*. `largestForces` works this out from the stored rounds: those who fought a round are those left after it plus those lost in it. Adding up everybody who ever arrived would let players feed in soldiers one by one. Victors of a smaller battle are told why they get nothing.
 - **What it records:** the battle's id and name, the place, the time, and a sentence such as "Alice defeated Bob in 12 rounds, with 40 units against 12. They lost 2 and 12." This is fixed when it is awarded. If a player is renamed later, the trophy keeps the old name.
-- It has no effect on the game. It is an asset like any other (9.1), awarded in a `TROPHY` transaction from the `battle` system account, in the same database transaction that ends the battle.
+- It earns coins in a museum (8.12), and has no other effect on the game. It is an asset like any other (9.1), awarded in a `TROPHY` transaction from the `battle` system account, in the same database transaction that ends the battle.
 
 ## 14.8 Matchups
 
@@ -2258,6 +2366,23 @@ One setting per army, chosen in advance, so that it works for a player who is of
 | Hold | -25% | -25% | Retreat losses doubled |
 
 Assault digs an enemy out; hold buys time for reinforcements at the price of a harder escape.
+
+## 14.13 Recovery (2026-12-31)
+
+A building with `recovers` gets part of the losses of a battle back, if the battle is within its radius.
+
+| Building | Whose losses | Which | What comes back |
+|---|---|---|---|
+| Field Hospital | Its owner's | Soldiers | 25% of them (40% with Antibiotics), as units inside it |
+| Scrapyard | Anybody's | Guns and vehicles (`capturable`) | 40 iron and 10 copper for 50% of them |
+
+- **The wounded do not return to the battle.** They wait in the hospital until they are moved to a garrison (12.2).
+- **Counted over the whole battle.** A round often costs one or two soldiers, and a quarter of that is nothing. So each round brings what is due for all losses so far, less what has come already.
+- **The nearest one gets them.** Several do not add up.
+- **Losses of a retreat count as well,** but a building that falls takes with it what is inside.
+- In the ledger the wounded go from the account of the army to that of the hospital, in the same `BATTLE_LOSSES` transaction as the dead. Scrap comes from the `battle` system account, where the wrecks have gone.
+
+Rules: `military/recovery.ts`.
 
 # 15. Retreat and pursuit
 
@@ -2724,6 +2849,14 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Market panel:** prices, stock and holdings, and an order form that lists every store with what it has. The client works out the total with the same rules as the server.
 - **Trade panel:** open listings of other players, "Anyone" as the recipient, and the store on each side.
 - **Tags in recipes** show as the picture of their first member with the name of the tag; the tooltip lists what counts.
+
+## 17.17 Abilities of buildings (2026-12-31)
+
+- **Abilities describe themselves** (`game/abilities.ts`): the build menu and the building panel derive their lines from the definition, so a new building with a new mixture of abilities needs no work in the client except a picture.
+- **A building lists the help it gets**, such as "+25% production (Apiary)", but only help that makes a difference to it. Durations and rates include it.
+- **The circle of a selected building** shows how far its ability reaches.
+- **What a radio tower hears** appears in the panels of foreign armies, garrisons and convoys, and says where it comes from.
+- The museum has forms to put trophies on display and to take them back.
 
 # 18. Database design
 
@@ -3269,6 +3402,10 @@ The market has no table. Its stock is the balances of one account of type `MARKE
 
 `pnpm ledger:verify` also checks that travelling convoys carry something and others are empty.
 
+## 18.12 Wonders (2026-12-31)
+
+Migration `0027_wonders` adds `supplied_from` and `supplied_until` to `buildings` (7.6) and `tolled_by` to `convoys` (8.11). Auras, limits, recovery and sight need no columns: they are worked out from the definitions and from where things are.
+
 # 19. Background processing and event scheduler
 
 ## 19.1 General approach
@@ -3650,6 +3787,12 @@ Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`,
 
 Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`.
 
+## 20.12 Intelligence (2026-12-31)
+
+`GET /api/intelligence` returns what the player's own working radio towers hear at this moment (12.7): `armies` and `garrisons` (units by army or building id) and `convoys` (goods by convoy id). All are empty for a player without one.
+
+Own buildings also list `boosts` (the auras that help them now) and `supplied` (7.6). `POST /api/buildings/:id/stock` also takes museums, with `TROPHIES_ONLY` for goods, and the name route takes them too. Building refuses with `LIMIT_REACHED` (7.7).
+
 # 21. Real-time communication
 
 Socket.IO will be used for events that players should receive without refreshing the application.
@@ -3722,6 +3865,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
 
 **Logistics overhaul.** World events `world.convoy.changed` (the public view of a convoy) and `world.convoy.removed`, `world.trade.changed` (an open listing appeared or closed), and `world.market.changed` (a commodity's new stock and prices). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
+
+**Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
 # 22. Administration and debugging
 
@@ -4194,6 +4339,10 @@ Players can securely trade resources, military assets and buildings without losi
 
 The owner's scope of 2026-12-31: warehouses (8.9), convoys (8.10), trading posts and listings (10), a commodities market (10.6), continuous factories (11.2), crops and animals (8.7), and tags (9.7). See the [plan](logistics-plan.md). Complete 2026-12-31.
 
+## Between Milestones 8 and 9: Wonders
+
+The owner asked to be surprised with new buildings, not all military. Ten buildings on general abilities (7.2, 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) and nine research projects (11.1). See the [plan](wonders-plan.md). Complete 2026-12-31.
+
 ## Milestone 9: Administration and alpha polish
 
 Implement:
@@ -4342,6 +4491,9 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-31 | After M8 | 7.2, 7.6, 7.7, 9.7, 11.1, 18.12 | Ten new buildings and nine research projects; auras, upkeep, limits and tags on buildings (owner's request, design by Claude). |
+| 2026-12-31 | After M8 | 8.10 to 8.12, 14.7, 20.3 | Railways, tolls on convoys, and museums that earn coins with trophies. |
+| 2026-12-31 | After M8 | 12.1, 12.7, 14.13, 17.17, 20.12, 21 | Radio towers, decoys, hospitals and scrapyards; how the client describes abilities. |
 | 2026-12-31 | After M8 | 8.7, 7.2, 7.5, 9.7, 11.2 | Crops, sunflowers, chicken and cow farms, fisheries; tags, so that several goods meet one need (owner's scope). |
 | 2026-12-31 | After M8 | 8.1, 8.3, 8.8, 8.9, 14.9 | Warehouses: storage, collecting before capitals, supplying buildings and armies, paying from them (owner's scope). |
 | 2026-12-31 | After M8 | 8.10, 2.2, 18.5, 18.11, 20.10, 27.3 | Convoys between stores, and raids on them (owner's scope). |
@@ -4440,6 +4592,9 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **"The convoy is not needed" (8.10).** The owner's brief says this about convoys. Claude read it as: a player does not have to build or own a convoy to send goods. If it meant that trades should also work without the journey, delivery can be made instant in `trade/delivery.ts`.
 - **Logistics rules chosen without review (8.7 to 8.10).** Claude decided these: goods move by hand only near a capital; costs are paid from warehouses anywhere; a raid takes part of a convoy rather than all of it; convoys cannot be recalled.
 - **Market rules chosen without review (10.6).** Claude decided these: coins as a new currency; orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
+- **Wonders chosen without review (7.6 to 8.12, 12.7, 14.13).** Claude decided these: auras of one type do not add up; tolls cannot be avoided except by another route; museums lose all their trophies when they fall; the only Clock Tower goes to whoever begins it first, not whoever finishes.
+- **Limits and trade (7.7).** Somebody who is given a second museum in a trade may keep both. Should the limit apply to trades as well?
+- **Decoys and trophies (14.7).** Inflatable tanks count towards the 5 units a side needs for a trophy, so two friends could stage battles with them. Should they be left out?
 - **Trading posts of existing players (10.3).** Players who had a bank for trading now need a trading post as well. Should they be given one?
 - **Trade rules chosen without review (10).** Claude decided these: a building on offer still works for its seller; trophies cannot be asked for; units march with safe conduct against the other party only.
 - **Ammunition at the start (14.9).** The starting grant has none, so early battles are fought at 40% strength and take much longer. Should new players be given some?

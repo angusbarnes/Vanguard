@@ -54,6 +54,8 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 ## Current status
 Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing), 5 (military movement), 6 (battles) and 7 (capitals, sieges and protection) complete, 2026-12-30; 8 (trading, with farming, housing and the battle depth proposal) complete, 2026-12-31.
 The logistics and commerce overhaul (warehouses, convoys, trading posts, market, crops and animals; spec 8.7 to 8.10, 9.7, 10.6) is complete, 2026-12-31.
+Ten buildings with general abilities (auras, upkeep, tolls, recovery, sight, exhibits, limits; docs/wonders-plan.md, spec 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) are complete, 2026-12-31.
+A change that ends or restarts an aura in the database must call `closeSurroundings` first (spec 7.6).
 Changes between milestones are listed in the spec's edit log (section 30).
 Next: Milestone 9 (administration and alpha polish). Write a plan first and ask before starting.
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
