@@ -114,6 +114,8 @@ const withPrivateOf = (army: Army, known: Army | undefined): Army =>
         pursuingArmyId: known.pursuingArmyId,
         joiningBattleId: known.joiningBattleId,
         safeConductFrom: known.safeConductFrom,
+        raidingConvoyId: known.raidingConvoyId,
+        raiding: known.raiding,
         target: known.target,
       }
     : army;

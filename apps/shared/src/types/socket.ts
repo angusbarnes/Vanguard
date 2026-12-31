@@ -2,6 +2,7 @@ import type { Army } from '../schemas/armies';
 import type { AssetBalances } from '../schemas/assets';
 import type { CurrentPlayer } from '../schemas/auth';
 import type { PublicBuilding } from '../schemas/buildings';
+import type { Convoy } from '../schemas/convoys';
 import type { ClockState } from '../schemas/clock';
 import type { Preferences } from '../schemas/preferences';
 
@@ -32,6 +33,10 @@ export interface WorldBuildingRemovedPayload {
 
 export interface WorldArmyRemovedPayload {
   armyId: string;
+}
+
+export interface WorldConvoyRemovedPayload {
+  convoyId: string;
 }
 
 /** Tells everyone to reload a battle that began, changed or ended. */
@@ -87,6 +92,10 @@ export interface ServerToClientEvents {
   'world.army.changed': (payload: Army) => void;
   /** The army was disbanded or destroyed. */
   'world.army.removed': (payload: WorldArmyRemovedPayload) => void;
+  /** A convoy set out, turned or was raided. What it carries is left out: the owner reloads. */
+  'world.convoy.changed': (payload: Convoy) => void;
+  /** It has arrived, or nothing is left of it. */
+  'world.convoy.removed': (payload: WorldConvoyRemovedPayload) => void;
   'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
 }
 

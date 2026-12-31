@@ -23,6 +23,7 @@ export * from './schemas/buildings';
 export * from './schemas/research';
 export * from './schemas/armies';
 export * from './schemas/battles';
+export * from './schemas/convoys';
 export * from './schemas/trades';
 export * from './schemas/world';
 

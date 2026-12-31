@@ -30,6 +30,8 @@ export const accountTypeEnum = pgEnum('account_type', [
   'BUILDING',
   'ARMY',
   'ESCROW',
+  'CONVOY',
+  'MARKET',
   'SYSTEM',
 ]);
 export const assetInstanceStatusEnum = pgEnum('asset_instance_status', ['active', 'destroyed']);

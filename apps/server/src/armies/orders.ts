@@ -9,6 +9,7 @@ import {
   orderBombardment,
   positionAt,
   pursue,
+  pursueConvoy,
   sendToBuilding,
   standingAt,
   strikeDamage,
@@ -274,6 +275,43 @@ export async function pursueArmy(
       throw new AppError(409, 'OWN_ARMY', 'Choose an army of another player.');
     }
     pursue(simulation, state, army, target, now);
+  });
+}
+
+/** Sends an army after another player's convoy, to raid it where they meet (spec 8.10). */
+export async function raidConvoy(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  convoyId: string,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    const { simulation, state, now } = military;
+    refuseInBattle(military, army);
+    const convoy = state.convoys.get(convoyId);
+    if (!convoy) throw new AppError(404, 'CONVOY_NOT_FOUND', 'That convoy is no longer there.');
+    if (convoy.ownerId === playerId) {
+      throw new AppError(409, 'OWN_CONVOY', 'Choose a convoy of another player.');
+    }
+    if (convoy.safeFrom === playerId) {
+      throw new AppError(409, 'TRADE_CONVOY', 'It delivers what you have traded yourself.');
+    }
+    pursueConvoy(simulation, state, army, convoy, now);
+  });
+}
+
+/** Whether an army raids every convoy of others that comes close. */
+export async function setRaiding(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  raiding: boolean,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    army.raiding = raiding;
+    military.state.changedArmies.add(army.id);
   });
 }
 

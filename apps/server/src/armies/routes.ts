@@ -7,7 +7,9 @@ import {
   moveArmyRequestSchema,
   nameArmyRequestSchema,
   pursueArmyRequestSchema,
+  raidConvoyRequestSchema,
   setArmyStanceRequestSchema,
+  setRaidingRequestSchema,
   transferArmyUnitsRequestSchema,
   type ArmyListResponse,
   type ArmyResponse,
@@ -24,6 +26,8 @@ import {
   listArmies,
   moveArmy,
   pursueArmy,
+  raidConvoy,
+  setRaiding,
   setStance,
   stationArmy,
   stopArmy,
@@ -103,6 +107,20 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const { id } = parseInput(armyIdParamsSchema, request.params);
     const { target } = parseInput(bombardArmyRequestSchema, request.body);
     return { army: await bombardArmy(ctx, await currentWorld(), player.id, id, target) };
+  });
+
+  app.post('/api/armies/:id/raid', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { convoyId } = parseInput(raidConvoyRequestSchema, request.body);
+    return { army: await raidConvoy(ctx, await currentWorld(), player.id, id, convoyId) };
+  });
+
+  app.post('/api/armies/:id/raiding', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { raiding } = parseInput(setRaidingRequestSchema, request.body);
+    return { army: await setRaiding(ctx, await currentWorld(), player.id, id, raiding) };
   });
 
   app.post('/api/armies/:id/stop', async (request): Promise<ArmyResponse> => {

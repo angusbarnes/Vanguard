@@ -53,8 +53,10 @@ beforeEach(() => {
     research: new Map(),
     stores: new Map(),
     depots: new Map(),
+    convoys: new Map(),
     changedArmies: new Set(),
     changedBattles: new Set(),
+    changedConvoys: new Set(),
     changedBuildings: new Set(),
   };
 });

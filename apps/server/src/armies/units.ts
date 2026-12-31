@@ -198,6 +198,7 @@ async function insertArmy(
     engageableFrom: new Date(source.army?.engageableFrom ?? military.now),
     victoryBattleId: source.army?.victoryBattleId ?? null,
     stance: source.army?.stance ?? 'standard',
+    raiding: source.army?.raiding ?? false,
   });
   const army = toArmyState({
     army: record,

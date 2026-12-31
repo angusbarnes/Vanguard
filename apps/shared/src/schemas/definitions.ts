@@ -433,6 +433,19 @@ export const gameConfigSchema = z.object({
     /** Part of a destroyed army's supplies that its destroyer takes. */
     capturedShare: z.number().min(0).max(1),
   }),
+  /** Goods on their way between stores (spec 8.10). */
+  convoy: z.object({
+    /** Tiles per game hour, whatever it carries. */
+    speed: z.number().positive(),
+    /** How many a player can send at once. Trades and plunder do not count. */
+    maxPerPlayer: z.number().int().positive(),
+    /** An army raids a convoy from this many tiles away. */
+    raidRange: z.number().positive(),
+    /** How many goods each unit of an army can carry off in a raid. */
+    plunderPerUnit: z.number().int().positive(),
+    /** Game time after a raid in which neither the convoy nor the plunder can be raided. */
+    raidPauseMinutes: z.number().positive(),
+  }),
   /** Trade offers (spec 10). */
   trade: z.object({
     /** Open offers that one player can have at once. */

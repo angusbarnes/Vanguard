@@ -65,11 +65,14 @@ export const createArmyAccount = (tx: Transaction, worldId: string) =>
 export const createEscrowAccount = (tx: Transaction, worldId: string) =>
   createHolderAccount(tx, worldId, 'ESCROW');
 
-/** An account that belongs to whoever owns the building, army or offer it was made for. */
+export const createConvoyAccount = (tx: Transaction, worldId: string) =>
+  createHolderAccount(tx, worldId, 'CONVOY');
+
+/** An account that belongs to whoever owns the building, army, offer or convoy it was made for. */
 async function createHolderAccount(
   tx: Transaction,
   worldId: string,
-  accountType: 'BUILDING' | 'ARMY' | 'ESCROW',
+  accountType: 'BUILDING' | 'ARMY' | 'ESCROW' | 'CONVOY',
 ): Promise<string> {
   const [account] = await tx
     .insert(assetAccounts)

@@ -6,6 +6,7 @@ import {
   battleRounds,
   battles,
   buildings,
+  convoys,
   worldTiles,
   worlds,
   type BattleParticipantRow,
@@ -55,6 +56,13 @@ import { finishRepairs, nextRepairEnd } from '../buildings/damage';
 import { resumeProduction } from '../buildings/jobs';
 import { loadBuildings, loadCurrentJobs } from '../buildings/records';
 import type { GameContext } from '../context';
+import {
+  loadConvoys,
+  loadConvoyStates,
+  recordConvoy,
+  storeConvoys,
+  type ConvoyRecord,
+} from '../logistics/convoy-records';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
@@ -84,6 +92,7 @@ export interface Military {
   state: MilitaryState;
   /** What the simulation does not need to know: names, numbers and accounts. */
   records: Map<string, ArmyRecord>;
+  convoyRecords: Map<string, ConvoyRecord>;
   /**
    * The supplies as the ledger has them. The simulation moves them about in its
    * state; what differs is posted after each run.
@@ -198,6 +207,7 @@ async function loadMilitary(
     ]),
   ];
   const research = await loadResearch(ctx.definitions, tx, worldId, owners);
+  const convoyRecords = await loadConvoys(tx, eq(convoys.worldId, worldId));
   return {
     now,
     worldId,
@@ -215,11 +225,14 @@ async function loadMilitary(
       research: new Map(owners.map((id) => [id, knownCompletions(research.get(id))])),
       stores: new Map(),
       depots: new Map(),
+      convoys: await loadConvoyStates(tx, convoyRecords),
       changedArmies: new Set(),
       changedBattles: new Set(),
+      changedConvoys: new Set(),
       changedBuildings: new Set(),
     },
     records: new Map(loaded.map(({ army }) => [army.id, army])),
+    convoyRecords: new Map(convoyRecords.map((c) => [c.id, c])),
     posted: {
       armies: new Map(loaded.map(({ army, supplies }) => [army.id, supplies])),
       stores: new Map(),
@@ -429,8 +442,28 @@ async function catchUpWithRepairs(
   await catchUp(ctx, tx, military, now);
 }
 
-/** Lets the simulation run up to a moment, and stores everything that changed. */
+/**
+ * Lets the simulation run up to a moment. It stops whenever a convoy is due, so
+ * that what has arrived is there for whatever happens after that.
+ */
 async function catchUp(
+  ctx: GameContext,
+  tx: Transaction,
+  military: Military,
+  until: number,
+): Promise<void> {
+  const { state } = military;
+  for (;;) {
+    const arrivals = [...state.convoys.values()].map((c) => c.leg.arrivalAt);
+    const next = Math.max(state.now, Math.min(...arrivals));
+    if (next >= until) break;
+    await runUntil(ctx, tx, military, next);
+  }
+  await runUntil(ctx, tx, military, until);
+}
+
+/** One run of the simulation, after which everything that changed is stored. */
+async function runUntil(
   ctx: GameContext,
   tx: Transaction,
   military: Military,
@@ -453,6 +486,11 @@ async function catchUp(
       case 'bombardment_ended':
         await recordFire(ctx, tx, military, occurrence);
         break;
+      case 'convoy_arrived':
+      case 'convoy_redirected':
+      case 'convoy_raided':
+        await recordConvoy(ctx, tx, military, occurrence);
+        break;
       default:
         if ('buildingId' in occurrence) await recordAtBuilding(ctx, tx, military, occurrence);
         else await record(tx, military, occurrence);
@@ -460,7 +498,9 @@ async function catchUp(
   }
   await storeArmies(tx, military);
   await storeGuns(tx, military);
+  await storeConvoys(tx, military);
   state.changedArmies.clear();
+  state.changedConvoys.clear();
   state.changedBattles.clear();
   state.changedBuildings.clear();
 }
@@ -557,6 +597,8 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       bombard: army.bombard,
       nextBombardAt: toDate(army.nextBombardAt),
       safeConductPlayerId: army.safeConduct,
+      targetConvoyId: army.convoy,
+      raiding: army.raiding,
     };
     await tx.update(armies).set(columns).where(eq(armies.id, id));
     Object.assign(record, columns);
@@ -587,6 +629,7 @@ const NO_ORDERS = {
   bombard: null,
   nextBombardAt: null,
   safeConductPlayerId: null,
+  targetConvoyId: null,
 };
 
 type BattleOccurrence = Extract<MilitaryOccurrence, { battleId: string }>;
@@ -713,6 +756,8 @@ export const toArmyState = ({
   bombard: army.bombard,
   nextBombardAt: army.nextBombardAt?.getTime() ?? null,
   safeConduct: army.safeConductPlayerId,
+  convoy: army.targetConvoyId,
+  raiding: army.raiding,
   leg: legOf(army),
   battleId: army.battleId,
   engageableFrom: army.engageableFrom.getTime(),

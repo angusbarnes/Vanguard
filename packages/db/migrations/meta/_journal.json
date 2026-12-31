@@ -176,6 +176,13 @@
       "when": 1798696677291,
       "tag": "0024_warehouses",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798697246915,
+      "tag": "0025_convoys",
+      "breakpoints": true
     }
   ]
 }

@@ -11,3 +11,4 @@ export * from './jobs';
 export * from './armies';
 export * from './battles';
 export * from './trade';
+export * from './convoys';

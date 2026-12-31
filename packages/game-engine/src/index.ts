@@ -30,6 +30,7 @@ export * from './military/forces';
 export * from './military/names';
 export * from './military/simulation';
 export * from './military/fire';
+export * from './military/convoys';
 export * from './buildings/placement';
 export * from './buildings/range';
 export * from './buildings/damage';

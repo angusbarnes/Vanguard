@@ -4,7 +4,15 @@ import { definitionIdSchema } from './definitions';
 /** Asset API contracts (spec 20.4). */
 
 export const assetClassSchema = z.enum(['fungible', 'unique']);
-export const accountTypeSchema = z.enum(['PLAYER', 'BUILDING', 'ARMY', 'ESCROW', 'SYSTEM']);
+export const accountTypeSchema = z.enum([
+  'PLAYER',
+  'BUILDING',
+  'ARMY',
+  'ESCROW',
+  'CONVOY',
+  'MARKET',
+  'SYSTEM',
+]);
 
 /** Quantity held per fungible asset id. Assets that were never held may be missing. */
 export const assetBalancesSchema = z.record(z.string(), z.number().int().nonnegative());

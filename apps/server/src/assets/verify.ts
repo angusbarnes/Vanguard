@@ -72,6 +72,15 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
              or exists (select 1 from production_jobs j
                         where j.building_id = b.id and j.status = 'in_progress'))`,
     sql`
+      select 'convoy ' || c.id || ' is ' || c.status || ' but '
+             || (case when c.status = 'travelling' then 'empty' else 'still holds something' end)
+             as problem
+      from convoys c
+      where (c.status = 'travelling')
+        <> (exists (select 1 from asset_balances v
+                    where v.account_id = c.inventory_account_id and v.quantity > 0)
+            or exists (select 1 from asset_instances i where i.account_id = c.inventory_account_id))`,
+    sql`
       select 'army ' || r.id || ' is ' || r.status || ' but holds '
              || coalesce(sum(b.quantity) filter (where d.category = 'unit'), 0) || ' units' as problem
       from armies r

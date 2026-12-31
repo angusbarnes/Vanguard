@@ -78,6 +78,9 @@ export const armySchema = z.object({
    * until it arrives or is given another order (spec 10.5).
    */
   safeConductFrom: z.string().uuid().nullable(),
+  /** The convoy it is sent to raid, and whether it raids all that come close. */
+  raidingConvoyId: z.string().uuid().nullable(),
+  raiding: z.boolean().nullable(),
 });
 
 export const armyListResponseSchema = z.object({ armies: z.array(armySchema) });

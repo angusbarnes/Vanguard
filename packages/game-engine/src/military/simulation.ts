@@ -16,6 +16,7 @@ import {
 } from './combat';
 import { nameBattle, roundLuck } from './fate';
 import { firstContact, interceptLeg, leavesCircleAt } from './encounters';
+import { considerConvoys, type ConvoyOccurrence, type ConvoyState } from './convoys';
 import { considerFire } from './fire';
 import {
   armySpeed,
@@ -96,6 +97,10 @@ export interface ArmyState {
    * trade, whose armies and buildings leave it alone. The next order ends it.
    */
   safeConduct: string | null;
+  /** The convoy it is sent to raid. */
+  convoy: string | null;
+  /** Whether it raids every convoy of others that comes close. Stays until it is changed. */
+  raiding: boolean;
 }
 
 /** An army as it is when it comes into being: standing, unhurt, with empty wagons. */
@@ -116,6 +121,8 @@ export const newArmy = (
   bombard: null,
   nextBombardAt: null,
   safeConduct: null,
+  convoy: null,
+  raiding: false,
   ...army,
 });
 
@@ -186,6 +193,8 @@ export interface MilitaryState {
   battles: Map<string, BattleState>;
   /** All that stand. Destroyed ones are taken out. */
   buildings: Map<string, BuildingState>;
+  /** Those on their way. */
+  convoys: Map<string, ConvoyState>;
   /** The moment up to which everything has happened. Nothing can happen before it. */
   now: number;
   /** Completed research by player. */
@@ -197,6 +206,7 @@ export interface MilitaryState {
   /** Ids of what changed, for the caller to store. */
   changedArmies: Set<string>;
   changedBattles: Set<string>;
+  changedConvoys: Set<string>;
   /** Buildings whose guns have fired. */
   changedBuildings: Set<string>;
 }
@@ -244,6 +254,7 @@ export type MilitaryOccurrence = { at: number } & (
   | BattleOccurrence
   | BuildingOccurrence
   | FireOccurrence
+  | ConvoyOccurrence
   | { type: 'bombardment_ended'; armyId: string }
 );
 
@@ -297,7 +308,7 @@ export function changeCourse(
   army: ArmyState,
   now: number,
   order: { leg: MovementLeg } & Partial<
-    Pick<ArmyState, 'pursuing' | 'joining' | 'target' | 'bombard'>
+    Pick<ArmyState, 'pursuing' | 'joining' | 'target' | 'bombard' | 'convoy'>
   >,
 ): void {
   partFromAllies(ctx, army, now);
@@ -323,6 +334,7 @@ export function changeCourse(
   army.bombard = order.bombard ?? null;
   army.nextBombardAt = null;
   army.safeConduct = null;
+  army.convoy = order.convoy ?? null;
   state.changedArmies.add(army.id);
   adjustPursuers(ctx, state, army, now);
 }
@@ -385,7 +397,7 @@ export function marchLeg(
 }
 
 /** How fast an army sets out: it loads what it can first. */
-function speedOf(
+export function speedOf(
   ctx: SimulationContext,
   state: MilitaryState,
   army: ArmyState,
@@ -575,7 +587,9 @@ interface Upcoming {
 /**
  * Leaving comes before arriving, and arriving before the round, so newcomers
  * fight in it. Buildings come after armies: units that have just come out fight
- * before they would go back in, and before anyone strikes the building.
+ * before they would go back in, and before anyone strikes the building. Convoys
+ * come last: an escort is fought before its convoy is raided, and one that has
+ * just arrived is safe.
  */
 export const RANK = {
   leave: 0,
@@ -585,7 +599,9 @@ export const RANK = {
   guns: 4,
   bombard: 5,
   building: 6,
-  round: 7,
+  deliver: 7,
+  raid: 8,
+  round: 9,
 } as const;
 
 /** Offers something that could happen next; the earliest of them does. */
@@ -689,6 +705,7 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
     }
   }
   considerFire(ctx, state, consider);
+  considerConvoys(ctx, state, consider);
   return next;
 }
 
