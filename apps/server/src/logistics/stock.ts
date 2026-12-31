@@ -6,9 +6,11 @@ import {
   instanceTransferEntries,
   isWarehouse,
   isWithinRadius,
+  serviceRadius,
   transferEntries,
   type DefinitionRegistry,
   type JournalEntry,
+  type StoreService,
 } from '@vanguard/game-engine';
 import type {
   BuildingCommandResponse,
@@ -87,6 +89,13 @@ export async function setLogistics(
 ): Promise<OwnedBuilding> {
   return runInWorld(ctx, world.id, async (tx, now) => {
     const building = await requireWarehouse(ctx, tx, playerId, buildingId);
+    const refuse = (service: StoreService, verb: string) => {
+      if (serviceRadius(ctx.definitions, building.buildingType, service) !== null) return;
+      const name = buildingName(ctx, building).toLowerCase();
+      throw new AppError(409, 'NOT_AUTOMATIC', `A ${name} does not ${verb} by itself.`);
+    };
+    if (autoCollect) refuse('collects', 'collect');
+    if (autoSupply) refuse('supplies', 'supply');
     await tx
       .update(buildings)
       .set({

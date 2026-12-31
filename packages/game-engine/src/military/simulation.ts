@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '../clock/game-clock';
 import { spoilsOf, strikeDamage } from '../buildings/damage';
 import type { DefinitionRegistry } from '../definitions/registry';
+import { serviceRadius } from '../economy/storage';
 import type { CompletedResearch } from '../research/research';
 import {
   addUnits,
@@ -479,7 +480,7 @@ export function depotsAround(
   const found: { id: string; distance: number; supplies: Supplies }[] = [];
   for (const [id, supplies] of state.depots) {
     const building = state.buildings.get(id);
-    const radius = building && ctx.registry.buildings.get(building.type)?.storage?.radius;
+    const radius = building && serviceRadius(ctx.registry, building.type, 'supplies');
     if (!radius || building.ownerId !== ownerId) continue;
     if (building.activeFrom > at || building.damagedAt !== null) continue;
     const distance = Math.min(...places.map((p) => distanceBetween(building.position, p)));

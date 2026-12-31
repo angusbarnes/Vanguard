@@ -87,7 +87,7 @@ export async function suppliesFor(
   const warehouses = await loadWarehouses(registry, tx, worldId, ownerPlayerId, now);
   const suppliers = warehouses.filter((w) => w.autoSupply && isAtWork(w));
   return [
-    ...(await toSources(tx, warehousesAround(registry, suppliers, building))),
+    ...(await toSources(tx, warehousesAround(registry, 'supplies', suppliers, building))),
     await mainInventory(tx, worldId, ownerPlayerId),
   ];
 }

@@ -782,7 +782,9 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 | Oil Rig | water | 100 iron | 3 h 40 min | 50 crude oil | 100 |
 | Lumbermill | forest, grassland, hills, desert | 40 wood, 10 iron | 1 h | 12 wood | 100 |
 
-A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
+A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
+
+**Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. It is paid like everything else, from the main inventory and then the warehouses (8.8), and repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
 
 **Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. Later ones cost the normal price and time.
 
@@ -850,7 +852,8 @@ To let another building house guards, give its definition `garrison: { defensive
 
 | Field | Meaning | Who has it |
 |---|---|---|
-| `storage.capacity`, `storage.radius` | Stores goods, and can collect from and supply what is around it (8.9) | Warehouse: 100,000 and 3 tiles |
+| `storage.capacity` | Stores goods (8.9) | Storage hut 10,000, warehouse 100,000, fulfillment centre 10,000,000 |
+| `storage.collects`, `storage.supplies`, `storage.radius` | Whether its owner can have it collect from, and supply, what is within the radius (8.9). Without either there is no radius | Storage hut: both, 3 tiles. Warehouse: both, 5 tiles. Fulfillment centre: neither |
 | `market` | Its owner can use the commodities market while it stands whole (10.6) | Bank |
 | `production.baseRatePerHour` with several entries and no deposit | The owner chooses one of them (8.7) | Farm |
 | `production.seasonal` | A harvest on top, every so many months (8.7) | Farm: 200 sunflowers, 3 months |
@@ -1187,12 +1190,14 @@ Without the first row, a warehouse beside a capital would lock the player's own 
 
 ## 8.9 Warehouses (2026-12-31)
 
-A warehouse holds up to **100,000 things**: resources, items and trophies, each counting as one. Units are not goods and stay in garrisons (12.2). The owner can give it a name.
+**Three sizes (2027-01-01).** The storage hut and the warehouse can collect and supply. The **fulfillment centre** is for bulk: it does neither, so goods only come and go by hand or by convoy, usually from smaller stores. Each type says in its definition whether it `collects` and `supplies` (7.2). The rules check this and not only the switches, so a switch left on from before a definition changed does nothing.
 
-Two switches, both off at first:
+A warehouse holds up to **100,000 things** (a hut 10,000, a fulfillment centre 10 million): resources, items and trophies, each counting as one. Units are not goods and stay in garrisons (12.2). The owner can give it a name.
 
-- **Collect.** At the hourly collection (8.3) it takes what is in the owner's buildings within 3 tiles, before any capital does. The 12 hours after the player has left apply to it as well.
-- **Supply.** Buildings within 3 tiles use what is in it: food for houses, inputs for recipes, shells for bunkers. Armies load their supplies from it too, if they or the garrison they stand beside are within 3 tiles (14.9).
+Two switches, both off at first, for those that have them:
+
+- **Collect.** At the hourly collection (8.3) it takes what is in the owner's buildings within its radius (warehouse 5 tiles, hut 3), before any capital does. The 12 hours after the player has left apply to it as well.
+- **Supply.** Buildings within the same radius use what is in it: food for houses, inputs for recipes, shells for bunkers. Armies load their supplies from it too, if they or the garrison they stand beside are within it (14.9).
 
 **Supplying is drawing, not pushing.** Goods stay in the warehouse until the moment they are used. Nothing has to be stocked twice, and nothing gets stuck in a building. What a building needs follows from its definition, so new buildings are supplied without new code.
 
@@ -1626,7 +1631,7 @@ Avoid a complicated research tree.
 | Cavalry Training | 40 | 50 wood, 20 gold | – | Unlocks cavalry |
 | Military Logistics (Milestone 5) | 60 | 100 wood, 50 iron | – | +20% army speed |
 
-- **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start.
+- **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start. It can be any mixture of resources and items, coins included (7.2).
 - **One project at a time per player**, and all universities work on it. The database enforces this. Projects cannot be cancelled or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
 - **Progress is calculated, not stored.** Points earned = for each university, its rate × the time since it became active or the project started, whichever is later. The same maths, in whole numbers, gives the completion time in advance, and a `RESEARCH_COMPLETE` event is scheduled for it.
 - **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
@@ -3676,7 +3681,7 @@ Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
 | Route | Purpose |
 |---|---|
 | `POST /api/buildings/:id/crop` | `{ cropId }`: what a farm grows (8.7) |
-| `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply? }`: the switches of a warehouse (8.9). Refusal: `NOT_A_WAREHOUSE` |
+| `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply? }`: the switches of a warehouse (8.9). Refusals: `NOT_A_WAREHOUSE`, `NOT_AUTOMATIC` for turning on what this type does not do |
 | `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS` |
 
 ## 20.4 Assets
@@ -4540,6 +4545,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 7.2, 8.9, 11.1, 20.3 | Storage buildings state whether they collect and supply; the fulfilment centre does neither. Buildings and research can cost any mixture of resources and items, coins included (owner's request). |
 | 2027-01-01 | After M8 | 17.10 | The mark of a full storage stays; it disappeared after updates when the browser's clock was behind the server's. |
 | 2027-01-01 | After M8 | 17.18 | Stores show only goods that the player has (owner's decision). |
 | 2027-01-01 | After M8 | 17.1, 17.7 to 17.17, 17.18 (new), 3.3 | New interface: six sections, cards and sheets, slots with dragging, orders and placement on an uncovered map, and a layout for phones (owner's request, design by Claude). Client only. |

@@ -212,7 +212,7 @@ export const BUILDING_DEFINITIONS = [
     construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 90, freeFirst: false },
     production: null,
     effects: null,
-    storage: { capacity: 100_000, radius: 5 },
+    storage: { capacity: 100_000, collects: true, supplies: true, radius: 5 },
     health: 200,
   },
   {
@@ -224,19 +224,22 @@ export const BUILDING_DEFINITIONS = [
     construction: { cost: { wood: 25 }, durationMinutes: 20, freeFirst: true },
     production: null,
     effects: null,
-    storage: { capacity: 10_000, radius: 3 },
+    storage: { capacity: 10_000, collects: true, supplies: true, radius: 3 },
     health: 50,
   },
   {
     id: 'fulfillment_centre',
     name: 'Fulfillment Centre',
-    description:
-      'For commercial quantities of goods. Convoys leave from here and arrive here.',
+    description: 'For commercial quantities of goods. Convoys leave from here and arrive here.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
-    construction: { cost: { wood: 2000, iron: 20000, gold: 30000 }, durationMinutes: 1200, freeFirst: false },
+    construction: {
+      cost: { wood: 2000, iron: 20000, gold: 30000 },
+      durationMinutes: 1200,
+      freeFirst: false,
+    },
     production: null,
     effects: null,
-    storage: { capacity: 10_000_000, radius: 1 },
+    storage: { capacity: 10_000_000, collects: false, supplies: false },
     health: 700,
   },
   {

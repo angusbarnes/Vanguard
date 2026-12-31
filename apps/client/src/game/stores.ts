@@ -71,7 +71,10 @@ export function suppliesAt(
   const suppliers = warehousesOf(own)
     .filter((b) => b.autoSupply && b.damagedAt === null)
     .map((b) => ({ id: b.id, buildingType: b.buildingType, tileX: b.x, tileY: b.y, stock: b }));
-  const near = warehousesAround(definitions, suppliers, { tileX: building.x, tileY: building.y });
+  const near = warehousesAround(definitions, 'supplies', suppliers, {
+    tileX: building.x,
+    tileY: building.y,
+  });
   return sum([balances, ...near.map((w) => goodsIn(w.stock))]);
 }
 

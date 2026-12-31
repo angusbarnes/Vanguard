@@ -277,6 +277,7 @@ async function collectAutomatically(
   const warehousesFor = (b: BuildingRecord) =>
     warehousesAround(
       ctx.definitions,
+      'collects',
       collectors.filter((w) => w.ownerPlayerId === b.ownerPlayerId),
       b,
     );

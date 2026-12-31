@@ -36,9 +36,23 @@ export interface StoreSite {
 export const isWarehouse = (registry: DefinitionRegistry, buildingType: string): boolean =>
   registry.buildings.get(buildingType)?.storage !== undefined;
 
-/** The warehouses that have a tile within their radius, the nearest first. */
+/** What a warehouse can do by itself for the buildings around it. */
+export type StoreService = 'collects' | 'supplies';
+
+/** How far a type of warehouse does this, in tiles; null if it does not do it at all. */
+export function serviceRadius(
+  registry: DefinitionRegistry,
+  buildingType: string,
+  service: StoreService,
+): number | null {
+  const storage = registry.buildings.get(buildingType)?.storage;
+  return (storage?.[service] && storage.radius) || null;
+}
+
+/** The warehouses that can do this for a tile, the nearest first. */
 export function warehousesAround<T extends StoreSite>(
   registry: DefinitionRegistry,
+  service: StoreService,
   warehouses: readonly T[],
   place: Pick<StoreSite, 'tileX' | 'tileY'>,
 ): T[] {
@@ -46,8 +60,8 @@ export function warehousesAround<T extends StoreSite>(
   const distance = (w: T) => Math.hypot(w.tileX - at.x, w.tileY - at.y);
   return warehouses
     .filter((w) => {
-      const radius = registry.buildings.get(w.buildingType)?.storage?.radius;
-      return radius !== undefined && isWithinRadius({ x: w.tileX, y: w.tileY }, at, radius);
+      const radius = serviceRadius(registry, w.buildingType, service);
+      return radius !== null && isWithinRadius({ x: w.tileX, y: w.tileY }, at, radius);
     })
     .sort((a, b) => distance(a) - distance(b) || (a.id < b.id ? -1 : 1));
 }

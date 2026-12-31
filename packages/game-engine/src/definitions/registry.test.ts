@@ -131,8 +131,15 @@ describe('definition registry', () => {
       }),
     ).toThrow(/nothing can be built/);
     expect(withMine({ construction: { ...mine.construction, cost: { unobtainium: 1 } } })).toThrow(
-      /unknown resource "unobtainium"/,
+      /unknown resource or item "unobtainium"/,
     );
+    const costing = (cost: Record<string, number>) =>
+      withMine({ construction: { ...mine.construction, cost } });
+    expect(costing({ wood: 10, engines: 2, coins: 50 })).not.toThrow();
+    expect(costing({ infantry: 1 })).toThrow(/cannot cost unit "infantry"/);
+    const storing = (storage: BuildingDefinition['storage']) => withMine({ storage });
+    expect(storing({ capacity: 5, collects: false, supplies: false })).not.toThrow();
+    expect(storing({ capacity: 5, collects: true, supplies: false })).toThrow(/needs a radius/);
     expect(withMine({ production: { baseRatePerHour: { iron: 10 }, storageHours: 12 } })).toThrow(
       /exactly the resources it extracts/,
     );
@@ -170,6 +177,9 @@ describe('definition registry', () => {
     expect(withMining({ prerequisites: ['alchemy'] })).toThrow(/unknown prerequisite "alchemy"/);
     // Deep Mining already depends on this one.
     expect(withMining({ prerequisites: ['deep_mining'] })).toThrow(/is its own prerequisite/);
+    expect(withMining({ cost: { iron: 5, coins: 20, engines: 1 } })).not.toThrow();
+    expect(withMining({ cost: { mithril: 1 } })).toThrow(/unknown resource or item "mithril"/);
+    expect(withMining({ cost: { infantry: 1 } })).toThrow(/cannot cost unit "infantry"/);
     expect(withMining({ productionBonus: { resources: ['fuel'], percent: 5 } })).toThrow(
       /unknown resource "fuel"/,
     );

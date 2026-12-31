@@ -123,6 +123,10 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const buildings = indexById('building', set.buildings, buildingDefinitionSchema, issues);
   for (const b of buildings.values()) issues.push(...checkBuilding(b, terrain, resources));
   for (const b of buildings.values()) {
+    const where = `building "${b.id}"`;
+    issues.push(...checkCost(where, b.construction.cost, { resources, items, units }));
+  }
+  for (const b of buildings.values()) {
     const required = b.construction.requiresBuilding;
     if (required && !buildings.has(required)) {
       issues.push(`building "${b.id}" requires unknown building "${required}"`);
@@ -178,7 +182,10 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const isFungible = (id: string) => resources.has(id) || items.has(id) || units.has(id);
 
   const research = indexById('research', set.research, researchDefinitionSchema, issues);
-  for (const r of research.values()) issues.push(...checkResearch(r, research, resources));
+  for (const r of research.values()) {
+    issues.push(...checkResearch(r, research, resources));
+    issues.push(...checkCost(`research "${r.id}"`, r.cost, { resources, items, units }));
+  }
   for (const b of buildings.values()) {
     const required = b.construction.requiresResearch;
     if (required && !research.has(required)) {
@@ -313,6 +320,25 @@ const checkPatterns = (
       .map(([, list]) => `${kind} name "${pattern}" uses unknown words "${list}"`),
   );
 
+/**
+ * A price can be any mixture of goods: resources and items, coins included. Not
+ * units, because they are in garrisons and armies and never in the inventory
+ * that prices are paid from.
+ */
+function checkCost(
+  where: string,
+  cost: Readonly<Record<string, number>>,
+  known: Record<'resources' | 'items' | 'units', ReadonlyMap<string, unknown>>,
+): string[] {
+  return Object.keys(cost)
+    .filter((id) => !known.resources.has(id) && !known.items.has(id))
+    .map((id) =>
+      known.units.has(id)
+        ? `${where} cannot cost unit "${id}"`
+        : `${where} costs unknown resource or item "${id}"`,
+    );
+}
+
 function checkResearch(
   r: ResearchDefinition,
   research: ReadonlyMap<string, ResearchDefinition>,
@@ -320,7 +346,7 @@ function checkResearch(
 ): string[] {
   const issues: string[] = [];
   const where = `research "${r.id}"`;
-  for (const id of [...Object.keys(r.cost), ...(r.productionBonus?.resources ?? [])]) {
+  for (const id of r.productionBonus?.resources ?? []) {
     if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);
   }
   for (const id of r.prerequisites) {
@@ -358,8 +384,8 @@ function checkBuilding(
   }
   const worked = b.placement.deposit?.resources ?? [];
   const produced = Object.keys(b.production?.baseRatePerHour ?? {});
-  const amounts = [b.construction.cost, b.incomePerDay, b.production?.seasonal?.yields].flatMap(
-    (a) => Object.keys(a ?? {}),
+  const amounts = [b.incomePerDay, b.production?.seasonal?.yields].flatMap((a) =>
+    Object.keys(a ?? {}),
   );
   for (const id of new Set([...worked, ...produced, ...amounts])) {
     if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);

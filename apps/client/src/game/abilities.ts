@@ -66,6 +66,14 @@ export function influencesOf(
   return lines.filter((line) => typeof line === 'string');
 }
 
+function describeStorage(storage: NonNullable<BuildingDefinition['storage']>): string {
+  const { capacity, collects, supplies, radius } = storage;
+  const services = [collects && 'collect from', supplies && 'supply'].filter(Boolean).join(' and ');
+  return `Stores ${capacity.toLocaleString()} goods${
+    services ? `, and can ${services} buildings within ${radius} tiles` : ''
+  }`;
+}
+
 /** Everything worth knowing before building one. */
 export function abilitiesOf(d: BuildingDefinition): string[] {
   const { housesBuilders, peopleRequired, storage, housing, cover, guns } = d;
@@ -74,8 +82,7 @@ export function abilitiesOf(d: BuildingDefinition): string[] {
       `Houses ${housesBuilders} more ${housesBuilders === 1 ? 'builder' : 'builders'}${
         peopleRequired ? `, once ${peopleRequired} people run it` : ''
       }`,
-    storage &&
-      `Stores ${storage.capacity.toLocaleString()} goods, and can collect from and supply buildings within ${storage.radius} tiles`,
+    storage && describeStorage(storage),
     d.trading && 'Opens trade with other players',
     d.market && 'Opens the commodities market',
     housing && `Room for ${housing.capacity} people`,

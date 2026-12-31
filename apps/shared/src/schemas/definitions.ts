@@ -129,6 +129,7 @@ export const buildingDefinitionSchema = z.object({
       .nullable(),
   }),
   construction: z.object({
+    /** Any mixture of resources and items, coins included. Repairs cost a part of it. */
     cost: assetAmountsSchema,
     /** Game minutes. */
     durationMinutes: z.number().int().nonnegative(),
@@ -208,11 +209,21 @@ export const buildingDefinitionSchema = z.object({
   peopleRequired: z.number().int().positive().optional(),
   /**
    * Set for warehouses (spec 8.9). They hold `capacity` goods and trophies in all.
-   * If their owner wants it, they collect from the buildings within `radius` tiles,
-   * and supply those buildings with what they need.
+   * If their owner wants it, those with `collects` take the goods from the buildings
+   * within `radius` tiles, and those with `supplies` give those buildings what they
+   * need. With neither, goods only come and go by hand or by convoy, and there is
+   * no radius.
    */
   storage: z
-    .object({ capacity: z.number().int().positive(), radius: z.number().positive() })
+    .object({
+      capacity: z.number().int().positive(),
+      collects: z.boolean(),
+      supplies: z.boolean(),
+      radius: z.number().positive().optional(),
+    })
+    .refine((s) => (s.collects || s.supplies) === (s.radius !== undefined), {
+      message: 'Storage needs a radius if it collects or supplies, and has none otherwise',
+    })
     .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
   trading: z.boolean().optional(),
@@ -388,7 +399,7 @@ export const researchDefinitionSchema = z.object({
   description: z.string(),
   /** Research points needed to complete it. */
   points: z.number().int().positive(),
-  /** Resources paid once, when the project starts. */
+  /** Paid once, when the project starts: any mixture of resources and items, coins included. */
   cost: assetAmountsSchema,
   /** Research that must be completed first. */
   prerequisites: z.array(definitionIdSchema),

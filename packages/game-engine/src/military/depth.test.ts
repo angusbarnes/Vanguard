@@ -220,12 +220,13 @@ describe('supplies', () => {
     expect(state.stores.get('bob')!.ammunition).toBe(0);
   });
 
-  it('do not come from a damaged warehouse, nor from that of another player', () => {
+  it('do not come from a damaged warehouse, that of another player, or one that only stores', () => {
+    building('fulfillment_centre', 1, { id: 'bulk' });
     building('warehouse', 1, { id: 'hit', damagedAt: 0 });
     building('warehouse', 2, { id: 'theirs', ownerId: 'alice' });
     const field = army('field', 'bob', 1, { infantry: 30 });
     field.supplies = empty();
-    for (const id of ['hit', 'theirs']) {
+    for (const id of ['hit', 'theirs', 'bulk']) {
       state.depots.set(id, { ammunition: 100, fuel: 0, shells: 0 });
     }
     advance(MINUTE_MS);

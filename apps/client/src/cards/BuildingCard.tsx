@@ -466,7 +466,11 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
     <>
       <Group
         title="Stock"
-        hint="With goods that are on their way here. A damaged warehouse neither collects nor supplies, but its goods can still be used."
+        hint={`With goods that are on their way here. ${
+          storage.collects || storage.supplies
+            ? 'While damaged it does nothing by itself, but its goods can still be used.'
+            : 'Goods only come and go by hand or by convoy.'
+        }`}
         aside={
           <span className="number">
             {used.toLocaleString()}/{storage.capacity.toLocaleString()}
@@ -485,20 +489,24 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
           </p>
         )}
       </Group>
-      <Switch
-        label="Collects"
-        detail={`From buildings within ${storage.radius} tiles`}
-        checked={building.autoCollect}
-        disabled={busy}
-        onChange={(autoCollect) => set({ autoCollect })}
-      />
-      <Switch
-        label="Supplies"
-        detail={`Buildings within ${storage.radius} tiles`}
-        checked={building.autoSupply}
-        disabled={busy}
-        onChange={(autoSupply) => set({ autoSupply })}
-      />
+      {storage.collects && (
+        <Switch
+          label="Collects"
+          detail={`From buildings within ${storage.radius} tiles`}
+          checked={building.autoCollect}
+          disabled={busy}
+          onChange={(autoCollect) => set({ autoCollect })}
+        />
+      )}
+      {storage.supplies && (
+        <Switch
+          label="Supplies"
+          detail={`Buildings within ${storage.radius} tiles`}
+          checked={building.autoSupply}
+          disabled={busy}
+          onChange={(autoSupply) => set({ autoSupply })}
+        />
+      )}
     </>
   );
 }

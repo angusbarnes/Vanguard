@@ -11,6 +11,7 @@ import {
   capitalAt,
   GAME_WORLD_KEY,
   importGameWorld,
+  mineAt,
   runWorker,
   type TestPlayer,
 } from './helpers/game';
@@ -181,6 +182,59 @@ describe('collecting', () => {
     await pass(1);
     expect((await contents(near)).potatoes).toBe(20);
   });
+});
+
+it('a fulfillment centre stores, but neither collects nor supplies', async () => {
+  await adjust({ iron: 50_000, gold: 50_000 });
+  await alice.mustBuild(capitalAt(5, 3));
+  const id = await place('fulfillment_centre', 20, 10);
+  const farm = await place('farm', 20, 11);
+  t.clock.advanceHours(24);
+  for (const settings of [{ autoCollect: true }, { autoSupply: true }]) {
+    const refused = await post(id, 'logistics', settings);
+    expect([refused.statusCode, error(refused)]).toEqual([409, 'NOT_AUTOMATIC']);
+  }
+  // Nor if it was switched on before its definition changed.
+  await t.ctx.db
+    .update(buildings)
+    .set({ autoCollect: true, autoSupply: true })
+    .where(eq(buildings.id, id));
+  await pass(2);
+  expect((await contents(id)).potatoes).toBeUndefined();
+  expect((await contents(farm)).potatoes).toBeGreaterThan(0);
+});
+
+it('buildings and research can cost resources, goods and coins together', async () => {
+  const cost = { wood: 10, engines: 2, coins: 50 };
+  const { definitions } = t.ctx;
+  const mine = definitions.buildings.get('mine')!;
+  const project = [...definitions.research.values()].find((r) => r.prerequisites.length === 0)!;
+  await alice.mustBuild(capitalAt(5, 3));
+  await alice.mustBuild(mineAt(2, 0)); // The free one.
+  await place('university', 6, 5);
+  t.clock.advanceHours(24);
+  t.ctx.definitions = {
+    ...definitions,
+    buildings: new Map([
+      ...definitions.buildings,
+      ['mine', { ...mine, construction: { ...mine.construction, cost } }],
+    ]),
+    research: new Map([...definitions.research, [project.id, { ...project, cost }]]),
+  };
+  try {
+    await adjust({ engines: 3, coins: 100 });
+    const started = await alice.request('POST', '/api/research/start', { researchId: project.id });
+    expect(started.statusCode).toBe(201);
+    expect(await alice.balances()).toMatchObject({ engines: 1, coins: 50 });
+    const refused = await alice.build(mineAt(3, 0));
+    expect([refused.statusCode, error(refused)]).toEqual([409, 'INSUFFICIENT_ASSETS']);
+    await adjust({ engines: 1 });
+    await alice.mustBuild(mineAt(3, 0));
+    const left = await alice.balances();
+    expect([left.engines ?? 0, left.coins ?? 0]).toEqual([0, 0]);
+  } finally {
+    t.ctx.definitions = definitions;
+  }
 });
 
 describe('supplying', () => {
