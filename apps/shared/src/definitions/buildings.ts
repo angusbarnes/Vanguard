@@ -233,7 +233,7 @@ export const BUILDING_DEFINITIONS = [
     description: 'For commercial quantities of goods. Convoys leave from here and arrive here.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
-      cost: { wood: 2000, iron: 20000, gold: 30000 },
+      cost: { wood: 2000, iron: 20000, coins: 30000 },
       durationMinutes: 1200,
       freeFirst: false,
     },
