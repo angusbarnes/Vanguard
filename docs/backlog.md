@@ -1,6 +1,6 @@
 # Long-term register
 
-Things deliberately left for later, so that they are not lost. Glance at it when starting a new goal. Priorities are argued in the [architecture review](architecture-review.md).
+Things deliberately left for later, so that they are not lost. Glance at it when starting a new goal. The staged [transition plan](architecture-review.md#6-transition-plan) comes first, and takes in T1, T8, T9, T10, T23 to T25, G18 and the standing orders of G41. It makes T2, T16, T17, T21 and T22 unnecessary as separate work.
 
 **How to use it**
 
