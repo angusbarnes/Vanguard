@@ -194,7 +194,7 @@ function Orders({ army, units }: { army: Army; units: AssetBalances }) {
       ) : (
         <Action
           icon="troops"
-          label="Units"
+          label="Split / Merge"
           disabled={why !== undefined}
           title={why ?? 'Split, merge or station'}
           onClick={() => setDialog({ kind: 'troops', from: { type: 'army', id: army.id } })}
