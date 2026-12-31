@@ -228,6 +228,18 @@ export const BUILDING_DEFINITIONS = [
     health: 50,
   },
   {
+    id: 'fulfillment_centre',
+    name: 'Fulfillment Centre',
+    description:
+      'For commercial quantities of goods. Convoys leave from here and arrive here.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 2000, iron: 20000, gold: 30000 }, durationMinutes: 1200, freeFirst: false },
+    production: null,
+    effects: null,
+    storage: { capacity: 10_000_000, radius: 1 },
+    health: 700,
+  },
+  {
     id: 'bank',
     name: 'Bank',
     description:
