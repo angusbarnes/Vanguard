@@ -1,4 +1,4 @@
-import { nextProjectStart } from '@vanguard/game-engine';
+import { builderCount, nextProjectStart } from '@vanguard/game-engine';
 import type { PublicBuilding } from '@vanguard/shared';
 import { definitions } from './definitions';
 
@@ -10,8 +10,6 @@ export interface BuildingProject {
   startsAt: number;
   completesAt: number;
 }
-
-export const MAX_PROJECTS = definitions.config.construction.maxProjects;
 
 /** The projects of these buildings that are not finished at `now`. */
 export function projectsOf(buildings: readonly PublicBuilding[], now: number): BuildingProject[] {
@@ -45,14 +43,24 @@ export function projectsOf(buildings: readonly PublicBuilding[], now: number): B
 export function builderStatus(own: readonly PublicBuilding[], now: number) {
   const projects = projectsOf(own, now);
   const busy = projects.filter((p) => p.startsAt <= now).length;
+  const builders = builderCount(
+    definitions,
+    own.map((b) => ({
+      type: b.buildingType,
+      activeFrom: Date.parse(b.constructionCompletesAt),
+      damagedAt: b.damagedAt === null ? null : Date.parse(b.damagedAt),
+    })),
+    now,
+  );
   return {
+    builders,
     busy,
     waiting: projects.length - busy,
     wait:
       nextProjectStart(
         projects.map((p) => p.completesAt),
         now,
-        MAX_PROJECTS,
+        builders,
       ) - now,
   };
 }

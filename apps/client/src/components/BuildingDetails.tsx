@@ -89,6 +89,12 @@ function ActiveBuilding({
           <CapitalRegion capital={building} game={game} />
         </>
       )}
+      {definition?.housesBuilders && !isStopped(building) && (
+        <p className="muted">
+          Houses {definition.housesBuilders} more{' '}
+          {definition.housesBuilders === 1 ? 'builder' : 'builders'}.
+        </p>
+      )}
       {definition?.research && !isStopped(building) && (
         <p className="muted">
           {definition.research.pointsPerHour} research points per hour.{' '}

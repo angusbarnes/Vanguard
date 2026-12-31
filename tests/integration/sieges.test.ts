@@ -306,6 +306,65 @@ describe('a siege', () => {
     expect((await row(waiting)).status).toBe('active');
   });
 
+  describe('of a player whose outposts house a builder', () => {
+    let before: typeof t.ctx.definitions;
+    beforeEach(() => {
+      before = t.ctx.definitions;
+      const outpost = { ...before.buildings.get('outpost')!, housesBuilders: 1 };
+      const buildings = new Map([...before.buildings, ['outpost', outpost] as const]);
+      t.ctx.definitions = { ...before, buildings };
+    });
+    afterEach(() => {
+      t.ctx.definitions = before;
+    });
+    const startOf = async (id: string) => (await row(id)).constructionStartedAt;
+    const endOf = async (id: string) => (await row(id)).constructionCompletesAt;
+
+    it('starts waiting projects when it is finished, and delays them when it is hit', async () => {
+      const early: string[] = [];
+      for (const x of [4, 5, 6, 7]) {
+        early.push(await place(bob, 'university', x, 15));
+        minutes(10);
+      }
+      const outpost = await place(bob, 'outpost', 25, 3);
+      const sixth = await place(bob, 'university', 8, 15);
+      const seventh = await place(bob, 'university', 9, 15);
+      expect(await startOf(sixth)).toEqual(await endOf(outpost));
+      expect(await startOf(seventh)).toEqual(await endOf(early[0]!));
+
+      t.clock.advanceHours(1);
+      await work();
+      expect(await startOf(seventh)).toEqual(await endOf(outpost));
+      const eighth = await place(bob, 'university', 10, 15);
+      expect(await startOf(eighth)).toEqual(await endOf(early[0]!));
+
+      await besiege(outpost);
+      minutes(6);
+      await work();
+      // Six are at work for five builders, and nobody stops.
+      expect(await startOf(seventh)).toEqual(await endOf(outpost));
+      expect(await startOf(eighth)).toEqual(await endOf(early[1]!));
+    });
+
+    it('gets the builder back with the repairs', async () => {
+      const outpost = await place(bob, 'outpost', 25, 3);
+      t.clock.advanceHours(1);
+      const army = await besiege(outpost);
+      minutes(6);
+      await order(alice, army, 'move', { x: 22, y: 15 });
+      t.clock.advanceHours(1);
+      await repair(outpost);
+      const { repairCompletesAt } = await row(outpost);
+      const ids: string[] = [];
+      for (const x of [4, 5, 6, 7, 8, 9]) ids.push(await place(bob, 'university', x, 15));
+      expect(await startOf(ids[4]!)).toEqual(repairCompletesAt);
+      expect(await startOf(ids[5]!)).toEqual(await endOf(ids[0]!));
+      minutes(20);
+      await work();
+      expect(await startOf(ids[5]!)).toEqual(repairCompletesAt);
+    });
+  });
+
   it('takes tanks out of a factory, and loses the job in progress', async () => {
     const factory = await place(bob, 'factory', 25, 3);
     t.clock.advanceHours(4);

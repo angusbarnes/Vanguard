@@ -36,7 +36,7 @@ import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
-import { planProject, scheduleProjectEnd } from './projects';
+import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
   loadOwnedBuildings,
@@ -327,6 +327,10 @@ export async function completeConstruction(
   // Destroyed in the meantime, or the event is from before a change of plan.
   if (!building || statusAt(building, event.dueGameTime) !== 'active') return;
   await finishConstruction(tx, building, buildingName(ctx, building));
+  if (housesBuilders(ctx, building)) {
+    const owner = { worldId: building.worldId, playerId: building.ownerPlayerId };
+    await reassignBuilders(ctx, tx, owner, event.dueGameTime);
+  }
 }
 
 export const buildingName = (ctx: GameContext, b: { buildingType: string }) =>

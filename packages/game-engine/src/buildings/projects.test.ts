@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { nextProjectStart, rescheduleProjects, type Project } from './projects';
+import { loadDefaultDefinitions } from '../definitions/defaults';
+import { builderCount, nextProjectStart, rescheduleProjects, type Project } from './projects';
 
 /** Orders projects of these lengths one after another, all at 0. */
 const order = (builders: number, ...lengths: number[]): (Project & { id: number })[] => {
@@ -43,5 +44,45 @@ describe('building projects', () => {
     ]);
     // One that has started is not touched, and without a change there is nothing to do.
     expect(rescheduleProjects(order(2, 10, 4, 3), 5, 2)).toEqual([]);
+  });
+
+  it('follow a change in the number of builders, but never stop once begun', () => {
+    const projects = order(2, 10, 4, 3, 5); // Start at 0, 0, 4 and 7.
+    expect(rescheduleProjects(projects, 1, 3)).toEqual([
+      { id: 2, startsAt: 1, completesAt: 4 },
+      { id: 3, startsAt: 4, completesAt: 9 },
+    ]);
+    // Two are at work and go on, so a single builder is free after both.
+    expect(rescheduleProjects(projects, 1, 1)).toEqual([
+      { id: 2, startsAt: 10, completesAt: 13 },
+      { id: 3, startsAt: 13, completesAt: 18 },
+    ]);
+  });
+});
+
+describe('the number of builders', () => {
+  const shipped = loadDefaultDefinitions();
+  const { baseBuilders } = shipped.config.construction;
+  const registry = {
+    ...shipped,
+    buildings: new Map([
+      ...shipped.buildings,
+      ['outpost', { ...shipped.buildings.get('outpost')!, housesBuilders: 2 }],
+      ['capital', { ...shipped.buildings.get('capital')!, housesBuilders: 1 }],
+    ]),
+  };
+  const house = { type: 'outpost', activeFrom: 10, damagedAt: null };
+
+  it('grows with every finished building that houses some', () => {
+    expect(builderCount(registry, [], 10)).toBe(baseBuilders);
+    expect(builderCount(registry, [house], 9)).toBe(baseBuilders);
+    expect(builderCount(registry, [house, house], 10)).toBe(baseBuilders + 4);
+    expect(builderCount(shipped, [house], 10)).toBe(baseBuilders);
+  });
+
+  it('does not count a damaged building, unless it works all the same', () => {
+    expect(builderCount(registry, [{ ...house, damagedAt: 12 }], 15)).toBe(baseBuilders);
+    const capital = { ...house, type: 'capital', damagedAt: 12 };
+    expect(builderCount(registry, [capital], 15)).toBe(baseBuilders + 1);
   });
 });

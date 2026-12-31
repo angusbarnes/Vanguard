@@ -24,7 +24,7 @@ import { interruptResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
-import { planProject, reassignBuilders, scheduleProjectEnd } from './projects';
+import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
   loadBuildingStates,
@@ -63,7 +63,7 @@ export async function damageBuilding(
     'world.building.changed',
     toPublicBuilding({ ...building, health, damagedAt }, at),
   );
-  if (hit.repairCompletesAt) {
+  if (hit.repairCompletesAt || (hit.damagedAt === null && housesBuilders(ctx, hit))) {
     await reassignBuilders(
       ctx,
       tx,
@@ -239,6 +239,9 @@ async function finishRepair(
     await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
   });
   if (now > stoppedAt) await resumeJob(tx, building, now - stoppedAt);
+  if (housesBuilders(ctx, building)) {
+    await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, now);
+  }
 
   await publishToWorld(
     tx,

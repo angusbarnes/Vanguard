@@ -128,6 +128,11 @@ export const buildingDefinitionSchema = z.object({
       defensiveRadius: z.number().positive().nullable(),
     })
     .optional(),
+  /**
+   * Set for buildings that house builders (spec 7.4): the owner has this many more
+   * while it is active and undamaged. Several buildings add up.
+   */
+  housesBuilders: z.number().int().positive().optional(),
   health: z.number().int().positive(),
   /** Whether it carries on while damaged. Other buildings stop until they are repaired. */
   worksWhileDamaged: z.boolean().optional(),
@@ -255,8 +260,8 @@ export const gameConfigSchema = z.object({
   }),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({
-    /** Projects of one player that progress at the same time. Others wait their turn. */
-    maxProjects: z.number().int().positive(),
+    /** Builders that every player has, without any building that houses more. Each works on one project. */
+    baseBuilders: z.number().int().positive(),
     /** Game time that every repair takes, however great the damage. */
     repairMinutes: z.number().positive(),
   }),

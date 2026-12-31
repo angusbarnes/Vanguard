@@ -135,6 +135,12 @@ function BuildOption({
           {profile.capacity}
         </p>
       )}
+      {definition.housesBuilders && (
+        <p className="note">
+          Houses {definition.housesBuilders} more{' '}
+          {definition.housesBuilders === 1 ? 'builder' : 'builders'}
+        </p>
+      )}
       <div className="build-footer">
         {free ? (
           <span className="grade-rich">Your first is free</span>

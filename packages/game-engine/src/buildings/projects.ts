@@ -1,3 +1,5 @@
+import type { DefinitionRegistry } from '../definitions/registry';
+
 /**
  * Building projects: construction and repairs (spec 7.4). A player has a few
  * builders, each busy with one project from start to end. Projects that find
@@ -13,6 +15,27 @@ export interface Project {
   completesAt: number;
 }
 
+/** What decides whether a building houses its builders now. Times are game time in ms. */
+export interface BuilderHouse {
+  type: string;
+  activeFrom: number;
+  /** Null while it is whole. */
+  damagedAt: number | null;
+}
+
+/** How many builders a player has, given all of their standing buildings. */
+export function builderCount(
+  registry: DefinitionRegistry,
+  buildings: readonly BuilderHouse[],
+  now: number,
+): number {
+  return buildings.reduce((sum, b) => {
+    const definition = registry.buildings.get(b.type);
+    const works = b.activeFrom <= now && (b.damagedAt === null || definition?.worksWhileDamaged);
+    return works ? sum + (definition?.housesBuilders ?? 0) : sum;
+  }, registry.config.construction.baseBuilders);
+}
+
 /** When the next project can start, given when the ones ordered before it end. */
 export function nextProjectStart(ends: readonly number[], now: number, builders: number): number {
   const unfinished = ends.filter((end) => end > now).sort((a, b) => b - a);
@@ -20,9 +43,9 @@ export function nextProjectStart(ends: readonly number[], now: number, builders:
 }
 
 /**
- * New times for the projects still waiting at `now`, after one that they had
- * counted on is gone. Returns only those that change. They can only move
- * forward.
+ * New times for the projects still waiting at `now`, after a project that they had
+ * counted on is gone or the number of builders has changed. Returns only those
+ * that change. What is in progress goes on, even with more projects than builders.
  */
 export function rescheduleProjects<T extends Project>(
   projects: readonly T[],

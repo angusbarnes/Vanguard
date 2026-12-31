@@ -1,6 +1,11 @@
 import { and, eq, gt, ne, or } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
-import { nextProjectStart, rescheduleProjects, type Project } from '@vanguard/game-engine';
+import {
+  builderCount,
+  nextProjectStart,
+  rescheduleProjects,
+  type Project,
+} from '@vanguard/game-engine';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
@@ -62,6 +67,32 @@ async function loadProjects(
   });
 }
 
+/** How many builders a player has at a moment in game time (ms). */
+async function countBuilders(
+  ctx: GameContext,
+  tx: Transaction,
+  owner: { worldId: string; playerId: string },
+  at: number,
+): Promise<number> {
+  const standing = await loadBuildings(
+    tx,
+    and(eq(buildings.worldId, owner.worldId), eq(buildings.ownerPlayerId, owner.playerId)),
+  );
+  return builderCount(
+    ctx.definitions,
+    standing.map((b) => ({
+      type: b.buildingType,
+      activeFrom: b.constructionCompletesAt.getTime(),
+      damagedAt: b.damagedAt?.getTime() ?? null,
+    })),
+    at,
+  );
+}
+
+/** Whether buildings of this type change the number of builders when they start or stop working. */
+export const housesBuilders = (ctx: GameContext, b: { buildingType: string }): boolean =>
+  (ctx.definitions.buildings.get(b.buildingType)?.housesBuilders ?? 0) > 0;
+
 /** The times of a new project, which takes its place behind all others of the player. */
 export async function planProject(
   ctx: GameContext,
@@ -71,7 +102,7 @@ export async function planProject(
   durationMs: number,
 ): Promise<Project> {
   const ends = (await loadProjects(tx, owner, now)).map((p) => p.completesAt);
-  const startsAt = nextProjectStart(ends, now, ctx.definitions.config.construction.maxProjects);
+  const startsAt = nextProjectStart(ends, now, await countBuilders(ctx, tx, owner, now));
   return { startsAt, completesAt: startsAt + durationMs };
 }
 
@@ -90,7 +121,7 @@ export const scheduleProjectEnd = (
     dueGameTime: completesAt,
   });
 
-/** Lets waiting projects move up after one was ended before its time. */
+/** Replans the waiting projects after one ended before its time, or the number of builders changed. */
 export async function reassignBuilders(
   ctx: GameContext,
   tx: Transaction,
@@ -100,7 +131,7 @@ export async function reassignBuilders(
   const moved = rescheduleProjects(
     await loadProjects(tx, owner, at),
     at,
-    ctx.definitions.config.construction.maxProjects,
+    await countBuilders(ctx, tx, owner, at),
   );
   for (const { building, kind, startsAt, completesAt } of moved) {
     const start = new Date(startsAt);
@@ -120,7 +151,7 @@ export async function reassignBuilders(
       await publishToWorld(tx, owner.worldId, 'world.building.changed', view);
     }
   }
-  // A university that is finished earlier brings the current research project forward.
+  // The current research project counts on universities that are not finished yet.
   if (moved.some((p) => ctx.definitions.buildings.get(p.building.buildingType)?.research)) {
     await scheduleCompletion(ctx, tx, owner.worldId, owner.playerId);
   }
