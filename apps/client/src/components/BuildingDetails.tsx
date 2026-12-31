@@ -106,7 +106,7 @@ function ActiveBuilding({
   const { units } = contentsNow(building, 0);
   return (
     <>
-      <Influences building={building} clock={clock} />
+      <Influences building={building} game={game} clock={clock} />
       {building.production && (
         <>
           <CropChoice building={building} game={game} />

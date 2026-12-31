@@ -2,7 +2,6 @@ import {
   convoySpeed,
   distanceBetween,
   isWithinRadius,
-  researchEffects,
   splitContents,
   tileCentre,
   travelTime,
@@ -16,6 +15,7 @@ import type {
 } from '@vanguard/shared';
 import { auraSiteOf } from './abilities';
 import { buildingName, definitions } from './definitions';
+import { effectsNow } from './military';
 
 /** Where the player keeps goods: the main inventory, and every warehouse (spec 8.9). */
 export interface Store {
@@ -105,15 +105,11 @@ export function convoyTime(
   to: OwnedBuilding,
   now: number,
 ): number {
-  const completed = (research?.completed ?? []).map((c) => ({
-    researchId: c.researchId,
-    completedAt: Date.parse(c.completedAt),
-  }));
   const speed = convoySpeed(
     definitions,
     ownBuildings.map(auraSiteOf),
     [tileCentre(from), tileCentre(to)],
-    researchEffects(definitions, completed, now).convoySpeedPercent,
+    effectsNow(research, now).convoySpeedPercent,
     now,
   );
   return travelTime(distanceBetween(from, to), speed);

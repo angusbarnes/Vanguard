@@ -65,7 +65,7 @@ export function CargoForm({
           ))}
         </select>
       </label>
-      <AmountInputs ids={ids} held={goods} values={typed} onChange={setTyped} />
+      {ids.length > 0 && <AmountInputs ids={ids} held={goods} values={typed} onChange={setTyped} />}
       {trophies.map((t) => (
         <label key={t.instanceId} className="check-line">
           <input

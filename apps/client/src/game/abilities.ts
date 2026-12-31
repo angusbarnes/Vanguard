@@ -1,5 +1,5 @@
 import type { AuraStat, BuildingDefinition, OwnedBuilding } from '@vanguard/shared';
-import type { AuraSite } from '@vanguard/game-engine';
+import { recipesFor, type AuraSite } from '@vanguard/game-engine';
 import { buildingName, definitions } from './definitions';
 import { formatAmounts } from './format';
 
@@ -30,7 +30,11 @@ const targets = (on: readonly string[]) =>
 const REVEALS = { armies: 'armies', garrisons: 'garrisons', cargo: 'convoys' } as const;
 
 /** What it does to its surroundings, and what it needs for that. */
-export function influencesOf(d: BuildingDefinition): string[] {
+export function influencesOf(
+  d: BuildingDefinition,
+  /** What the owner's research adds to hospitals. */
+  { recoveryPercent = 0 } = {},
+): string[] {
   const { limit, upkeep, auras = [], toll, recovers, exhibits, reveals } = d;
   const lines: (string | undefined | false)[] = [
     limit?.perWorld !== undefined &&
@@ -45,7 +49,7 @@ export function influencesOf(d: BuildingDefinition): string[] {
       'Convoys need one at both ends of their way',
     toll && `Takes ${toll.percent}% of others' convoys within ${toll.radius} tiles`,
     recovers &&
-      `Recovers ${recovers.percent}% of ${recovers.from === 'owner' ? 'your' : "everybody's"} ${
+      `Recovers ${recovers.percent + (recovers.units === 'soldiers' ? recoveryPercent : 0)}% of ${recovers.from === 'owner' ? 'your' : "everybody's"} ${
         recovers.units === 'soldiers' ? 'soldiers' : 'guns and vehicles'
       } lost within ${recovers.radius} tiles${
         recovers.gives ? `, as ${formatAmounts(recovers.gives)} each` : ''
@@ -96,6 +100,16 @@ export const reachOf = (d: BuildingDefinition | undefined): number | null =>
 /** How much other buildings add to something here, in percent. */
 export const boostOf = (building: OwnedBuilding, stat: AuraStat): number =>
   building.boosts.filter((b) => b.stat === stat).reduce((sum, b) => sum + b.percent, 0);
+
+/** The help that makes a difference to this building: a farm gains nothing from a railway. */
+export function usefulBoosts(b: OwnedBuilding, d: BuildingDefinition): OwnedBuilding['boosts'] {
+  const uses: Record<AuraStat, boolean> = {
+    production: d.production !== null,
+    work_speed: recipesFor(definitions, d.id).length > 0,
+    convoy_speed: !!d.storage || !!d.effects,
+  };
+  return b.boosts.filter((boost) => uses[boost.stat]);
+}
 
 /** "+25% production (Apiary)" */
 export const describeBoost = (b: OwnedBuilding['boosts'][number]): string =>
