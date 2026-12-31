@@ -1,21 +1,22 @@
-export type NavSection = 'map' | 'inventory' | 'research' | 'military';
+export type NavSection = 'map' | 'inventory' | 'research' | 'military' | 'trade';
 
 const SECTIONS: readonly { id: NavSection; label: string }[] = [
   { id: 'map', label: 'World map' },
   { id: 'inventory', label: 'Inventory' },
   { id: 'research', label: 'Research' },
   { id: 'military', label: 'Military' },
+  { id: 'trade', label: 'Trade' },
 ];
-
-/** Placeholders until their milestones land. */
-const UPCOMING = [{ label: 'Trading', milestone: 8 }] as const;
 
 /** Main menu (spec 17.1). */
 export function SideNav({
   active,
+  offers,
   onSelect,
 }: {
   active: NavSection;
+  /** Trade offers waiting for an answer. */
+  offers: number;
   onSelect: (section: NavSection) => void;
 }) {
   return (
@@ -29,18 +30,11 @@ export function SideNav({
           onClick={() => onSelect(s.id)}
         >
           {s.label}
-        </button>
-      ))}
-      {UPCOMING.map((s) => (
-        <button
-          key={s.label}
-          type="button"
-          className="nav-item upcoming"
-          disabled
-          title={`Arrives in Milestone ${s.milestone}`}
-        >
-          {s.label}
-          <span className="nav-soon">M{s.milestone}</span>
+          {s.id === 'trade' && offers > 0 && (
+            <span className="nav-count" title="Offers waiting for your answer">
+              {offers}
+            </span>
+          )}
         </button>
       ))}
     </nav>

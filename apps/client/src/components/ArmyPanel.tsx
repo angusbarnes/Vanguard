@@ -153,6 +153,12 @@ function OwnArmy({
         </p>
       )}
       {army.joiningBattleId && <p>On its way to join a battle</p>}
+      {army.safeConductFrom && (
+        <p className="note">
+          Delivering a trade. {nameOfPlayer(game, army.safeConductFrom)} leaves it alone until it
+          arrives or you give it another order.
+        </p>
+      )}
       {building && army.target && (
         <p>
           {army.target.order === 'station'
@@ -343,3 +349,8 @@ function Reorganise({
     </>
   );
 }
+
+/** The other party of a trade, as far as the trades list names them. */
+const nameOfPlayer = (game: GameState, id: string): string =>
+  game.trades.flatMap((t) => [t.seller, t.recipient]).find((p) => p.id === id)?.name ??
+  'The other player';

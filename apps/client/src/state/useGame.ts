@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import type {
+  AcceptTradeRequest,
   Army,
   ArmyStance,
   BombardmentTarget,
@@ -12,6 +13,7 @@ import type {
   CollectResponse,
   ConstructBuildingRequest,
   CreateArmyRequest,
+  CreateTradeRequest,
   JoinBattleRequest,
   MoveArmyRequest,
   OwnedBuilding,
@@ -19,12 +21,14 @@ import type {
   RealtimeEvent,
   ResearchResponse,
   StartJobRequest,
+  Trade,
   TransferArmyUnitsRequest,
   TransferUnitsRequest,
 } from '@vanguard/shared';
 import * as armyApi from '../api/armies';
 import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
+import * as tradeApi from '../api/trades';
 import { fetchTimeline, fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
 import { trophiesIn, type Trophy } from '../game/trophies';
@@ -56,6 +60,11 @@ export interface GameState {
   battles: readonly Battle[];
   /** The player's own, the latest first. */
   trophies: readonly Trophy[];
+  /** Open offers to and from the player, then the last closed ones. */
+  trades: readonly Trade[];
+  sendOffer: (request: CreateTradeRequest) => Promise<void>;
+  acceptOffer: (tradeId: string, request: AcceptTradeRequest) => Promise<void>;
+  closeOffer: (tradeId: string, how: 'cancel' | 'decline') => Promise<void>;
   pinned: PinnedResources;
   /** Whether the player has cleared the grave of a battle from their map. */
   isHonored: (battle: Battle) => boolean;
@@ -104,6 +113,7 @@ const withPrivateOf = (army: Army, known: Army | undefined): Army =>
         dugInAt: known.dugInAt,
         pursuingArmyId: known.pursuingArmyId,
         joiningBattleId: known.joiningBattleId,
+        safeConductFrom: known.safeConductFrom,
         target: known.target,
       }
     : army;
@@ -153,6 +163,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [armies, setArmies] = useState<readonly Army[]>([]);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
+  const [trades, setTrades] = useState<readonly Trade[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   /** Cleared since the battles were loaded. */
   const [honored, setHonored] = useState<ReadonlySet<string>>(new Set());
@@ -165,6 +176,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestArmies = useLatest();
   const latestBattles = useLatest();
   const latestTrophies = useLatest();
+  const latestTrades = useLatest();
 
   const notify = useCallback((message: string) => {
     const id = nextToastId.current++;
@@ -216,6 +228,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestTrophies],
   );
 
+  const refreshTrades = useCallback(
+    () => latestTrades(tradeApi.fetchTrades, (r) => setTrades(r.trades)).catch(console.warn),
+    [latestTrades],
+  );
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
       case 'session.ready':
@@ -228,6 +245,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshArmies();
         void refreshBattles();
         void refreshTrophies();
+        void refreshTrades();
         void refreshPins();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
@@ -284,6 +302,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'player.trophy.awarded':
         void refreshTrophies();
+        return;
+      case 'player.trade.changed':
+        void refreshTrades();
+        void refreshTrophies(); // One may have been given or received.
         return;
       case 'player.preferences.changed':
         applyPins(payload.pinnedResources);
@@ -387,6 +409,18 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await armyApi.pursueArmy(id, targetArmyId);
         await refreshArmies();
       },
+      sendOffer: async (request: CreateTradeRequest) => {
+        await tradeApi.createTrade(request);
+        await Promise.all([refreshTrades(), refreshOwn(), refreshTrophies()]);
+      },
+      acceptOffer: async (id: string, request: AcceptTradeRequest) => {
+        await tradeApi.acceptTrade(id, request);
+        await Promise.all([refreshTrades(), refreshOwn(), refreshArmies()]);
+      },
+      closeOffer: async (id: string, how: 'cancel' | 'decline') => {
+        await tradeApi.closeTrade(id, how);
+        await Promise.all([refreshTrades(), refreshOwn(), refreshTrophies()]);
+      },
       honorGrave: async (id: string) => {
         await battleApi.honorGrave(id);
         setHonored((all) => new Set(all).add(id));
@@ -396,7 +430,16 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await refreshArmies();
       },
     };
-  }, [notify, refreshOwn, refreshWorld, refreshResearch, refreshArmies, latestAssets]);
+  }, [
+    notify,
+    refreshOwn,
+    refreshWorld,
+    refreshResearch,
+    refreshArmies,
+    refreshTrades,
+    refreshTrophies,
+    latestAssets,
+  ]);
 
   return {
     connection,
@@ -410,6 +453,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     armies,
     battles,
     trophies,
+    trades,
     pinned,
     isHonored,
     toasts,

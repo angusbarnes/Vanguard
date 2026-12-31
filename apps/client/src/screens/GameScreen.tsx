@@ -12,6 +12,7 @@ import { PlayerMark } from '../components/PlayerName';
 import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
+import { TradePanel } from '../components/TradePanel';
 import { legOf } from '../game/armies';
 import { forceOf, sideColour } from '../game/battles';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
@@ -105,7 +106,13 @@ function GameShell({ player }: { player: CurrentPlayer }) {
       </header>
 
       <div className="game-body">
-        <SideNav active={section} onSelect={setSection} />
+        <SideNav
+          active={section}
+          offers={
+            game.trades.filter((t) => t.status === 'open' && t.recipient.id === player.id).length
+          }
+          onSelect={setSection}
+        />
         {world.status === 'loading' && <div className="map-area splash">Loading world…</div>}
         {world.status === 'error' && (
           <div className="map-area splash">
@@ -346,6 +353,14 @@ function WorldView(props: WorldViewProps) {
         />
       )}
       {section === 'research' && <ResearchPanel game={game} onClose={onClosePanel} />}
+      {section === 'trade' && (
+        <TradePanel
+          game={game}
+          playerId={playerId}
+          onShowTile={selectTile}
+          onClose={onClosePanel}
+        />
+      )}
       {section === 'military' && (
         <MilitaryPanel
           game={game}
