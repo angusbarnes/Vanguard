@@ -12,6 +12,8 @@ import {
 } from '@vanguard/db';
 import {
   checkTradeTerms,
+  countOf,
+  isWarehouse,
   HOUR_MS,
   instanceTransferEntries,
   sendToBuilding,
@@ -25,6 +27,7 @@ import {
 } from '@vanguard/game-engine';
 import type {
   AssetBalances,
+  Cargo,
   Trade,
   UnitSource,
   acceptTradeRequestSchema,
@@ -42,11 +45,16 @@ import { settleBuildings } from '../buildings/jobs';
 import { changeOwner, closeAccounts } from '../buildings/ownership';
 import { loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
+import { accountOf, loadStores } from '../logistics/convoys';
+import { loadFreeSpace } from '../logistics/space';
+import { requireSpace } from '../logistics/stock';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { scheduleEvent } from '../scheduler/events';
 import { requireGarrison } from '../armies/orders';
+import { deliverGoods } from './delivery';
 import {
+  announceTrade,
   describeLines,
   hasUnitsInEscrow,
   loadLines,
@@ -54,10 +62,11 @@ import {
   markClosed,
   returnOffer,
 } from './escrow';
-import { playersWithBank, toTrades } from './views';
+import { playersWithTradingPost, toTrades } from './views';
 
 /**
- * Direct trade between two players (spec 10). Every command runs under the
+ * Trade between players (spec 10): offers to one of them, and open listings that
+ * the first to accept gets. Every command runs under the
  * world lock in one database transaction, so what is offered can never be
  * spent twice and an offer can never be accepted twice.
  */
@@ -66,7 +75,7 @@ type CreateTrade = z.output<typeof createTradeRequestSchema>;
 type AcceptTrade = z.output<typeof acceptTradeRequestSchema>;
 type NewLine = Omit<typeof tradeOfferLines.$inferInsert, 'tradeOfferId'>;
 
-const BANK_NEEDED = 'You need a finished, undamaged bank.';
+const POST_NEEDED = 'You need a finished, undamaged trading post.';
 
 const notFound = () => new AppError(404, 'TRADE_NOT_FOUND', 'There is no such offer.');
 
@@ -95,6 +104,7 @@ export async function createTrade(
       trophies: offer.trophyIds,
     },
     { goods: wanted.goods, units: wanted.units, buildings: wanted.buildingIds, trophies: [] },
+    !toPlayerId,
   );
   if (offer.buildingIds.some((id) => offeredUnits.has(id))) {
     throw new AppError(
@@ -116,21 +126,30 @@ export async function createTrade(
         `You can have ${limits.maxOpenOffers} offers open at once.`,
       );
     }
-    if (!(await playersWithBank(ctx, tx, world.id, [sellerId])).has(sellerId)) {
-      throw new AppError(409, 'NO_BANK', BANK_NEEDED);
+    if (!(await playersWithTradingPost(ctx, tx, world.id, [sellerId])).has(sellerId)) {
+      throw new AppError(409, 'NO_TRADING_POST', POST_NEEDED);
     }
     const sellerAccountId = await findPlayerAccountId(tx, world.id, sellerId);
-    const recipientAccountId = await findPlayerAccountId(tx, world.id, toPlayerId);
-    if (!sellerAccountId || !recipientAccountId) {
+    if (
+      !sellerAccountId ||
+      (toPlayerId && !(await findPlayerAccountId(tx, world.id, toPlayerId)))
+    ) {
       throw new AppError(404, 'PLAYER_NOT_FOUND', 'There is no such player.');
     }
+    const goodsFrom = await chosenStore(ctx, tx, world.id, sellerId, now, request.goodsFrom);
+    const goodsTo = await chosenStore(ctx, tx, world.id, sellerId, now, request.goodsTo);
+    if (goodsTo && offer.buildingIds.includes(goodsTo.record.id)) {
+      throw new AppError(409, 'NO_DESTINATION', 'Choose a store that you are not giving away.');
+    }
+    if (goodsTo) await requireRoom(ctx, tx, goodsTo.record, { goods: wanted.goods, trophyIds: [] });
+    const goodsAccountId = goodsFrom?.accountId ?? sellerAccountId;
 
     const escrowAccountId = await createEscrowAccount(tx, world.id);
     const entries: JournalEntry[] = [];
     const lines: NewLine[] = [];
 
     for (const [assetId, quantity] of Object.entries(offer.goods)) {
-      entries.push(...transferEntries(sellerAccountId, escrowAccountId, { [assetId]: quantity }));
+      entries.push(...transferEntries(goodsAccountId, escrowAccountId, { [assetId]: quantity }));
       lines.push({ side: 'offer', assetDefinitionId: assetId, quantity });
     }
 
@@ -173,15 +192,15 @@ export async function createTrade(
         .from(assetInstances)
         .where(eq(assetInstances.id, trophyId));
       if (
-        trophy?.accountId !== sellerAccountId ||
+        trophy?.accountId !== goodsAccountId ||
         trophy.status !== 'active' ||
         !ctx.definitions.trophies.has(trophy.assetDefinitionId)
       ) {
-        throw new AppError(404, 'TROPHY_NOT_FOUND', 'You have no such trophy.');
+        throw new AppError(404, 'TROPHY_NOT_FOUND', 'You have no such trophy there.');
       }
       entries.push(
         ...instanceTransferEntries(
-          sellerAccountId,
+          goodsAccountId,
           escrowAccountId,
           trophy.assetDefinitionId,
           trophy.id,
@@ -233,9 +252,11 @@ export async function createTrade(
       .values({
         worldId: world.id,
         sellerPlayerId: sellerId,
-        recipientPlayerId: toPlayerId,
+        recipientPlayerId: toPlayerId ?? null,
         escrowAccountId,
         receiveAtBuildingId,
+        goodsFromBuildingId: goodsFrom?.record.id ?? null,
+        goodsToBuildingId: goodsTo?.record.id ?? null,
         createdAt: new Date(now),
         expiresAt: new Date(expiresAt),
       })
@@ -266,12 +287,13 @@ export async function createTrade(
     if (!trade) throw new Error('New trade offer could not be read back');
     await announceAssets(tx, sellerId, sellerAccountId);
     for (const source of sources) await announceBuilding(tx, sellerId, source.id);
-    for (const playerId of [sellerId, toPlayerId]) {
-      await publishToPlayer(tx, playerId, 'player.trade.changed', { tradeId: created.id });
+    if (goodsFrom) await announceBuilding(tx, sellerId, goodsFrom.record.id);
+    await announceTrade(tx, created);
+    if (toPlayerId) {
+      await publishToPlayer(tx, toPlayerId, 'player.notification', {
+        message: `${trade.seller.name} has sent you a trade offer.`,
+      });
     }
-    await publishToPlayer(tx, toPlayerId, 'player.notification', {
-      message: `${trade.seller.name} has sent you a trade offer.`,
-    });
     return trade;
   });
 }
@@ -286,16 +308,23 @@ export async function acceptTrade(
   const unitsFrom = mergeSources(request.unitsFrom);
   return runInWorld(ctx, world.id, async (tx, now, military) => {
     const offer = await lockOffer(tx, world.id, offerId);
-    if (offer?.recipientPlayerId !== buyerId) throw notFound();
+    if (!offer || (offer.recipientPlayerId ?? buyerId) !== buyerId) throw notFound();
+    if (offer.sellerPlayerId === buyerId) {
+      throw new AppError(409, 'OWN_OFFER', 'This is your own listing.');
+    }
     requireOpen(offer);
     if (offer.expiresAt.getTime() <= now) {
       throw new AppError(409, 'TRADE_EXPIRED', 'This offer has expired.');
     }
     const sellerId = offer.sellerPlayerId;
-    const banks = await playersWithBank(ctx, tx, world.id, [buyerId, sellerId]);
-    if (!banks.has(buyerId)) throw new AppError(409, 'NO_BANK', BANK_NEEDED);
-    if (!banks.has(sellerId)) {
-      throw new AppError(409, 'NO_BANK', 'Their bank is not working at the moment.');
+    const posts = await playersWithTradingPost(ctx, tx, world.id, [buyerId, sellerId]);
+    if (!posts.has(buyerId)) throw new AppError(409, 'NO_TRADING_POST', POST_NEEDED);
+    if (!posts.has(sellerId)) {
+      throw new AppError(
+        409,
+        'NO_TRADING_POST',
+        'Their trading post is not working at the moment.',
+      );
     }
     const sellerAccountId = await findPlayerAccountId(tx, world.id, sellerId);
     const buyerAccountId = await findPlayerAccountId(tx, world.id, buyerId);
@@ -328,6 +357,13 @@ export async function acceptTrade(
       offered.filter(isBuilding).map((l) => l.buildingId!),
       now,
     );
+    const leaving = new Set([...given, ...takenBack].map((b) => b.id));
+    const goodsFrom = await chosenStore(ctx, tx, world.id, buyerId, now, request.goodsFrom);
+    const goodsTo = await chosenStore(ctx, tx, world.id, buyerId, now, request.goodsTo);
+    if (goodsTo && leaving.has(goodsTo.record.id)) {
+      throw new AppError(409, 'NO_DESTINATION', 'Choose a store that you keep.');
+    }
+    const buyerGoodsId = goodsFrom?.accountId ?? buyerAccountId;
     const handOvers: { building: BuildingRecord; to: string }[] = [];
     for (const [list, to] of [
       [given, buyerId],
@@ -354,33 +390,60 @@ export async function acceptTrade(
             l.assetInstanceId!,
           ),
         );
-      } else if (!isUnit(l)) {
-        entries.push(
-          ...transferEntries(buyerAccountId, sellerAccountId, {
-            [l.assetDefinitionId]: l.quantity,
-          }),
-        );
       }
     }
     // What the buyer gets, apart from units.
     for (const l of offered) {
-      if (l.assetInstanceId) {
-        entries.push(
-          ...instanceTransferEntries(
-            offer.escrowAccountId,
-            buyerAccountId,
-            l.assetDefinitionId,
-            l.assetInstanceId,
-          ),
-        );
-      } else if (!isUnit(l)) {
-        entries.push(
-          ...transferEntries(offer.escrowAccountId, buyerAccountId, {
-            [l.assetDefinitionId]: l.quantity,
-          }),
-        );
-      }
+      if (!isBuilding(l)) continue;
+      entries.push(
+        ...instanceTransferEntries(
+          offer.escrowAccountId,
+          buyerAccountId,
+          l.assetDefinitionId,
+          l.assetInstanceId!,
+        ),
+      );
     }
+    // Goods and trophies travel by convoy, both ways.
+    const isGood = (l: TradeOfferLineRow) => !isUnit(l) && !l.assetInstanceId;
+    const goodsOf = (list: readonly TradeOfferLineRow[]) =>
+      Object.fromEntries(list.filter(isGood).map((l) => [l.assetDefinitionId, l.quantity]));
+    const bought = {
+      goods: goodsOf(offered),
+      trophies: offered
+        .filter((l) => l.assetInstanceId && !isBuilding(l))
+        .map((l) => ({ id: l.assetInstanceId!, assetId: l.assetDefinitionId })),
+    };
+    const paid = { goods: goodsOf(requested), trophies: [] };
+    if (goodsTo) {
+      await requireRoom(ctx, tx, goodsTo.record, {
+        goods: bought.goods,
+        trophyIds: bought.trophies.map((t) => t.id),
+      });
+    }
+    await requirePartnerRoom(ctx, tx, offer, paid.goods);
+    entries.push(
+      ...(await deliverGoods(ctx, tx, military, {
+        ...bought,
+        offerId: offer.id,
+        giver: sellerId,
+        receiver: buyerId,
+        fromAccountId: offer.escrowAccountId,
+        fromBuildingId: offer.goodsFromBuildingId,
+        toBuildingId: goodsTo?.record.id ?? null,
+        leaving,
+      })),
+      ...(await deliverGoods(ctx, tx, military, {
+        ...paid,
+        offerId: offer.id,
+        giver: buyerId,
+        receiver: sellerId,
+        fromAccountId: buyerGoodsId,
+        fromBuildingId: goodsFrom?.record.id ?? null,
+        toBuildingId: offer.goodsToBuildingId,
+        leaving,
+      })),
+    );
 
     // Units march from where they are to the garrison of their new owner.
     const deliveries: Delivery[] = [];
@@ -434,18 +497,25 @@ export async function acceptTrade(
       gameTime: now,
       entries,
     });
+    if (offer.recipientPlayerId === null) {
+      await tx
+        .update(tradeOffers)
+        .set({ recipientPlayerId: buyerId })
+        .where(eq(tradeOffers.id, offer.id));
+    }
     await markClosed(tx, offer, 'accepted', now);
     for (const { building, to } of handOvers) await changeOwner(ctx, tx, building, to, now);
 
     await announceAssets(tx, sellerId, sellerAccountId);
     await announceAssets(tx, buyerId, buyerAccountId);
     for (const d of deliveries) await announceBuilding(tx, d.partner, d.fromBuildingId);
+    if (goodsFrom) await announceBuilding(tx, buyerId, goodsFrom.record.id);
     const [trade] = await toTrades(ctx, tx, world.id, [
-      { ...offer, status: 'accepted', closedAt: new Date(now) },
+      { ...offer, recipientPlayerId: buyerId, status: 'accepted', closedAt: new Date(now) },
     ]);
     if (!trade) throw new Error('Accepted trade could not be read back');
     await publishToPlayer(tx, sellerId, 'player.notification', {
-      message: `${trade.recipient.name} accepted your trade offer.`,
+      message: `${trade.recipient?.name} accepted your trade offer.`,
     });
     return trade;
   });
@@ -471,7 +541,7 @@ export async function closeTrade(
     if (!trade) throw new Error('Closed trade could not be read back');
     if (how === 'declined') {
       await publishToPlayer(tx, offer.sellerPlayerId, 'player.notification', {
-        message: `${trade.recipient.name} declined your trade offer.`,
+        message: `${trade.recipient?.name} declined your trade offer.`,
       });
     }
     return trade;
@@ -498,9 +568,14 @@ function requireOpen(offer: TradeOfferRow): void {
   }
 }
 
-function checkTerms(ctx: GameContext, offered: TradeSide, requested: TradeSide): void {
+function checkTerms(
+  ctx: GameContext,
+  offered: TradeSide,
+  requested: TradeSide,
+  open: boolean,
+): void {
   try {
-    checkTradeTerms(ctx.definitions, offered, requested);
+    checkTradeTerms(ctx.definitions, offered, requested, open);
   } catch (error) {
     if (error instanceof TradeRuleError) throw new AppError(400, error.code, error.message);
     throw error;
@@ -574,6 +649,61 @@ function requireHolds(
         `The ${buildingName(ctx, building).toLowerCase()} at (${building.tileX}, ${building.tileY}) does not hold that many.`,
       );
     }
+  }
+}
+
+interface Store {
+  record: BuildingRecord;
+  accountId: string;
+}
+
+/** The store that a player has chosen, locked; undefined for the main inventory. */
+async function chosenStore(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+  playerId: string,
+  now: number,
+  buildingId: string | undefined,
+): Promise<Store | undefined> {
+  if (!buildingId) return undefined;
+  const [record] = await loadStores(ctx, tx, worldId, playerId, now, [buildingId]);
+  return record && { record, accountId: await accountOf(ctx, tx, record) };
+}
+
+/** Refuses goods that do not fit into the store. The main inventory has no limit. */
+async function requireRoom(
+  ctx: GameContext,
+  tx: Transaction,
+  store: BuildingRecord,
+  cargo: Cargo,
+): Promise<void> {
+  if (isWarehouse(ctx.definitions, store.buildingType)) await requireSpace(ctx, tx, store, cargo);
+}
+
+/** Refuses a payment that the seller's warehouse has no room for any more. */
+async function requirePartnerRoom(
+  ctx: GameContext,
+  tx: Transaction,
+  offer: TradeOfferRow,
+  goods: AssetBalances,
+): Promise<void> {
+  if (!offer.goodsToBuildingId) return;
+  const [store] = await loadBuildings(
+    tx,
+    and(
+      eq(buildings.id, offer.goodsToBuildingId),
+      eq(buildings.ownerPlayerId, offer.sellerPlayerId),
+    ),
+  );
+  if (!store || !isWarehouse(ctx.definitions, store.buildingType)) return;
+  const free = (await loadFreeSpace(ctx.definitions, tx, [store])).get(store.id) ?? 0;
+  if (countOf(goods) > free) {
+    throw new AppError(
+      409,
+      'PARTNER_WAREHOUSE_FULL',
+      'Their warehouse has no room for the payment at the moment.',
+    );
   }
 }
 

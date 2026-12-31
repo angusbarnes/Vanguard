@@ -27,7 +27,7 @@ let bob: TestPlayer;
 /** Barracks, far enough apart that nothing of one notices the other. */
 let camp: string;
 let fort: string;
-let aliceBank: string;
+let alicePost: string;
 
 beforeAll(async () => {
   t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY }, { paidProducers: true });
@@ -46,9 +46,9 @@ beforeEach(async () => {
     await adjust(player, { wood: 2000, iron: 2000, copper: 2000, gold: 500 });
   }
   camp = await place(alice, 'barracks', 22, 3);
-  aliceBank = await place(alice, 'bank', 24, 3);
+  alicePost = await place(alice, 'trading_post', 24, 3);
   fort = await place(bob, 'barracks', 5, 3);
-  await place(bob, 'bank', 3, 3);
+  await place(bob, 'trading_post', 3, 3);
   await pass(10);
 });
 afterEach(async () => {
@@ -118,21 +118,21 @@ async function mustAccept(player: TestPlayer, trade: Trade, body: object = {}) {
   if (res.statusCode !== 200) throw new Error(`Not accepted: ${res.body}`);
 }
 
-describe('the bank', () => {
+describe('the trading post', () => {
   it('is needed to offer, and by both to accept', async () => {
     const carol = await addPlayer(t, 'Carol');
     await adjust(carol, { iron: 100 });
     const without = await send(carol, alice, { offer: { goods: { iron: 10 } } });
-    expect(without.json().error.code).toBe('NO_BANK');
+    expect(without.json().error.code).toBe('NO_TRADING_POST');
 
     const trade = await mustSend(alice, carol, { offer: { goods: { iron: 10 } } });
     const refused = await answer(carol, trade, 'accept');
-    expect(refused.json().error.code).toBe('NO_BANK');
+    expect(refused.json().error.code).toBe('NO_TRADING_POST');
 
     const list = (await alice.request('GET', '/api/players')).json().players;
     expect(list).toMatchObject([
-      { name: 'Bob', hasBank: true },
-      { name: 'Carol', hasBank: false },
+      { name: 'Bob', canTrade: true },
+      { name: 'Carol', canTrade: false },
     ]);
   });
 });
@@ -312,17 +312,17 @@ describe('buildings', () => {
     ).json().army as Army;
     const iron = (await alice.balances()).iron!;
     const trade = await mustSend(alice, bob, {
-      offer: { buildingIds: [aliceBank], goods: { iron: 50 } },
+      offer: { buildingIds: [alicePost], goods: { iron: 50 } },
       hours: 168,
     });
     const attack = await bob.request('POST', `/api/armies/${army.id}/attack`, {
-      buildingId: aliceBank,
+      buildingId: alicePost,
     });
     expect(attack.statusCode).toBe(200);
     expect((await answer(bob, trade, 'accept')).json().error.code).toBe('BUILDING_UNDER_ATTACK');
 
     for (let hour = 0; hour < 72; hour++) await pass(1);
-    expect((await row(aliceBank)).status).toBe('destroyed');
+    expect((await row(alicePost)).status).toBe('destroyed');
     expect((await trades(alice))[0]).toMatchObject({ status: 'void' });
     expect((await alice.balances()).iron).toBe(iron);
   });

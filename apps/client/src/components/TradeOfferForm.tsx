@@ -1,16 +1,15 @@
 import { useState } from 'react';
 import type { CreateTradeRequest, PlayerSummary } from '@vanguard/shared';
-import { assetName, buildingName, definitions, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import { assetName, definitions, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import { placeName, storesOf } from '../game/stores';
 import { amountsOf, garrisons, sourcesOf, unitHolders, unitsIn, type Typed } from '../game/trades';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { AmountInputs } from './AmountInputs';
+import { StoreSelect } from './StoreSelect';
 
 const GOODS = [...RESOURCE_IDS, ...ITEM_IDS];
 const UNITS = [...definitions.units.keys()];
-
-const placeName = (b: { buildingType: string; name: string | null; x: number; y: number }) =>
-  `${b.name ?? buildingName(b.buildingType)} (${b.x}, ${b.y})`;
 
 const toggled = (set: ReadonlySet<string>, id: string) => {
   const next = new Set(set);
@@ -46,7 +45,7 @@ function Ticks({
   );
 }
 
-/** Puts together an offer to one other player. */
+/** Puts together an offer to one other player, or a listing that anyone can accept. */
 export function TradeOfferForm({
   game,
   players,
@@ -66,9 +65,14 @@ export function TradeOfferForm({
   const [askUnits, setAskUnits] = useState<Typed>({});
   const [askBuildings, setAskBuildings] = useState<ReadonlySet<string>>(new Set());
   const [receiveAt, setReceiveAt] = useState('');
+  const [goodsFrom, setGoodsFrom] = useState('');
+  const [goodsTo, setGoodsTo] = useState('');
   const { busy, error, run } = useCommand();
 
   const recipient = players.find((p) => p.id === to);
+  const stores = storesOf(game.balances, game.ownBuildings);
+  const from = stores.find((s) => s.id === goodsFrom) ?? stores[0]!;
+  const trophies = game.trophies.filter((t) => (t.buildingId ?? '') === from.id);
   const holders = unitHolders(game.ownBuildings);
   const homes = garrisons(game.ownBuildings).filter((b) => !giveBuildings.has(b.id));
   const offeredGoods = amountsOf(giveGoods);
@@ -95,7 +99,9 @@ export function TradeOfferForm({
 
   const submit = () => {
     const request: CreateTradeRequest = {
-      toPlayerId: to,
+      ...(to && { toPlayerId: to }),
+      ...(from.id && { goodsFrom: from.id }),
+      ...(goodsTo && { goodsTo }),
       hours: Number(hours),
       offer: {
         goods: offeredGoods.amounts,
@@ -133,11 +139,11 @@ export function TradeOfferForm({
             setAskBuildings(new Set());
           }}
         >
-          <option value="">Choose a player</option>
+          <option value="">Anyone (open listing)</option>
           {players.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
-              {p.hasBank ? '' : ' (no bank yet)'}
+              {p.canTrade ? '' : ' (no trading post yet)'}
             </option>
           ))}
         </select>
@@ -146,9 +152,20 @@ export function TradeOfferForm({
       <h3>You give</h3>
       <details>
         <summary>Resources and goods</summary>
+        <StoreSelect
+          label="Out of"
+          stores={stores}
+          value={from.id}
+          onChange={(id) => {
+            setGoodsFrom(id);
+            setGiveGoods({});
+            setGiveTrophies(new Set());
+          }}
+        />
+        {GOODS.every((id) => !from.goods[id]) && <p className="muted">There is nothing here.</p>}
         <AmountInputs
-          ids={GOODS.filter((id) => (game.balances[id] ?? 0) > 0)}
-          held={game.balances}
+          ids={GOODS.filter((id) => (from.goods[id] ?? 0) > 0)}
+          held={from.goods}
           values={giveGoods}
           onChange={setGiveGoods}
         />
@@ -184,11 +201,11 @@ export function TradeOfferForm({
           </p>
         )}
       </details>
-      {game.trophies.length > 0 && (
+      {trophies.length > 0 && (
         <details>
           <summary>Trophies</summary>
           <Ticks
-            options={game.trophies.map((t) => ({
+            options={trophies.map((t) => ({
               id: t.instanceId,
               label: `${assetName(t.assetId)}: ${t.battleName}`,
             }))}
@@ -201,6 +218,7 @@ export function TradeOfferForm({
       <h3>You ask</h3>
       <details>
         <summary>Resources and goods</summary>
+        <StoreSelect label="Send it to" stores={stores} value={goodsTo} onChange={setGoodsTo} />
         <AmountInputs ids={GOODS} values={askGoods} onChange={setAskGoods} />
       </details>
       <details>
@@ -245,13 +263,16 @@ export function TradeOfferForm({
           onChange={(e) => setHours(e.target.value)}
         />
       </label>
-      <p className="muted">What you give is set aside until the offer is answered.</p>
+      <p className="muted">
+        What you give is set aside until the offer is answered. Goods then travel by convoy, which
+        others can raid.
+      </p>
       <button
         type="submit"
         className="primary"
-        disabled={busy || !to || nothing || !valid || (needsHome && !home)}
+        disabled={busy || nothing || !valid || (needsHome && !home)}
       >
-        Send offer
+        {to ? 'Send offer' : 'List for anyone'}
       </button>
       {error && <p className="form-error">{error}</p>}
     </form>

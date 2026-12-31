@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   assetAccounts,
   assetInstances,
@@ -65,14 +65,14 @@ export async function listPlayers(
     );
   const ids = joined.flatMap((a) => a.id ?? []);
   const parties = await loadParties(ctx.db, ids);
-  const banks = await playersWithBank(ctx, ctx.db, world.id, ids);
+  const posts = await playersWithTradingPost(ctx, ctx.db, world.id, ids);
   return [...parties.values()]
-    .map((p) => ({ ...p, hasBank: banks.has(p.id) }))
+    .map((p) => ({ ...p, canTrade: posts.has(p.id) }))
     .sort((a, z) => a.name.localeCompare(z.name));
 }
 
-/** Which of these players have a finished, undamaged bank (spec 10.3). */
-export async function playersWithBank(
+/** Which of these players have a finished, undamaged trading post (spec 10.3). */
+export async function playersWithTradingPost(
   ctx: GameContext,
   db: DbExecutor,
   worldId: string,
@@ -81,7 +81,7 @@ export async function playersWithBank(
   const types = [...ctx.definitions.buildings.values()].filter((d) => d.trading).map((d) => d.id);
   if (playerIds.length === 0 || types.length === 0) return new Set();
   const now = await getGameTime(ctx, db, worldId);
-  const banks = await db
+  const posts = await db
     .select({
       owner: buildings.ownerPlayerId,
       status: buildings.status,
@@ -98,11 +98,11 @@ export async function playersWithBank(
       ),
     );
   return new Set(
-    banks.filter((b) => b.damagedAt === null && b.completesAt.getTime() <= now).map((b) => b.owner),
+    posts.filter((b) => b.damagedAt === null && b.completesAt.getTime() <= now).map((b) => b.owner),
   );
 }
 
-/** Turns offer rows into what their two sides may see. */
+/** Turns offer rows into what those who can see them may know. */
 export async function toTrades(
   ctx: GameContext,
   db: DbExecutor,
@@ -120,7 +120,10 @@ export async function toTrades(
       ),
     )
     .orderBy(tradeOfferLines.id);
-  const buildingIds = lines.flatMap((l) => (l.assetInstanceId && l.buildingId) || []);
+  const buildingIds = [
+    ...lines.flatMap((l) => (l.assetInstanceId && l.buildingId) || []),
+    ...offers.flatMap((o) => [o.goodsFromBuildingId ?? [], o.goodsToBuildingId ?? []].flat()),
+  ];
   const places = new Map(
     buildingIds.length === 0
       ? []
@@ -148,7 +151,7 @@ export async function toTrades(
         ),
   );
   const parties = await loadParties(db, [
-    ...new Set(offers.flatMap((o) => [o.sellerPlayerId, o.recipientPlayerId])),
+    ...new Set(offers.flatMap((o) => [o.sellerPlayerId, o.recipientPlayerId ?? []].flat())),
   ]);
   const party = (id: string): TradeParty => {
     const found = parties.get(id);
@@ -185,7 +188,9 @@ export async function toTrades(
       id: o.id,
       status: overdue ? 'expired' : o.status,
       seller: party(o.sellerPlayerId),
-      recipient: party(o.recipientPlayerId),
+      recipient: o.recipientPlayerId === null ? null : party(o.recipientPlayerId),
+      goodsFrom: places.get(o.goodsFromBuildingId ?? '') ?? null,
+      goodsTo: places.get(o.goodsToBuildingId ?? '') ?? null,
       offered: sideOf(own.filter((l) => l.side === 'offer')),
       requested: sideOf(own.filter((l) => l.side === 'request')),
       createdAt: o.createdAt.toISOString(),
@@ -196,7 +201,7 @@ export async function toTrades(
   });
 }
 
-/** The player's open offers, both ways, and the last ones that were closed. */
+/** Open offers to and from the player, all open listings, and the player's last closed ones. */
 export async function listTrades(
   ctx: GameContext,
   world: WorldRow,
@@ -209,7 +214,13 @@ export async function listTrades(
   const open = await ctx.db
     .select()
     .from(tradeOffers)
-    .where(and(mine, eq(tradeOffers.status, 'open')))
+    .where(
+      and(
+        eq(tradeOffers.worldId, world.id),
+        eq(tradeOffers.status, 'open'),
+        or(mine, isNull(tradeOffers.recipientPlayerId)),
+      ),
+    )
     .orderBy(desc(tradeOffers.createdAt));
   const closed = await ctx.db
     .select()

@@ -14,7 +14,7 @@ export const unitHolders = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
 export const garrisons = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
   own.filter((b) => b.status === 'active' && definitions.buildings.get(b.buildingType)?.garrison);
 
-export const hasWorkingBank = (own: readonly OwnedBuilding[]): boolean =>
+export const hasTradingPost = (own: readonly OwnedBuilding[]): boolean =>
   own.some(
     (b) =>
       b.status === 'active' && !b.damagedAt && definitions.buildings.get(b.buildingType)?.trading,

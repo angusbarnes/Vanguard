@@ -352,5 +352,5 @@ function Reorganise({
 
 /** The other party of a trade, as far as the trades list names them. */
 const nameOfPlayer = (game: GameState, id: string): string =>
-  game.trades.flatMap((t) => [t.seller, t.recipient]).find((p) => p.id === id)?.name ??
+  game.trades.flatMap((t) => [t.seller, t.recipient]).find((p) => p?.id === id)?.name ??
   'The other player';

@@ -30,9 +30,8 @@ export const tradeOffers = pgTable(
     sellerPlayerId: uuid('seller_player_id')
       .notNull()
       .references(() => players.id),
-    recipientPlayerId: uuid('recipient_player_id')
-      .notNull()
-      .references(() => players.id),
+    /** Null for an open listing, until somebody accepts it. */
+    recipientPlayerId: uuid('recipient_player_id').references(() => players.id),
     status: tradeStatusEnum('status').notNull().default('open'),
     /** Holds what is offered while the offer is open (spec 10.2). */
     escrowAccountId: uuid('escrow_account_id')
@@ -41,6 +40,12 @@ export const tradeOffers = pgTable(
       .references(() => assetAccounts.id),
     /** The seller's garrison for units asked for. */
     receiveAtBuildingId: uuid('receive_at_building_id').references(() => buildings.id),
+    /**
+     * The seller's stores: where the goods offered came from and go back to, and
+     * where those asked for are sent. Null for the main inventory.
+     */
+    goodsFromBuildingId: uuid('goods_from_building_id').references(() => buildings.id),
+    goodsToBuildingId: uuid('goods_to_building_id').references(() => buildings.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
@@ -49,6 +54,7 @@ export const tradeOffers = pgTable(
   },
   (t) => [
     index('trade_offers_seller_idx').on(t.sellerPlayerId, t.status),
+    index('trade_offers_world_idx').on(t.worldId, t.status),
     index('trade_offers_recipient_idx').on(t.recipientPlayerId, t.status),
   ],
 );

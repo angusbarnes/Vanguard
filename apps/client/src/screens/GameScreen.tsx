@@ -109,7 +109,7 @@ function GameShell({ player }: { player: CurrentPlayer }) {
         <SideNav
           active={section}
           offers={
-            game.trades.filter((t) => t.status === 'open' && t.recipient.id === player.id).length
+            game.trades.filter((t) => t.status === 'open' && t.recipient?.id === player.id).length
           }
           onSelect={setSection}
         />

@@ -9,7 +9,7 @@ type Amounts = Readonly<Record<string, number>>;
 
 /** One side of an offer, as far as the rules care about it. */
 export interface TradeSide {
-  /** Resources and items, out of the central inventory. */
+  /** Resources and items, out of one store. */
   goods: Amounts;
   /** Units by type. */
   units: Amounts;
@@ -34,6 +34,8 @@ export function checkTradeTerms(
   registry: DefinitionRegistry,
   offered: TradeSide,
   requested: TradeSide,
+  /** Whether anyone can accept it. */
+  open = false,
 ): void {
   const fail = (code: string, message: string) => {
     throw new TradeRuleError(code, message);
@@ -42,6 +44,10 @@ export function checkTradeTerms(
   // A trophy is a memory of the battle its owner fought: it can be given, not asked for.
   if (requested.trophies.length > 0) {
     fail('TROPHY_NOT_REQUESTABLE', 'A trophy can be offered, but not asked for.');
+  }
+  // Only one player has a certain building.
+  if (open && requested.buildings.length > 0) {
+    fail('BUILDING_IN_OPEN_OFFER', 'Only an offer to one player can ask for buildings.');
   }
   for (const side of [offered, requested]) {
     for (const id of Object.keys(side.goods)) {

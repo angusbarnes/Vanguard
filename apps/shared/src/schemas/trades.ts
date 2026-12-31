@@ -22,8 +22,21 @@ export const unitSourceSchema = z.object({
   units: assetAmountsSchema,
 });
 
+/**
+ * Stores of the player's own: a warehouse, or a capital for the main inventory,
+ * which is also what is used without a choice.
+ */
+const storeChoice = {
+  /** Where the goods that the player gives are taken from. */
+  goodsFrom: z.string().uuid().optional(),
+  /** Where the goods and trophies that the player gets are sent to. */
+  goodsTo: z.string().uuid().optional(),
+};
+
 export const createTradeRequestSchema = z.object({
-  toPlayerId: z.string().uuid(),
+  /** Left out for an open listing, which anyone can accept. */
+  toPlayerId: z.string().uuid().optional(),
+  ...storeChoice,
   /** Game hours the offer stays open. */
   hours: z.number().int().positive().optional(),
   offer: z
@@ -47,6 +60,7 @@ export const createTradeRequestSchema = z.object({
 });
 
 export const acceptTradeRequestSchema = z.object({
+  ...storeChoice,
   /** Where the units asked for are taken from. */
   unitsFrom: z.array(unitSourceSchema).max(20).default([]),
   /** The own garrison that units offered are to march to. */
@@ -84,7 +98,11 @@ export const tradeSchema = z.object({
   id: z.string().uuid(),
   status: tradeStatusSchema,
   seller: tradePartySchema,
-  recipient: tradePartySchema,
+  /** Null for an open listing that nobody has accepted. */
+  recipient: tradePartySchema.nullable(),
+  /** The seller's stores that the goods leave from and go to; null for the main inventory. */
+  goodsFrom: tradeBuildingSchema.nullable(),
+  goodsTo: tradeBuildingSchema.nullable(),
   offered: tradeSideSchema,
   requested: tradeSideSchema,
   createdAt: z.string(),
@@ -98,8 +116,8 @@ export const tradeResponseSchema = z.object({ trade: tradeSchema });
 
 /** Another player, to trade with. */
 export const playerSummarySchema = tradePartySchema.extend({
-  /** Whether they have a working bank, without which they cannot accept. */
-  hasBank: z.boolean(),
+  /** Whether they have a working trading post, without which they cannot accept. */
+  canTrade: z.boolean(),
 });
 export const playerListResponseSchema = z.object({ players: z.array(playerSummarySchema) });
 

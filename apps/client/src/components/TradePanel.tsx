@@ -3,11 +3,11 @@ import type { GameClock } from '@vanguard/game-engine';
 import type { PlayerSummary, Trade } from '@vanguard/shared';
 import { fetchPlayers } from '../api/trades';
 import type { TileCoordinate } from '../game/bridge';
-import { buildingName } from '../game/definitions';
 import { formatDuration, formatRealTime } from '../game/format';
+import { placeName, storesOf } from '../game/stores';
 import {
   garrisons,
-  hasWorkingBank,
+  hasTradingPost,
   sourcesOf,
   suggestSources,
   unitHolders,
@@ -20,6 +20,7 @@ import { useGameTime } from '../state/useGameTime';
 import { AmountInputs } from './AmountInputs';
 import { Panel } from './Panel';
 import { PlayerMark } from './PlayerName';
+import { StoreSelect } from './StoreSelect';
 import { TradeOfferForm } from './TradeOfferForm';
 import { TradeSideList } from './TradeSides';
 
@@ -32,7 +33,7 @@ const STATUS_LABEL: Record<Trade['status'], string> = {
   void: 'Void',
 };
 
-/** Offers to and from other players. */
+/** Offers to and from other players, and the listings that anyone can accept. */
 export function TradePanel({
   game,
   playerId,
@@ -48,22 +49,25 @@ export function TradePanel({
   const [players, setPlayers] = useState<readonly PlayerSummary[]>([]);
   const [writing, setWriting] = useState(false);
   useEffect(() => {
-    // Again when the form is opened: someone may have built a bank since.
+    // Again when the form is opened: someone may have built a trading post since.
     fetchPlayers()
       .then((r) => setPlayers(r.players))
       .catch(console.warn);
   }, [writing]);
 
-  const banked = hasWorkingBank(game.ownBuildings);
+  const canTrade = hasTradingPost(game.ownBuildings);
   const open = trades.filter((t) => t.status === 'open');
-  const incoming = open.filter((t) => t.recipient.id === playerId);
+  const incoming = open.filter((t) => t.recipient?.id === playerId);
+  const listings = open.filter((t) => !t.recipient && t.seller.id !== playerId);
   const outgoing = open.filter((t) => t.seller.id === playerId);
   const past = trades.filter((t) => t.status !== 'open');
 
   return (
     <Panel title="Trade" onClose={onClose}>
-      {!banked && (
-        <p className="warn">You need a finished, undamaged bank to offer or accept a trade.</p>
+      {!canTrade && (
+        <p className="warn">
+          You need a finished, undamaged trading post to offer or accept a trade.
+        </p>
       )}
       {incoming.length > 0 && <h3>Offered to you</h3>}
       {clock &&
@@ -73,7 +77,20 @@ export function TradePanel({
             trade={t}
             game={game}
             clock={clock}
-            banked={banked}
+            canTrade={canTrade}
+            onShowTile={onShowTile}
+          />
+        ))}
+      <h3>Open listings</h3>
+      {listings.length === 0 && <p className="muted">Nobody else has listed anything.</p>}
+      {clock &&
+        listings.map((t) => (
+          <IncomingOffer
+            key={t.id}
+            trade={t}
+            game={game}
+            clock={clock}
+            canTrade={canTrade}
             onShowTile={onShowTile}
           />
         ))}
@@ -87,7 +104,7 @@ export function TradePanel({
       {writing ? (
         <TradeOfferForm game={game} players={players} onSent={() => setWriting(false)} />
       ) : (
-        <button type="button" disabled={!banked} onClick={() => setWriting(true)}>
+        <button type="button" disabled={!canTrade} onClick={() => setWriting(true)}>
           Make an offer
         </button>
       )}
@@ -99,16 +116,16 @@ export function TradePanel({
         return (
           <details key={t.id} className="trade-past">
             <summary>
-              {STATUS_LABEL[t.status]}: {mine ? 'to' : 'from'} {other.name}
+              {STATUS_LABEL[t.status]}: {mine ? 'to' : 'from'} {other?.name ?? 'anyone'}
               <span className="muted">
                 {' '}
                 {t.closedAt && formatRealTime(game.timeline, t.closedAt)}
               </span>
             </summary>
             {t.closedReason && <p className="muted">{t.closedReason}</p>}
-            <p className="muted">{mine ? 'You gave' : `${other.name} gave`}</p>
+            <p className="muted">{mine ? 'You gave' : `${other?.name} gave`}</p>
             <TradeSideList side={t.offered} onShowTile={onShowTile} />
-            <p className="muted">{mine ? `${other.name} gave` : 'You gave'}</p>
+            <p className="muted">{mine ? `${other?.name ?? 'They'} gave` : 'You gave'}</p>
             <TradeSideList side={t.requested} onShowTile={onShowTile} />
           </details>
         );
@@ -139,8 +156,14 @@ function OwnOffer({
     <div className="build-option trade-card">
       <div className="build-heading">
         <strong>
-          To <PlayerMark colour={trade.recipient.colour} />
-          {trade.recipient.name}
+          {trade.recipient ? (
+            <>
+              To <PlayerMark colour={trade.recipient.colour} />
+              {trade.recipient.name}
+            </>
+          ) : (
+            'Open to anyone'
+          )}
         </strong>
         <TimeLeft trade={trade} clock={clock} />
       </div>
@@ -160,20 +183,17 @@ function OwnOffer({
   );
 }
 
-const placeName = (b: { buildingType: string; name: string | null; x: number; y: number }) =>
-  `${b.name ?? buildingName(b.buildingType)} (${b.x}, ${b.y})`;
-
 function IncomingOffer({
   trade,
   game,
   clock,
-  banked,
+  canTrade,
   onShowTile,
 }: {
   trade: Trade;
   game: GameState;
   clock: GameClock;
-  banked: boolean;
+  canTrade: boolean;
   onShowTile: (tile: TileCoordinate) => void;
 }) {
   const { busy, error, run } = useCommand();
@@ -195,6 +215,12 @@ function IncomingOffer({
     ),
   );
   const [receiveAt, setReceiveAt] = useState('');
+  const [goodsFrom, setGoodsFrom] = useState('');
+  const [goodsTo, setGoodsTo] = useState('');
+  const stores = storesOf(game.balances, game.ownBuildings);
+  const from = stores.find((s) => s.id === goodsFrom) ?? stores[0]!;
+  const bringsGoods = Object.keys(trade.offered.goods).length + trade.offered.trophies.length > 0;
+  const wantsGoods = Object.keys(trade.requested.goods).length > 0;
   const chosen = sourcesOf(typed);
   const enough =
     chosen.valid &&
@@ -203,9 +229,9 @@ function IncomingOffer({
     );
   const home = homes.find((b) => b.id === receiveAt) ?? homes[0];
   const goodsShort = Object.entries(trade.requested.goods).some(
-    ([id, n]) => (game.balances[id] ?? 0) < n,
+    ([id, n]) => (from.goods[id] ?? 0) < n,
   );
-  const blocked = !banked || goodsShort || !enough || (bringsUnits && !home);
+  const blocked = !canTrade || goodsShort || !enough || (bringsUnits && !home);
 
   return (
     <div className="build-option trade-card">
@@ -221,6 +247,22 @@ function IncomingOffer({
       <p className="muted">You give</p>
       <TradeSideList side={trade.requested} onShowTile={onShowTile} />
 
+      {bringsGoods && (
+        <>
+          {trade.goodsFrom && (
+            <p className="muted">The goods leave from {placeName(trade.goodsFrom)} by convoy.</p>
+          )}
+          <StoreSelect label="Send them to" stores={stores} value={goodsTo} onChange={setGoodsTo} />
+        </>
+      )}
+      {wantsGoods && (
+        <StoreSelect
+          label="You pay out of"
+          stores={stores}
+          value={from.id}
+          onChange={setGoodsFrom}
+        />
+      )}
       {wantsUnits && (
         <>
           <p>Choose where the units come from. They march to the other player.</p>
@@ -253,15 +295,17 @@ function IncomingOffer({
         ) : (
           <p className="warn">You need a garrison for the units to march to.</p>
         ))}
-      {goodsShort && <p className="warn">You do not have enough for this.</p>}
+      {goodsShort && <p className="warn">There is not enough for this in the {from.name}.</p>}
       <div className="build-footer">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => run(() => game.closeOffer(trade.id, 'decline'))}
-        >
-          Decline
-        </button>
+        {trade.recipient && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => run(() => game.closeOffer(trade.id, 'decline'))}
+          >
+            Decline
+          </button>
+        )}
         <button
           type="button"
           className="primary"
@@ -270,6 +314,8 @@ function IncomingOffer({
             run(() =>
               game.acceptOffer(trade.id, {
                 unitsFrom: chosen.sources,
+                ...(wantsGoods && from.id && { goodsFrom: from.id }),
+                ...(bringsGoods && goodsTo && { goodsTo }),
                 ...(bringsUnits && home && { receiveAt: home.id }),
               }),
             )

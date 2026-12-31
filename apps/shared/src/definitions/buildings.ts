@@ -214,13 +214,24 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'bank',
     name: 'Bank',
-    description: 'Lets you make and accept trade offers while it stands whole.',
+    description: 'Gives access to the commodities market while it stands whole.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 100, iron: 60, copper: 30, gold: 10 },
       durationMinutes: 120,
       freeFirst: false,
     },
+    production: null,
+    effects: null,
+    health: 150,
+  },
+  {
+    id: 'trading_post',
+    name: 'Trading post',
+    description:
+      'Lets you trade with other players while it stands whole: offers to one of them, or open listings that anyone can accept.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 90, freeFirst: false },
     production: null,
     effects: null,
     trading: true,

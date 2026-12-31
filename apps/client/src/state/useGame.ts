@@ -60,7 +60,7 @@ export interface GameState {
   battles: readonly Battle[];
   /** The player's own, the latest first. */
   trophies: readonly Trophy[];
-  /** Open offers to and from the player, then the last closed ones. */
+  /** Open offers to and from the player and all open listings, then the last closed ones. */
   trades: readonly Trade[];
   sendOffer: (request: CreateTradeRequest) => Promise<void>;
   acceptOffer: (tradeId: string, request: AcceptTradeRequest) => Promise<void>;
@@ -306,6 +306,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshTrophies();
         return;
       case 'player.trade.changed':
+      case 'world.trade.changed':
         void refreshTrades();
         void refreshTrophies(); // One may have been given or received.
         return;

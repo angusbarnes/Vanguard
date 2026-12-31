@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import {
   buildings,
   tradeOfferLines,
@@ -17,7 +17,7 @@ import {
 import { findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
-import { publishToPlayer } from '../realtime/publish';
+import { publishToPlayer, publishToWorld } from '../realtime/publish';
 
 /**
  * Closing trade offers (spec 10.2). What is offered sits in the offer's escrow
@@ -59,7 +59,21 @@ export async function lockOffer(
   return offer;
 }
 
-/** Marks an open offer as closed and tells both sides. Moves nothing. */
+/** Tells whoever can see an offer to reload it: its two sides, or everyone. */
+export async function announceTrade(
+  tx: Transaction,
+  offer: Pick<TradeOfferRow, 'id' | 'worldId' | 'sellerPlayerId' | 'recipientPlayerId'>,
+): Promise<void> {
+  if (offer.recipientPlayerId === null) {
+    await publishToWorld(tx, offer.worldId, 'world.trade.changed', { tradeId: offer.id });
+    return;
+  }
+  for (const playerId of [offer.sellerPlayerId, offer.recipientPlayerId]) {
+    await publishToPlayer(tx, playerId, 'player.trade.changed', { tradeId: offer.id });
+  }
+}
+
+/** Marks an open offer as closed and tells those who saw it. Moves nothing. */
 export async function markClosed(
   tx: Transaction,
   offer: TradeOfferRow,
@@ -72,9 +86,7 @@ export async function markClosed(
     .update(tradeOffers)
     .set({ status, closedAt: new Date(at), closedReason: reason })
     .where(eq(tradeOffers.id, offer.id));
-  for (const playerId of [offer.sellerPlayerId, offer.recipientPlayerId]) {
-    await publishToPlayer(tx, playerId, 'player.trade.changed', { tradeId: offer.id });
-  }
+  await announceTrade(tx, offer);
 }
 
 /** Ends an open offer without a trade: everything goes back where it came from. */
@@ -92,6 +104,8 @@ export async function returnOffer(
   const sellerAccountId = await findPlayerAccountId(tx, worldId, sellerPlayerId);
   if (!sellerAccountId) throw new Error(`Seller of offer ${offer.id} has no account`);
 
+  const store = await goodsHome(tx, offer);
+  const goodsAccountId = store?.accountId ?? sellerAccountId;
   const sources = lines.flatMap((l) =>
     ctx.definitions.units.has(l.assetDefinitionId) && l.buildingId ? [l.buildingId] : [],
   );
@@ -110,15 +124,16 @@ export async function returnOffer(
     if (l.assetInstanceId) {
       return instanceTransferEntries(
         escrowAccountId,
-        sellerAccountId,
+        // Buildings are always in the main account of their owner.
+        ctx.definitions.buildings.has(l.assetDefinitionId) ? sellerAccountId : goodsAccountId,
         l.assetDefinitionId,
         l.assetInstanceId,
       );
     }
-    // Units go back into the building they were taken from, goods to the inventory.
+    // Units go back into the building they were taken from, goods into their store.
     const home = ctx.definitions.units.has(l.assetDefinitionId)
       ? inventories.get(l.buildingId ?? '')
-      : sellerAccountId;
+      : goodsAccountId;
     if (!home) throw new Error(`Offer ${offer.id} has units with nowhere to go back to`);
     return transferEntries(escrowAccountId, home, { [l.assetDefinitionId]: l.quantity });
   });
@@ -135,9 +150,31 @@ export async function returnOffer(
 
   const balances = await getBalances(tx, sellerAccountId);
   await publishToPlayer(tx, sellerPlayerId, 'player.assets.changed', { balances });
-  for (const buildingId of new Set(sources)) {
+  for (const buildingId of new Set([...sources, ...(store ? [store.id] : [])])) {
     await publishToPlayer(tx, sellerPlayerId, 'player.building.changed', { buildingId });
   }
+}
+
+/**
+ * The warehouse that the goods of an offer came from, if they can go back there.
+ * If it is gone or has another owner, they go to the main inventory.
+ */
+async function goodsHome(
+  tx: Transaction,
+  { goodsFromBuildingId, sellerPlayerId }: TradeOfferRow,
+): Promise<{ id: string; accountId: string } | undefined> {
+  if (!goodsFromBuildingId) return undefined;
+  const [store] = await tx
+    .select({ id: buildings.id, accountId: buildings.inventoryAccountId })
+    .from(buildings)
+    .where(
+      and(
+        eq(buildings.id, goodsFromBuildingId),
+        eq(buildings.ownerPlayerId, sellerPlayerId),
+        ne(buildings.status, 'destroyed'),
+      ),
+    );
+  return store;
 }
 
 /**
@@ -170,6 +207,7 @@ export async function voidOffersFor(
   for (const offer of open) {
     await returnOffer(ctx, tx, offer, 'void', at, reason);
     for (const playerId of [offer.sellerPlayerId, offer.recipientPlayerId]) {
+      if (!playerId) continue;
       await publishToPlayer(tx, playerId, 'player.notification', {
         message: `A trade offer is void. ${reason}`,
       });
