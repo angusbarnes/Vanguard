@@ -111,7 +111,7 @@ export const battleRounds = pgTable(
     /** Units left on each side afterwards. */
     sizeOne: integer('size_one').notNull(),
     sizeTwo: integer('size_two').notNull(),
-    /** What each army fought with and against, by army id (spec 14.5). */
+    /** What each army fought with and against, by army id (spec 14.11). */
     conditions: jsonb('conditions').$type<Record<string, Conditions>>().notNull().default({}),
   },
   (t) => [primaryKey({ columns: [t.battleId, t.round] })],

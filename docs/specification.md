@@ -92,6 +92,8 @@ The MVP must include:
 - Territory claims and capital protection radii.
 - Direct player-to-player asset trading.
 - A persistent asset transaction ledger.
+- Farms, houses, food and builders' huts (added to Milestone 8 by the owner).
+- Unit counters, stances, supplies, defensive fire and bombardment (added to Milestone 8 by the owner).
 - An administrative interface.
 - Persistent world state and offline progression.
 
@@ -105,13 +107,13 @@ The following should not be implemented initially:
 - Complex diplomacy or alliance systems.
 - Roads, supply routes and transport networks.
 - Resource transportation between settlements.
-- Population management.
-- Food consumption or military upkeep.
+- Population management beyond housing and food (7.5).
+- Military upkeep beyond the supplies used in battle (14.9).
 - Weather and seasons.
 - NPC factions or computer-controlled players.
 - Public auctions or automated exchanges.
 - Shares, derivatives and lending mechanics.
-- Capturing buildings, buildings that shoot, and partial effects of damage.
+- Capturing buildings, and partial effects of damage.
 - Automated market makers.
 - Player elimination.
 - Victory conditions or global scoring.
@@ -803,11 +805,33 @@ The definition gained two optional fields: `research` (points per hour) and `gar
 | `garrison` | Units can be stationed here, and come out if the building is attacked (16.3) | Capital, university, barracks, outpost |
 | `garrison.defensiveRadius` | The building has a defensive setting with this radius (16.4); null if not | Barracks and outpost: 2 tiles |
 | `worksWhileDamaged` | Damage does not stop it (16.5) | Capital |
-| `housesBuilders` | The owner has this many more builders (7.4) | none yet |
+| `housesBuilders` | The owner has this many more builders (7.4) | Builders' hut: 1 (since Milestone 8) |
 | `construction.freeAfterLoss` | Free again after the last one was destroyed | Capital |
 | `effects.defenceBonusPercent` | Bonus for the owner's armies within the protection radius (16.6) | Capital: 20 |
 
 To let another building house guards, give its definition `garrison: { defensiveRadius: null }`. No code changes.
+
+### Definitions added in Milestone 8
+
+| Building | Terrain | Cost | Build time | Purpose | Health |
+|---|---|---|---|---|---|
+| Farm | grassland, hills | 40 wood, 10 iron (first free) | 1 h | 20 food per hour (7.5) | 100 |
+| Houses | grassland, forest, hills, desert | 60 wood, 10 iron | 30 min | Homes for 50 people; needs a finished farm | 100 |
+| Builders' Hut | grassland, forest, hills, desert | 80 wood, 20 iron | 30 min | One more builder; needs 100 people of its own | 100 |
+| Bank | grassland, forest, hills, desert | 100 wood, 60 iron, 30 copper, 10 gold | 2 h | Trading (10) | 150 |
+| Watchtower | grassland, forest, hills, desert | 100 wood, 30 iron | 1 h | Shoots at soldiers (16.8); research | 150 |
+| Bunker | the same, and mountains | 100 wood, 200 iron, 50 copper | 4 h | Fortified, gives cover, shoots, houses guards; research | 600 |
+
+| Field | Meaning | Who has it |
+|---|---|---|
+| `housing.capacity` | People live here and eat every hour (7.5) | Houses: 50 |
+| `peopleRequired` | Each one needs this many housed people of its own | Builders' hut: 100 |
+| `construction.requiresBuilding` | Can only be built by an owner who has a finished one of these | Houses: farm |
+| `construction.requiresResearch` | Can only be built after this research | Watchtower, bunker |
+| `trading` | Its owner can trade while it stands whole (10.3) | Bank |
+| `cover` | Own armies within 1 tile take this percent less damage (14.11) | Barracks and outpost 15, bunker 40 |
+| `fortified` | Weak siege weapons do a quarter of their damage to it (16.2) | Capital, bunker |
+| `guns` | Fires at enemies who come close (16.8) | Watchtower, bunker |
 
 ### University
 
@@ -904,6 +928,21 @@ A project is the construction or the repair of one building. Every project in pr
 - **Free buildings are not projects:** a first or replaced capital stands at once.
 - Projects cannot be cancelled or put in another order yet ([register](backlog.md), G3 and G33).
 - The builders on the map (17.14) only illustrate this.
+
+## 7.5 People, food and builders' huts (Milestone 8)
+
+The owner asked for farms, for housing that needs food, and for a new builders' hut for every 100 people housed.
+
+- **A house holds up to 50 people** and there is no other housing. Its people are stored on the house itself, so they are lost with it and go with it when it is traded.
+- **Once per game hour**, at the same tick as the automatic collection, each house eats 1 food for every 10 people it tries to hold. It takes food from the central inventory first, then from the stores of the owner's farms, so a player who grows enough need not be there to collect.
+- **A fed house gains 10 people** an hour until it is full: five hours from empty to full. **A starving one loses 10** an hour, but never more than the food it did get can feed.
+- **The oldest houses eat first.** A shortage empties the newest ones and leaves the others alone, so it shows clearly and recovers predictably.
+- **A damaged house takes no newcomers**, but those who live there stay and eat.
+- **A builders' hut gives one builder** while the owner has 100 housed people for it: huts in use = `min(huts, floor(people / 100))`, on top of the 5 builders everybody has (7.4). A hut costs a builder to build, like anything else, and can only be ordered when there are people enough for one more.
+- **If people leave**, a hut falls idle. Projects already running continue; new ones wait in the queue until a builder is free again.
+- A farm produces like a mine (8.2) but needs no deposit. Food is a resource, so it can be traded.
+
+The numbers are in `GAME_CONFIG.population` (`growthPerHour` 10, `declinePerHour` 10, `peoplePerFood` 10) and the building definitions. Two houses therefore need half of one farm's output, and give the first builders' hut after about five hours. The rules are in `packages/game-engine/src/economy/population.ts`; the food eaten leaves the game through the ledger (`CONSUMPTION`, to the system account `consumption`).
 
 # 8. Production, inventory and resource collection
 
@@ -1242,6 +1281,17 @@ If any operation fails, the entire transaction rolls back.
 
 When an offer expires or is cancelled, the escrowed assets are returned.
 
+**Implementation (Milestone 8).** `apps/server/src/trade/`; the rules are in `packages/game-engine/src/trade/rules.ts`. The decisions are D6 to D9 of the [Milestone 8 plan](milestone-8-plan.md).
+
+- **An offer goes to one named player**, who can accept or decline it. The seller can cancel it. It lasts 24 game hours unless the seller chooses otherwise, at most 168, and a seller can have 20 open at once (`GAME_CONFIG.trade`).
+- **What can be offered:** goods from the central inventory, units from own finished buildings, buildings and trophies. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
+- **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
+- **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
+- **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
+- **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
+- **Offers are never deleted.** The closed ones are each player's trade history.
+- **An offer becomes void** when a building it offers or asks for, took units from, or delivers to is destroyed. The escrow is returned first, so units that came from a destroyed building are lost with it.
+
 ## 10.3 Trading restrictions
 
 For the MVP:
@@ -1255,6 +1305,8 @@ For the MVP:
 
 Asset creation and destruction should only occur through valid game mechanics or administrative adjustments.
 
+**Implementation (Milestone 8).** An operational bank is one that is finished and undamaged. The seller needs one to make an offer, and both sides need one when it is accepted. Damaging a rival's bank is therefore a way to interrupt their trade. Declining and cancelling need no bank.
+
 ## 10.4 Building transfers
 
 Buildings can be traded as unique assets.
@@ -1264,6 +1316,22 @@ A building transfer changes its owner while retaining its location and physical 
 Its local inventory remains associated with the building and transfers with it.
 
 A transfer of a capital also transfers its associated protection and automatic collection effects.
+
+**Implementation (Milestone 8).** `apps/server/src/buildings/ownership.ts`.
+
+- A building can be handed over when it is finished, not being repaired, not under attack or bombardment, and no units from it are waiting in an offer.
+- **The past stays with the old owner.** Before the handover, finished jobs are delivered, produced resources are written down and due income is paid.
+- **The rest goes with the building:** its contents, its people (7.5), its health and any job in progress, which carries on for the new owner. A continuous recipe is stopped and the defensive setting switched off, because both are decisions of the owner.
+- Builders and research are recalculated for both players.
+- A sold capital does not earn the seller another free one (7.2).
+
+## 10.5 Delivering units (Milestone 8)
+
+Goods move at once, as they do everywhere else: the central inventory has no location. **Units do not.** They leave each source building as an army of the new owner and march to the garrison chosen for them (the buyer chooses theirs on accepting; the seller names one in the offer). Teleporting troops would have made trade the fastest way to reinforce a front.
+
+- The column counts against the army limit; a trade that would exceed it is refused. It carries no supplies.
+- **Safe conduct.** The other party of the trade leaves the column alone: their armies do not engage it, their guards and guns do not target it, their bombardment waits, and neither side joins a battle against the other. Without this, the columns of a two-way exchange of units would meet on the road and fight. **Third parties can attack it.**
+- Safe conduct ends with the new owner's next order to the army.
 
 # 11. Research and manufacturing
 
@@ -1309,7 +1377,7 @@ Avoid a complicated research tree.
 |---|---|---|---|---|
 | Improved Mining | 40 | 50 wood, 50 iron | – | +25% iron, copper and gold |
 | Deep Mining | 100 | 100 iron, 50 copper | Improved Mining | +25% iron, copper and gold |
-| Advanced Manufacturing | 60 | 50 copper, 25 gold | – | Unlocks tanks |
+| Advanced Manufacturing | 60 | 50 copper, 25 gold | – | Leads to tanks and artillery |
 | Cavalry Training | 40 | 50 wood, 20 gold | – | Unlocks cavalry |
 | Military Logistics (Milestone 5) | 60 | 100 wood, 50 iron | – | +20% army speed |
 
@@ -1320,7 +1388,19 @@ Avoid a complicated research tree.
 - **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
 - **Damaged universities (Milestone 7)** contribute nothing. Progress adds up several universities, so it is saved whenever one of them stops or starts again: `banked_progress` holds the points up to `counted_from`, and the calculation continues from there with the universities that work. Points already earned are never lost, not even when the university is destroyed. Without a working university a project waits.
 - **Unlocks live on the thing unlocked:** a recipe names its `requiresResearch`. The research definition does not repeat it.
-- Defensive Engineering is not built yet ([register](backlog.md), G32). The bonus it would raise exists since Milestone 7 (16.6).
+
+**Research added in Milestone 8.** The tree has six branches. One project at a time still applies, so choosing a branch is a real decision, and neighbours end up with different armies.
+
+| Branch | Chain (what each step gives) |
+|---|---|
+| Industry | Petrochemicals (refinery fuel) → Explosives |
+| Infantry | Firearms (machine gunners) → Anti-Tank Weapons → Field Fortification (dug in after 30 minutes) |
+| Mobile | Cavalry Training → Motorisation (engines, armoured car) → Armoured Warfare (tank; also needs Advanced Manufacturing) |
+| Artillery | Advanced Manufacturing and Explosives → Ballistics (field artillery, shells) → Siege Artillery (howitzer) or Rangefinding (+1 range) |
+| Engineering | Explosives → Military Engineering (engineers, watchtower) → Defensive Engineering (bunker, +10% capital defence) |
+| Logistics | Military Logistics → Field Supply (armies carry twice as much), and Military Logistics II to IV (speed) |
+
+A research definition can now change fighting as well as production: `digInMinutes`, `rangeBonus`, `supplyCapacityPercent` and `defenceBonusPercent`.
 
 ## 11.2 Manufacturing
 
@@ -1347,9 +1427,22 @@ Military equipment produced in factories must be transferred to a barracks or ou
 |---|---|---|---|---|---|
 | Fuel | Factory | 20 crude oil | 10 fuel | 30 min | – |
 | Fuel | Oil Refinery | 20 crude oil | 15 fuel | 20 min | – |
-| Tank | Factory | 100 iron, 40 copper, 20 gold, 10 fuel | 1 tank | 4 h | Advanced Manufacturing |
+| Tank | Factory | 50 iron, 10 copper, 20 gold, 10 fuel, 2 engines | 1 tank | 4 h | Armoured Warfare |
 | Infantry | Barracks | 15 iron, 10 wood | 1 infantry | 10 min | – |
-| Cavalry | Barracks | 25 iron, 20 wood, 5 gold | 1 cavalry | 20 min | Cavalry Training |
+| Cavalry | Barracks | 20 iron, 15 wood, 5 gold | 1 cavalry | 20 min | Cavalry Training |
+| Ammunition | Factory | 5 iron, 2 copper | 5 ammunition | 5 min | – |
+| Firearms | Factory | 10 iron, 5 wood | 1 firearms | 10 min | Firearms |
+| Engines | Factory | 30 iron, 10 copper | 1 engines | 30 min | Motorisation |
+| Explosives | Oil Refinery | 10 crude oil, 5 copper | 5 explosives | 20 min | Explosives |
+| Shells | Factory | 10 iron, 1 explosives | 5 shells | 10 min | Ballistics |
+| Machine gunners | Barracks | 15 iron, 10 wood, 2 firearms | 1 | 20 min | Firearms |
+| Anti-tank gunners | Barracks | 15 iron, 10 wood, 2 firearms | 1 | 20 min | Anti-Tank Weapons |
+| Engineers | Barracks | 15 iron, 20 wood, 5 explosives | 1 | 30 min | Military Engineering |
+| Armoured car | Factory | 40 iron, 20 copper, 10 fuel, 1 engines | 1 | 2 h | Motorisation |
+| Field artillery | Factory | 60 iron, 25 wood, 15 copper | 1 | 3 h | Ballistics |
+| Siege howitzer | Factory | 130 iron, 30 wood, 40 copper | 1 | 6 h | Siege Artillery |
+
+**Equipment is used up when a unit is made** (firearms, engines). It is not a per-unit loadout, which would need a separate asset for every combination. It makes a chain between buildings, and something to trade.
 
 - **Batches, not queues.** In most buildings a job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
 - **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. So far only the refinery works like this.
@@ -1398,13 +1491,21 @@ These statistics are examples and should be configurable.
 
 Unit definitions are shared between the asset and combat systems.
 
-**Implementation (Milestone 4).** `apps/shared/src/definitions/units.ts`. Mobility decides army speed (12.5). Health, attack and defence decide battles (14.3). A unit's id is also its asset id, and its cost and time are on its recipe (11.2).
+**Implementation (Milestone 4, rebalanced in Milestone 8).** `apps/shared/src/definitions/units.ts`. Mobility decides army speed (12.5); the rest decides battles (14.3). A unit's id is also its asset id, and its cost and time are on its recipe (11.2). Soldiers are trained at a barracks; vehicles and guns are built at a factory and moved to a garrison.
 
-| Unit | Health | Attack | Defence | Mobility | Siege power |
-|---|---|---|---|---|---|
-| Infantry | 10 | 4 | 5 | 1 | 1 |
-| Cavalry | 12 | 6 | 3 | 1.8 | 1 |
-| Tank | 60 | 30 | 25 | 0.7 | 12 |
+| Unit | Kind, line | Attack soft / armoured | Health | Defence | Mobility | Siege | Special | Role |
+|---|---|---|---|---|---|---|---|---|
+| Infantry | soft, front | 4 / 1 | 10 | 5 | 1.0 | 1 | | Cheap screen |
+| Cavalry | soft, front | 8 / 1 | 12 | 3 | 1.8 | 0.5 | Flanker | Raid guns, pursue |
+| Machine gunners | soft, front | 14 / 0 | 10 | 5 | 0.8 | 0 | Dug-in bonus | Stop infantry |
+| Anti-tank gunners | soft, front | 2 / 20 | 10 | 5 | 0.8 | 2 | Aim at armour; dug-in bonus | Stop tanks |
+| Engineers | soft, front | 2 / 2 | 10 | 4 | 1.0 | 6 | | Cheap siege |
+| Armoured car | armoured, front | 14 / 4 | 30 | 10 | 2.0 | 2 | Flanker | Fast raider |
+| Tank | armoured, front | 24 / 30 | 60 | 25 | 0.7 | 8 | | Breakthrough |
+| Field artillery | soft, rear | 30 / 8 | 15 | 1 | 0.6 | 10 | Range 4 | Ranged support |
+| Siege howitzer | soft, rear | 6 / 4 | 20 | 1 | 0.4 | 30 | Range 5 | Destroys buildings |
+
+Before the rebalance cavalry was simply a worse infantry and composition did not matter. The tank's siege power fell from 12 to 8, so that engineers and artillery are the siege specialists.
 
 ## 12.2 Recruitment and storage
 
@@ -1560,6 +1661,8 @@ All speed parameters should be exposed through game definitions.
 
 - **Speed is fixed when the order is given.** Research finished during a journey counts from the next order.
 - Mobility is an average, so cavalry speeds tanks up. The alternative, the pace of the slowest unit, is in the [register](backlog.md) (G20).
+
+**Fuel (Milestone 8).** An army with vehicles and no fuel moves them at half speed (14.9). It loads what it can before it sets out.
 
 ## 12.6 Army commands
 
@@ -1788,19 +1891,29 @@ If a small random combat modifier is later introduced, it must be seeded and rec
 
 The purpose of the initial formula is to provide tunable combat behaviour, not realistic military simulation.
 
-**Implementation (Milestone 6).** `packages/game-engine/src/military/combat.ts`:
+**Implementation (Milestone 6, extended in Milestone 8).** `packages/game-engine/src/military/combat.ts`. The proposal behind the extension is [battle depth](battle-depth-plan.md).
 
 ```text
-damage dealt by a side = sum(units * attack) of its armies that are not retreating * damageRate
-share of a unit type   = its part of the receiving side's health
-damage taken           = share * defenceScale / (defenceScale + defence)
-units lost             = whole multiples of the unit's health in the damage taken so far
+damage from one kind of unit = count * attack against the target's kind * situation * damageRate
+                               spread over the enemy's unit types (see below)
+damage taken                 = its part * situation of the target * defenceScale / (defenceScale + defence)
+units lost                   = whole multiples of the unit's health in the damage taken so far
 ```
 
 - Both sides strike at the same time, with the numbers they had before the round.
-- **Damage that does not cost a whole unit is kept as wounds** until the next round. Otherwise small armies could never hurt each other, because every loss would round down to zero. Wounds disappear when the army leaves the battle.
-- **Near an own capital** the damage taken is divided by 1.2 (16.6). It also counts as strength when luck is worked out below. Terrain has no effect.
-- **Pace:** 20 against 10 infantry takes about 2 game hours, and two equal armies of 20 about 5 (between 4 and 7). `damageRate` controls this.
+- **Soft and armoured.** Every unit is one or the other and has an attack value against each. This is what lets some units counter others.
+- **Who gets hit.** Fire is shared by the health of each enemy type. Anti-tank guns aim at armour only, for as long as there is any in front of them; otherwise a few tanks among many infantry would hardly be shot at.
+- **Front and rear.** Artillery stands in the rear and the front screens it:
+
+  ```text
+  screen      = min(1, front health / (2 * rear health))
+  rear weight = 1 - 0.8 * screen      (what the rear is spared goes to the front)
+  ```
+
+- **Flankers** (cavalry, armoured cars) send half of their attack straight at the rear. Against an army without one they fight like anyone else.
+- **Damage that does not cost a whole unit is kept as wounds.** Otherwise small armies could never hurt each other. Since Milestone 8 wounds stay with the army after the battle and heal steadily over 6 game hours, so that leaving and returning no longer heals.
+- **Situation:** terrain, digging in, cover, capital, stance and supplies multiply what is dealt and taken (14.11, 14.12, 14.9).
+- **Pace:** with supplies, 20 against 10 infantry takes about 2 game hours, and two equal armies of 20 about 5 (between 4 and 7). `damageRate` controls this. Without ammunition battles are much slower (14.9).
 
 **Luck between equals.** The closer two sides are, the more is left to chance. A clear advantage always decides the battle.
 
@@ -1834,7 +1947,11 @@ The numbers are in `GAME_CONFIG.battle`:
 | `roundMinutes` | 5 | Game time between rounds |
 | `damageRate` | 0.1 | Part of the attack dealt as damage per round |
 | `defenceScale` | 10 | A unit with this much defence takes half the damage |
-| `retreatLossPercent` | 5 | Units left behind when leaving a battle |
+| `retreatLossPercent` | 5 | Units left behind when leaving a battle (15.1) |
+| `screen.frontHealthPerRear`, `screen.strength` | 2, 0.8 | How well the front shields the rear |
+| `flankShare` | 0.5 | Part of a flanker's attack that goes at the rear |
+| `minimumDamage` | 0.5 | The least part of damage that the situation can leave |
+| `woundHealMinutes` | 360 | Time in which wounds heal |
 | `luck.max` | 1 | Luck between two equal sides: 0 is none, 1 the most |
 | `luck.vanishesAt` | 0.5 | Evenness at which luck is gone |
 | `truceMinutes` | 30 | Time in which an army that got away cannot be drawn into a battle |
@@ -1904,6 +2021,80 @@ Every victory brings a trophy: a Victory Medal, a Victory Cup or a Captured Stan
 - **What it records:** the battle's id and name, the place, the time, and a sentence such as "Alice defeated Bob in 12 rounds, with 40 units against 12. They lost 2 and 12." This is fixed when it is awarded. If a player is renamed later, the trophy keeps the old name.
 - It has no effect on the game. It is an asset like any other (9.1), awarded in a `TROPHY` transaction from the `battle` system account, in the same database transaction that ends the battle.
 
+## 14.8 Matchups
+
+At equal cost, with average luck:
+
+| Fight | Winner |
+|---|---|
+| Infantry against cavalry | Infantry |
+| Cavalry against infantry and field artillery | Cavalry, by riding round the screen |
+| Infantry and field artillery against infantry | The side with artillery |
+| Machine gunners against infantry | Gunners when dug in, infantry in the open |
+| Anti-tank gunners against tanks | Guns when dug in, tanks in the open |
+
+So guns are weak in a meeting fight and strong when placed in advance, and the answer to them is tanks against machine guns, infantry against anti-tank guns, and artillery against either. `packages/game-engine/src/military/duel.test.ts` fixes these, so that later balancing cannot undo them by accident. `pnpm battle:sim "<army>" "<army>"` shows how often luck turns a fight round (with the current numbers the expected side wins about 70% to 85% of the time in close pairings).
+
+## 14.9 Supplies
+
+War has a running cost. Armies carry ammunition, fuel and shells, which are ordinary items in the army's asset account.
+
+| Units | Used per battle round |
+|---|---|
+| Soldiers and cavalry | 1 ammunition per 10 units |
+| Armoured cars and tanks | 1 ammunition and 1 fuel per 10 units |
+| Field artillery and howitzers | 1 shell per 5 guns |
+
+Each is rounded up for the army as a whole.
+
+- **An army carries 24 rounds' worth** (two hours of fighting; twice that with Field Supply).
+- **It loads itself from the central inventory** whenever it is next to an own garrison or within the protection radius of an own capital. There is nothing to click. Fighting near home is therefore cheaper than fighting far away.
+- **Without ammunition** a unit deals 40%. **Without shells** artillery does not fire. **Without fuel** vehicles deal 50% and move at half speed. A part-filled army gets the matching part.
+- Retreating armies use nothing.
+- **Capture:** when an army is destroyed, the largest army of the enemy in that battle takes half of what it carried. An army that goes into a building returns its supplies to the inventory; splitting and merging divide them by the number of units.
+- Rules: `military/supply.ts`. The ledger follows the simulation with one `SUPPLY` transaction per update.
+
+The starting grant contains no ammunition, so the first battles of a world are fought at 40% until somebody builds a factory (30.1).
+
+## 14.10 Bombardment
+
+An army with artillery can be ordered to fire from a distance at a building, an army or one side of a battle. It marches within range first if need be, and fires every 10 game minutes.
+
+- **Range** is that of its shortest-ranged gun (field artillery 4 tiles, howitzer 5; +1 with Rangefinding).
+- **One way, without luck.** The target answers only if it is an army that stands still, is in no battle and has artillery that reaches: it fires one volley back. A building's garrison on the defensive setting comes out and goes after the guns.
+- Against units, half of the fire ignores the screen. Digging in and cover still apply. Against a battle only the chosen side is hit, and a player with an army on that side cannot choose it.
+- Against a building the damage is that of an ordinary strike (16.2), from the guns alone, every 10 minutes, so at half the rate. A building destroyed from a distance yields no loot and nothing is captured: nobody is there to take it.
+- Each volley uses shells. Without them the guns wait.
+- A truce protects its holder from the guns, and whoever opens fire gives up their own. A battle, or any new order, ends the bombardment.
+- Rules: `military/fire.ts`.
+
+## 14.11 Surroundings
+
+| Modifier | Effect | Condition |
+|---|---|---|
+| Forest | Soft units take 25% less; armour deals 25% less | Tile the army stands on |
+| Hills | All take 20% less | |
+| Mountains | All take 35% less; armour deals 40% less | |
+| Dug in | 25% less taken; machine and anti-tank guns deal 50% more | Stood still for 1 game hour (30 minutes with Field Fortification) before the battle, and not moved since |
+| Cover | 15% less taken by barracks and outposts, 40% by bunkers | Within 1 tile of an own one |
+| Capital | Damage divided by 1.2 (16.6) | Within 6 tiles |
+
+- **They multiply, and damage taken never falls below half.** Dug in (0.75), in hills (0.8), near a capital (0.83) already reaches the floor. The best cover and the best capital count; several do not add up.
+- Surroundings count towards the strength of a side when luck is worked out (14.3).
+- **Battle report.** Each round records what applied to each army, and the battle panel lists it. Without this a player could not learn why they lost.
+
+## 14.12 Stances
+
+One setting per army, chosen in advance, so that it works for a player who is offline. It can be changed during a battle and applies from the next round.
+
+| Stance | Dealt | Taken | Other |
+|---|---|---|---|
+| Assault | +25% | +25% | Halves the enemy's dug-in protection |
+| Standard | – | – | |
+| Hold | -25% | -25% | Retreat losses doubled |
+
+Assault digs an enemy out; hold buys time for reinforcements at the price of a harder escape.
+
 # 15. Retreat and pursuit
 
 ## 15.1 Retreat behaviour
@@ -1939,6 +2130,7 @@ The penalty is applied once per army, not every time a proximity scan runs.
 
 - **Any move order given in a battle is a retreat.** The destination must be more than 2 tiles from the centre of the battle.
 - On the way out the army takes damage but deals none. When it leaves, it loses 5% of its units, rounded up, but never its last one.
+- **Fast units matter here (Milestone 8).** Another 5% is lost if the enemy has at least 1 flanker for every 5 retreating units. The total is halved if the retreating army has at least as many flankers as the enemy. The hold stance doubles it (14.12).
 - Afterwards it cannot be drawn into a battle for 30 game minutes. Its enemies are still within 2 tiles at that moment, so without this it would be back in a battle at once.
 - Stopping during a retreat means turning around to fight. There is no penalty for that.
 - If the last enemy falls or leaves first, the army is on the winning side, keeps walking and pays no penalty.
@@ -2024,6 +2216,8 @@ damage per strike = floor(sum(units * siege power) * damageRate)
 | 20 infantry | 5 | 2 h 30 min | 3 h 20 min | 16 h 40 min |
 | 10 tanks | 30 | 25 min | 35 min | 2 h 50 min |
 
+**Fortified buildings (Milestone 8).** Against a capital or a bunker, units with a siege power below 5 do a quarter of their damage. Forty infantry need about 42 hours for a capital; 25 engineers or 5 howitzers, costing the same, need about 2 h 20 min.
+
 ## 16.3 Guards
 
 Units stationed in a building come out as a new army when it is attacked, before the first strike. This works while the owner is offline.
@@ -2076,13 +2270,26 @@ The damage an army takes in a battle is divided by 1.2 while it is within the pr
 At zero health a building is destroyed. In one transaction (`destroyBuilding`):
 
 - **Half of the contents go to the destroyer** (owner's decision), rounded down per asset: goods to the player's inventory, and equipment to the army that struck the last blow, because units never enter the central inventory (12.2). What the building had produced and nobody collected is included.
-- **Which units can be captured** is part of the unit definition (`capturable`): tanks, but not infantry or cavalry. In practice these are tanks waiting in a factory.
+- **Which units can be captured** is part of the unit definition (`capturable`): armoured cars, tanks and guns, but not soldiers or cavalry. In practice these are vehicles and guns waiting in a factory.
 - **The rest is lost**, and so is a running job.
 - The building's asset leaves its owner through the ledger and is retired. The row stays as a record, with the time and who did it.
 - Its tile, deposit, protection, collection and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
 - The owner's next capital is free if this was the last one (7.2).
 
 Players cannot demolish their own buildings yet ([register](backlog.md), G30).
+
+## 16.8 Buildings that shoot (Milestone 8)
+
+Defensive fire, so that an offline player is not helpless against small raids.
+
+| Building | Fires at | Attack soft / armoured | Needs |
+|---|---|---|---|
+| Watchtower | enemies within 3 tiles, every 5 min | 50 / 0 | nothing |
+| Bunker | the same | 80 / 80 | soldiers inside or an own army within 1 tile, and 1 shell from the central inventory per volley |
+
+- It fires at the nearest enemy army it may target: not one protected by a truce or safe conduct (10.5), not one that is retreating, and not an ally it has just won beside.
+- A damaged building does not fire.
+- A watchtower kills about one soldier every 15 minutes: annoying to a raid, nothing to an army.
 
 # 17. Client interface and presentation
 
@@ -2336,6 +2543,13 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - They are hidden below 50% zoom, where they would be specks.
 - **Projects** show their progress, or when a builder will be free, in the building panel and the buildings tab. Both that tab and the build menu say how many builders are at work. On the map, a blue bar shows the progress of repairs.
 
+## 17.15 Trading, farming and battle depth (Milestone 8)
+
+- **Trade panel** in the side navigation, with a badge for offers that wait for an answer: incoming offers (with a choice of where units come from and go to), own open offers, the last closed ones, and a form for a new offer.
+- A house shows its people and whether they are fed; the build menu says what a building needs and what cover or fire it gives.
+- The army panel has the stance, supplies and wounds of an army, and a bombard order for artillery. The battle panel lists the conditions of the last round.
+- Enemy compositions, supplies and stances are not sent to the client.
+
 # 18. Database design
 
 The following is the recommended logical schema. It is not intended to be a complete SQL definition, but should be sufficiently specific to guide implementation.
@@ -2587,6 +2801,8 @@ This should support future building bonuses without hardcoding every interaction
 - Migration `0013_continuous_recipes` adds `continuous_recipe_id` (11.2).
 - Migration `0014_building_projects` adds `repair_started_at` and `repair_completes_at`. Like `construction_started_at`, the start is in the future while the project waits (7.4).
 
+**Implementation (Milestone 8).** `buildings` has `population` (7.5) and `next_fire_at` (16.8).
+
 ## 18.5 Military tables
 
 ### unit_definitions
@@ -2645,6 +2861,8 @@ The unit quantities are maintained using the asset account balances.
 **Implementation notes (Milestone 6, migration `0007_battles`).** `armies` gains `battle_id`, `engageable_from` (the end of a truce), `pursuit_target_army_id`, `join_battle_id` with `join_side`, and `victory_battle_id` (allies who won together).
 
 **Implementation notes (Milestone 7, migration `0010_sieges`).** `armies` gains `target_building_id` with `target_order` (`station` or `attack`, 12.6), and `next_strike_at` while it attacks.
+
+**Implementation (Milestone 8).** `armies` has `stance`, `wounds` and `wounded_at` (14.3), `bombard` and `next_bombard_at` (14.10) and `safe_conduct_player_id` (10.5). Supplies are balances of the army's asset account.
 
 ## 18.6 Battle tables
 
@@ -2715,6 +2933,8 @@ Battle event data should be structured and suitable for future client-side visua
 - `pnpm ledger:verify` also checks that armies and battles agree about who is fighting.
 - Migration `0008_battle_names_and_seeds` adds `name` and `seed` (14.1). Earlier battles are named after their place.
 - Migration `0009_honored_graves` (Milestone 7) adds `honored_graves`: player, battle and time (17.12).
+
+**Implementation (Milestone 8).** `battle_participants` has `dug_in`; `battle_rounds` has `conditions`, what surrounded each army in that round (14.11).
 
 ## 18.7 Research and manufacturing tables
 
@@ -2801,15 +3021,7 @@ OFFER
 REQUEST
 ```
 
-### trade_escrow
-
-```text
-id
-trade_offer_id
-asset_account_id
-```
-
-Escrow should use the generic asset account system.
+**Implementation (Milestone 8).** `packages/db/src/schema/trade.ts`. `trade_offers` also holds the world, the recipient, the escrow account (there is no `trade_escrow` table), the garrison that receives units asked for, and why it was closed. A line holds its asset and quantity, the unique instance for a building or trophy, and the building concerned: the one traded, or the one that offered units came from and go back to.
 
 ## 18.9 Scheduled events
 
@@ -2849,6 +3061,8 @@ UNIQUE(idempotency_key)
 ```
 
 **Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed. Since 2026-12-31 also `OFFLINE_COLLECTION` (8.3) and `BUILDING_REPAIR_COMPLETE` (16.5).
+
+**Since Milestone 8** there is a `TRADE_EXPIRY` event for each offer. People eat at the hourly `AUTO_COLLECTION` event (7.5), and gunfire and bombardment are times in the military simulation like any other (`MILITARY_UPDATE`).
 
 ## 18.10 Administrative tables
 
@@ -3104,6 +3318,17 @@ POST   /api/trades/:id/accept
 POST   /api/trades/:id/cancel
 ```
 
+**Implementation (Milestone 8).** `apps/server/src/trade/routes.ts`; bodies are in `apps/shared/src/schemas/trades.ts`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/players` | The other players, and whether each has a bank |
+| `GET /api/trades` | Own open offers, sent and received, and the last 30 closed |
+| `POST /api/trades` | Make an offer |
+| `POST /api/trades/:id/accept` | Accept, saying where units come from and go to |
+| `POST /api/trades/:id/decline` | Turn down (recipient) |
+| `POST /api/trades/:id/cancel` | Withdraw (seller) |
+
 ## 20.6 Military
 
 ```text
@@ -3140,6 +3365,15 @@ POST /api/armies/:id/pursue
 | `POST /api/armies/:id/attack` | `{ buildingId }` | Attack another player's building |
 
 Armies now carry `attackingBuildingId` once an attack has begun, for everyone, and `target` for the owner only. New error codes: `OWN_BUILDING` and `ARMY_TOO_WEAK`.
+
+**Implementation (Milestone 8).**
+
+| Endpoint | Body | Purpose |
+|---|---|---|
+| `POST /api/armies/:id/stance` | `{ stance }` | `standard`, `assault` or `hold` (14.12) |
+| `POST /api/armies/:id/bombard` | `{ target }` | A building, an army, or a side of a battle (14.10) |
+
+New error codes: `NO_ARTILLERY`, `OWN_BUILDING`, `OWN_ARMY`, `ALLIED_ARMY` and `OTHER_SIDE`.
 
 ## 20.7 Battles
 
@@ -3267,6 +3501,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
 
 **Implementation (Milestone 7).** `world.building.removed` tells everyone that a building was destroyed, and `world.building.changed` also reports damage and repair. Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
+
+**Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
 
 # 22. Administration and debugging
 
@@ -3733,6 +3969,8 @@ Acceptance criteria:
 
 Players can securely trade resources, military assets and buildings without losing assets through concurrent or duplicated transactions.
 
+**Added by the owner and built with it:** farms, houses, food and builders' huts (7.5), and the battle depth proposal (14.3 to 14.12, 16.8). See the [Milestone 8 plan](milestone-8-plan.md). Complete 2026-12-31.
+
 ## Milestone 9: Administration and alpha polish
 
 Implement:
@@ -3882,6 +4120,10 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-31 | 8 | 2, 7.2, 7.5, 18.4, 18.9 | Farms, houses that eat food, people, and builders' huts (owner's scope). |
+| 2026-12-31 | 8 | 2, 11.1, 11.2, 12.1, 12.5, 14.3, 14.8 to 14.12, 15.1, 16.2, 16.7, 16.8, 18.5, 18.6, 20.6 | Battle depth (owner's scope): unit kinds and counters, new units, items and research, surroundings, stances, supplies, lasting wounds, defensive fire and bombardment. |
+| 2026-12-31 | 8 | 10, 17.15, 18.8, 20.5, 21, 26 | Trading: banks, offers, escrow, building handover, delivery of units with safe conduct. |
+| 2026-12-31 | 8 | 30.1 | Questions about the rules above. |
 | 2026-12-31 | After M7 | 12.3, 18.5, 20.6 | Size tiers, random army names that follow the size, and renaming, in place of "Army 1" (owner's decision). |
 | 2026-12-31 | After M7 | 17.3, 17.6, 17.10, 17.11, 17.14, 18.1 | A colour for every player; army icons by size tier; armies and builders are made grey and tinted (owner's decision). |
 | 2026-12-31 | After M7 | 7.4 | Buildings can house more builders; no building does yet. `construction.maxProjects` is now `baseBuilders` (owner's decision). |
@@ -3966,6 +4208,9 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
 - **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.
 - **Income while away (8.3).** Collection stops after 12 hours, but the capital's daily income goes on. Should it stop too?
+- **Trade rules chosen without review (10).** Claude decided these: offers go to one player; a building on offer still works for its seller; trophies cannot be asked for; units march with safe conduct against the other party only.
+- **Ammunition at the start (14.9).** The starting grant has none, so early battles are fought at 40% strength and take much longer. Should new players be given some?
+- **Food and people (7.5).** Claude chose that the oldest houses eat first and that only builders' huts need people. Should other buildings need workers later?
 - **Storage of continuous buildings (11.2).** Manufactured goods have no storage limit, so a refinery that nobody collects from keeps going until the crude oil is used up. Should it stop at some amount, as mines do after 12 hours?
 - **Names of armies (12.3).** Claude chose that losses in battle do not rename an army, and that names given by players also follow the size if they contain a tier word.
 - **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.

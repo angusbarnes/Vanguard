@@ -144,10 +144,12 @@ There is **no build step** between packages. They export TypeScript source direc
 | Change the format of a request or response           | [apps/shared/src/schemas/](../apps/shared/src/schemas)                                                               |
 | Change where buildings may be placed                 | [buildings/placement.ts](../packages/game-engine/src/buildings/placement.ts)                                         |
 | Change how production is calculated                  | [economy/production.ts](../packages/game-engine/src/economy/production.ts)                                           |
+| Change units, or how battles are decided             | [units.ts](../apps/shared/src/definitions/units.ts), [military/combat.ts](../packages/game-engine/src/military/combat.ts)|
 | See or change a database table                       | [packages/db/src/schema/](../packages/db/src/schema)                                                                 |
 | Find the code behind a URL                           | `routes.ts` in the matching folder of [apps/server/src/](../apps/server/src)                                         |
 | See what happens when a player builds                | [buildings/construction.ts](../apps/server/src/buildings/construction.ts)                                            |
 | See what happens when resources move                 | [assets/ledger.ts](../apps/server/src/assets/ledger.ts)                                                              |
+| See how trading works                                | [apps/server/src/trade/](../apps/server/src/trade)                                                                   |
 | Add something that happens later                     | [scheduler/](../apps/server/src/scheduler)                                                                           |
 | Change a panel or button                             | [apps/client/src/components/](../apps/client/src/components)                                                         |
 | Change how the map is drawn                          | [scenes/WorldScene.ts](../apps/client/src/game/scenes/WorldScene.ts)                                                 |
@@ -229,6 +231,7 @@ Run these from the repository root.
 | `pnpm db:seed`                                 | Creates the admin account and imports the world, if missing |
 | `pnpm db:studio`                               | Opens a database browser                                    |
 | `pnpm ledger:verify`                           | Audits every balance against its history                    |
+| `pnpm battle:sim "<army>" "<army>"`            | Fights two armies many times with the current numbers       |
 | `pnpm world:import`                            | Imports a map into the database                             |
 | `pnpm map:generate`                            | Regenerates the Alpha World map file                        |
 | `pnpm assets:placeholder`                      | Regenerates placeholder art. |

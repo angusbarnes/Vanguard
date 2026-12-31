@@ -27,6 +27,8 @@ Acceptance criteria:
 | D9  | Trophies                                      | Can be offered, not asked for.                                                                                                              | Nobody can see which trophies another player has.                                    |
 | D10 | Bombardment destroying a building             | Nothing is looted or captured.                                                                                                              | Nobody is there to take it.                                                          |
 
+**Added while building:** the column gets safe conduct from the other party of the trade (spec 10.5), because the two columns of an exchange of units would otherwise fight on the road.
+
 ## 2. Farming, housing and builders
 
 ### 2.1 Food

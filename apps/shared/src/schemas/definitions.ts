@@ -31,7 +31,7 @@ export const terrainDefinitionSchema = z.object({
    * Used for map validation/generation; does not by itself create deposits.
    */
   naturalResources: z.array(definitionIdSchema),
-  /** What the ground does in a battle, for the armies standing on it (spec 14.5). Omitted: nothing. */
+  /** What the ground does in a battle, for the armies standing on it (spec 14.11). Omitted: nothing. */
   battle: z
     .object({
       /** Percent less damage that soft units take. */
@@ -158,9 +158,9 @@ export const buildingDefinitionSchema = z.object({
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
   housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
-  /** Its owner's armies close by take this percent less damage (spec 14.5). */
+  /** Its owner's armies close by take this percent less damage (spec 14.11). */
   cover: z.number().min(0).max(100).optional(),
-  /** Only units with real siege power do full damage to it (spec 16.3). */
+  /** Only units with real siege power do full damage to it (spec 16.2). */
   fortified: z.boolean().optional(),
   /** It shoots at enemies who come close (spec 16.8). Not while damaged. */
   guns: z

@@ -4,7 +4,7 @@ import { playerColourSchema } from './auth';
 import { assetAmountsSchema } from './definitions';
 import { visibleTextSchema } from './text';
 
-/** How an army behaves in battle (spec 14.4). */
+/** How an army behaves in battle (spec 14.12). */
 export const armyStanceSchema = z.enum(['standard', 'assault', 'hold']);
 
 /** What an army's guns fire at (spec 14.10). */

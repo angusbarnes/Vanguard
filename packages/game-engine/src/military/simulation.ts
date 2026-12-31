@@ -414,7 +414,7 @@ export function endBombardment(state: MilitaryState, army: ArmyState): void {
   state.changedArmies.add(army.id);
 }
 
-// --- Surroundings and supplies (spec 14.5, 14.9) ---
+// --- Surroundings and supplies (spec 14.9, 14.11) ---
 
 export const effectsOf = (
   ctx: SimulationContext,

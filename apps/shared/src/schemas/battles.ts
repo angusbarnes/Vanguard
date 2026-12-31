@@ -43,7 +43,7 @@ export const battleSchema = z.object({
   honored: z.boolean(),
 });
 
-/** What an army fought with and against in one round (spec 14.5). */
+/** What an army fought with and against in one round (spec 14.11). */
 export const battleConditionsSchema = z.object({
   terrain: z.string().optional(),
   dugIn: z.boolean().optional(),

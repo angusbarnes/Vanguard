@@ -30,6 +30,7 @@ duplication". No stress tests or idempotency hardening for the MVP.
 ## Commands
 pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:seed | docker compose up -d db
 - `pnpm ledger:verify` audits all balances and ownership against the journal.
+- `pnpm battle:sim "infantry=100" "cavalry=60"` fights two armies many times with the current definitions (see tools/battle-sim.ts for options).
 - `pnpm reset [--new-map | --seed <s>] [--yes]` deletes ALL local progress and starts over. Only run it when the owner asks.
 - New migration: `pnpm db:generate --name <change>` (never edit an applied migration).
 - World: `pnpm map:generate` (writes maps/alpha-world/*.tmj), `pnpm world:import [--replace]`; db:seed imports it if missing.
@@ -51,9 +52,9 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 `pnpm assets:placeholder`. Presentation data stays in the client, never in shared definitions.
 
 ## Current status
-Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing), 5 (military movement), 6 (battles) and 7 (capitals, sieges and protection) complete, 2026-12-30.
+Milestones 1 (foundation), 2 (world map) and 3 (assets and buildings) complete, 2026-12-26; 4 (research and manufacturing), 5 (military movement), 6 (battles) and 7 (capitals, sieges and protection) complete, 2026-12-30; 8 (trading, with farming, housing and the battle depth proposal) complete, 2026-12-31.
 Changes between milestones are listed in the spec's edit log (section 30).
-Next: Milestone 8 (trading). Write a plan first and ask before starting.
+Next: Milestone 9 (administration and alpha polish). Write a plan first and ask before starting.
 Mechanics matter more than balance for now: keep numbers in the definitions, and do not spend time tuning them.
 Open questions are tracked in spec 30.1. Anything postponed beyond the MVP goes in docs/backlog.md, the long-term register.
 Passwords are stored plain text for development (PASSWORD_SCHEME=plain); switch to scrypt before any public deployment.

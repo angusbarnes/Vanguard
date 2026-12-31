@@ -2,7 +2,7 @@ import type { UnitDefinition, UnitKind } from '@vanguard/shared';
 import type { DefinitionRegistry } from '../definitions/registry';
 
 /**
- * Who hits whom, and how hard (spec 14.3 to 14.6). What an army is made of
+ * Who hits whom, and how hard (spec 14.3, 14.11, 14.12). What an army is made of
  * matters as much as how large it is: each unit fights soft and armoured
  * targets differently, the front line shields the rear, flankers get round it,
  * and the ground, digging in, buildings, stance and supplies change what is

@@ -27,7 +27,7 @@ import { worlds } from './world';
 
 export const armyStatusEnum = pgEnum('army_status', ['active', 'disbanded']);
 
-/** How an army behaves in battle (spec 14.4). */
+/** How an army behaves in battle (spec 14.12). */
 export const armyStanceEnum = pgEnum('army_stance', ['standard', 'assault', 'hold']);
 
 /** What an army's guns are ordered to fire at (spec 14.10). */

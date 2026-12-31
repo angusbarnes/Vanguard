@@ -1,6 +1,6 @@
 # Battle depth: proposal
 
-Status: proposal for the owner to review. Nothing is implemented. All numbers are starting values.
+Status: built with Milestone 8 (2026-12-31). The spec (14.3 to 14.12, 16.8) describes what the game does now; this is kept for the reasoning. All numbers are starting values.
 
 **About the examples.** Battle results were calculated with a throwaway script that uses average luck. In the game, luck (spec 14.3) still swings close fights. "Resources" means all raw inputs added together, so 1 gold counts the same as 1 wood. It is a rough measure for comparing armies of equal price.
 
