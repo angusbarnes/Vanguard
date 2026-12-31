@@ -11,20 +11,25 @@ import {
   type ProductionJobRow,
 } from '@vanguard/db';
 import {
+  activeBoosts,
+  boostsFor,
   producedResource,
   produce,
   productionProfile,
   workedUntil,
+  type AuraSite,
+  type Boost,
   type CompletedResearch,
   type DefinitionRegistry,
   type ProductionState,
 } from '@vanguard/game-engine';
-import type {
-  AssetBalances,
-  BuildingStatus,
-  DepositRef,
-  OwnedBuilding,
-  PublicBuilding,
+import {
+  auraStatSchema,
+  type AssetBalances,
+  type BuildingStatus,
+  type DepositRef,
+  type OwnedBuilding,
+  type PublicBuilding,
 } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 import type { GameContext } from '../context';
@@ -108,8 +113,55 @@ export interface BuildingState {
   job: ProductionJobRow | null;
   /** Research of the owner, including the predicted completion of the current project. */
   research: readonly CompletedResearch[];
-  /** How much more a warehouse can take; null for other buildings. */
+  /** How much more a warehouse or museum can take; null for other buildings. */
   freeSpace: number | null;
+  /** What other buildings of the owner do for it, and when (spec 7.6). */
+  boosts: readonly Boost[];
+}
+
+/** A building as far as auras are concerned. */
+export const siteOf = (b: BuildingRow): AuraSite => ({
+  id: b.id,
+  type: b.buildingType,
+  x: b.tileX,
+  y: b.tileY,
+  activeFrom: b.constructionCompletesAt.getTime(),
+  damagedAt: b.damagedAt?.getTime() ?? null,
+  supplied: suppliedTime(b),
+});
+
+export const suppliedTime = ({ suppliedFrom, suppliedUntil }: BuildingRow) =>
+  suppliedFrom && suppliedUntil
+    ? { from: suppliedFrom.getTime(), until: suppliedUntil.getTime() }
+    : null;
+
+/** What other buildings do for each of these, by building id. */
+export async function loadBoosts(
+  registry: DefinitionRegistry,
+  db: DbExecutor,
+  worldId: string,
+  records: readonly BuildingRow[],
+): Promise<Map<string, Boost[]>> {
+  const types = [...registry.buildings.values()].filter((d) => d.auras).map((d) => d.id);
+  const owners = [...new Set(records.map((b) => b.ownerPlayerId))];
+  if (types.length === 0 || owners.length === 0) return new Map();
+  const sources = await db
+    .select()
+    .from(buildings)
+    .where(
+      and(
+        eq(buildings.worldId, worldId),
+        ne(buildings.status, 'destroyed'),
+        inArray(buildings.buildingType, types),
+        inArray(buildings.ownerPlayerId, owners),
+      ),
+    );
+  return new Map(
+    records.map((b) => {
+      const own = sources.filter((s) => s.ownerPlayerId === b.ownerPlayerId);
+      return [b.id, boostsFor(registry, siteOf(b), own.map(siteOf))];
+    }),
+  );
 }
 
 /** Until when a building has done its work: damage stops most of them. */
@@ -165,11 +217,13 @@ export async function loadBuildingStates(
     ...new Set(records.map((b) => b.ownerPlayerId)),
   ]);
   const space = await loadFreeSpace(ctx.definitions, db, records);
+  const boosts = await loadBoosts(ctx.definitions, db, worldId, records);
   return new Map(
     records.map((b) => [
       b.id,
       {
         freeSpace: space.get(b.id) ?? null,
+        boosts: boosts.get(b.id) ?? [],
         inventory: inventories.get(b.inventoryAccountId) ?? {},
         job: jobs.get(b.id) ?? null,
         research: knownCompletions(research.get(b.ownerPlayerId)),
@@ -178,25 +232,32 @@ export async function loadBuildingStates(
   );
 }
 
-const siteOf = (b: BuildingRecord) => ({ deposit: b.deposit, crop: b.cropId });
+const productionSite = (b: BuildingRecord) => ({ deposit: b.deposit, crop: b.cropId });
 
 /** Production of a building up to `now`; null if it does not produce or is unfinished. */
 export function productionAt(
   registry: DefinitionRegistry,
   b: BuildingRecord,
-  { inventory, research }: BuildingState,
+  { inventory, research, boosts }: BuildingState,
   now: number,
 ): ProductionState | null {
   const definition = registry.buildings.get(b.buildingType);
   if (!definition || statusAt(b, now) !== 'active') return null;
-  const site = siteOf(b);
+  const site = productionSite(b);
   const output = producedResource(definition, site);
-  return produce(registry, definition, site, research, {
-    stored: output ? (inventory[output] ?? 0) : 0,
-    builtAt: b.constructionCompletesAt.getTime(),
-    lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
-    now: workedAt(registry, b, now),
-  });
+  return produce(
+    registry,
+    definition,
+    site,
+    research,
+    {
+      stored: output ? (inventory[output] ?? 0) : 0,
+      builtAt: b.constructionCompletesAt.getTime(),
+      lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
+      now: workedAt(registry, b, now),
+    },
+    boosts,
+  );
 }
 
 export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding {
@@ -230,7 +291,7 @@ export function toOwnedBuilding(
   const produced = productionAt(registry, b, state, now);
   // An unfinished building already shows the rate it will have.
   const profile =
-    produced?.profile ?? (definition && productionProfile(registry, definition, siteOf(b)));
+    produced?.profile ?? (definition && productionProfile(registry, definition, productionSite(b)));
 
   const contents: AssetBalances = { ...state.inventory };
   const add = (id: string, n: number) => {
@@ -269,6 +330,13 @@ export function toOwnedBuilding(
     autoCollect: b.autoCollect,
     autoSupply: b.autoSupply,
     freeSpace: state.freeSpace,
+    boosts: auraStatSchema.options
+      .flatMap((stat) => activeBoosts(state.boosts, stat, now))
+      .map(({ stat, percent, sourceId, sourceType }) => ({ stat, percent, sourceId, sourceType })),
+    supplied:
+      b.suppliedFrom && b.suppliedUntil
+        ? { from: b.suppliedFrom.toISOString(), until: b.suppliedUntil.toISOString() }
+        : null,
     population: b.population,
   };
 }

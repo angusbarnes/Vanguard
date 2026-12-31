@@ -39,6 +39,7 @@ import { buildingName } from './construction';
 import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
 import { feedPopulations } from './population';
+import { payUpkeep } from './upkeep';
 import {
   loadBuildings,
   loadBuildingStates,
@@ -227,8 +228,8 @@ export async function collectFromAllBuildings(
 }
 
 /**
- * Handler for AUTO_COLLECTION, once per game hour. People eat afterwards, so
- * that what was just collected is there for them.
+ * Handler for AUTO_COLLECTION, once per game hour. Buildings with an upkeep are
+ * fed and people eat afterwards, so that what was just collected is there for them.
  */
 export async function runAutoCollection(
   ctx: GameContext,
@@ -236,6 +237,7 @@ export async function runAutoCollection(
   event: DueEvent,
 ): Promise<void> {
   await collectAutomatically(ctx, tx, event);
+  await payUpkeep(ctx, tx, event.worldId, event.dueGameTime);
   await feedPopulations(ctx, tx, event.worldId, event.dueGameTime);
 }
 

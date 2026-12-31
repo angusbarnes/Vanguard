@@ -5,8 +5,8 @@ import { getBalancesByAccount } from '../assets/accounts';
 import type { BuildingRecord } from '../buildings/records';
 
 /**
- * How much more fits into each of these warehouses (spec 8.9), by building id.
- * There is room kept for everything that is on its way there. Buildings that are no warehouses are left out.
+ * How much more fits into each of these warehouses and museums (spec 8.9, 8.12), by building id.
+ * There is room kept for everything that is on its way there. Other buildings are left out.
  */
 export async function loadFreeSpace(
   registry: DefinitionRegistry,
@@ -14,7 +14,8 @@ export async function loadFreeSpace(
   records: readonly BuildingRecord[],
 ): Promise<Map<string, number>> {
   const warehouses = records.flatMap((b) => {
-    const capacity = registry.buildings.get(b.buildingType)?.storage?.capacity;
+    const { storage, exhibits } = registry.buildings.get(b.buildingType) ?? {};
+    const capacity = (storage ?? exhibits)?.capacity;
     return capacity === undefined ? [] : [{ b, capacity }];
   });
   if (warehouses.length === 0) return new Map();

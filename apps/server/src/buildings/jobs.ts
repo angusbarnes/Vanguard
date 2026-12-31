@@ -7,7 +7,7 @@ import {
   type Transaction,
   type WorldRow,
 } from '@vanguard/db';
-import { assetName, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
+import { assetName, boostAt, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
 import type { BuildingCommandResponse, RecipeDefinition, StartJobRequest } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import {
@@ -27,6 +27,7 @@ import type { DueEvent } from '../scheduler/handlers';
 import { buildingName, finishConstruction } from './construction';
 import {
   isJobDue,
+  loadBoosts,
   loadBuildings,
   loadCurrentJobs,
   loadOwnedBuildings,
@@ -192,7 +193,10 @@ async function beginJob(
 ): Promise<ProductionJobRow> {
   const { worldId } = building;
   const { quantity, at } = job;
-  const { inputs, outputs, durationMs } = jobTotals(recipe, quantity);
+  // How fast it works is decided when it starts, whatever happens around it later (spec 7.6).
+  const boosts = (await loadBoosts(ctx.definitions, tx, worldId, [building])).get(building.id);
+  const speed = boostAt(boosts ?? [], 'work_speed', at);
+  const { inputs, outputs, durationMs } = jobTotals(recipe, quantity, speed);
   const jobId = randomUUID();
   const payment = payFrom(
     ctx.definitions,
@@ -327,9 +331,7 @@ export async function settleBuildings(
   );
   const settled: BuildingRecord[] = [];
   for (const b of locked) {
-    settled.push(
-      statusAt(b, now) === 'active' ? await finishConstruction(tx, b, buildingName(ctx, b)) : b,
-    );
+    settled.push(statusAt(b, now) === 'active' ? await finishConstruction(ctx, tx, b) : b);
     let job = jobs.get(b.id) ?? null;
     while (job && isJobDue(ctx.definitions, b, job, now)) {
       await finishJob(ctx, tx, b, job);

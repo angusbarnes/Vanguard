@@ -54,6 +54,29 @@ export async function requireWarehouse(
   return building;
 }
 
+/** A warehouse, or a museum if nothing but trophies is to be moved (spec 8.12). */
+async function requireStoreFor(
+  ctx: GameContext,
+  tx: Transaction,
+  playerId: string,
+  buildingId: string,
+  { goods }: Cargo,
+): Promise<BuildingRecord> {
+  const [building] = await loadBuildings(
+    tx,
+    and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
+    { lock: true },
+  );
+  if (!building || !ctx.definitions.buildings.get(building.buildingType)?.exhibits) {
+    return requireWarehouse(ctx, tx, playerId, buildingId);
+  }
+  if (Object.keys(goods).length > 0) {
+    const name = buildingName(ctx, building).toLowerCase();
+    throw new AppError(409, 'TROPHIES_ONLY', `A ${name} only takes trophies.`);
+  }
+  return building;
+}
+
 /** Whether a warehouse collects from, or supplies, the buildings around it. */
 export async function setLogistics(
   ctx: GameContext,
@@ -87,7 +110,7 @@ export async function setLogistics(
 /**
  * Moves things between the main inventory and a warehouse. The main inventory is
  * reached through a capital, so one must be close by; anywhere else it takes a
- * convoy.
+ * convoy. Trophies go on display in a museum in the same way.
  */
 export async function moveStock(
   ctx: GameContext,
@@ -99,7 +122,7 @@ export async function moveStock(
   requireGoods(ctx.definitions, cargo);
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const warehouse = await requireWarehouse(ctx, tx, playerId, buildingId);
+    const warehouse = await requireStoreFor(ctx, tx, playerId, buildingId, cargo);
     if (statusAt(warehouse, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
     }

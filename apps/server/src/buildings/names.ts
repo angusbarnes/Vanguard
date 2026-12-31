@@ -30,8 +30,12 @@ export async function nameBuilding(
     );
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     const definition = ctx.definitions.buildings.get(building.buildingType);
-    if (!definition?.effects && !definition?.storage) {
-      throw new AppError(409, 'NOT_NAMEABLE', 'Only capitals and warehouses can be named.');
+    if (!definition?.effects && !definition?.storage && !definition?.exhibits) {
+      throw new AppError(
+        409,
+        'NOT_NAMEABLE',
+        'Only capitals, warehouses and museums can be named.',
+      );
     }
     const change = { name: name || null };
     await tx.update(buildings).set(change).where(eq(buildings.id, building.id));

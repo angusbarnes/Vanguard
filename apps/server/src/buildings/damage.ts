@@ -26,6 +26,7 @@ import { scheduleEvent } from '../scheduler/events';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
+import { closeSurroundings } from './surroundings';
 import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
@@ -226,6 +227,7 @@ async function finishRepair(
       ),
     }),
   };
+  await closeSurroundings(ctx, tx, building, now);
   await changingWork(ctx, tx, building, now, true, async () => {
     await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
   });

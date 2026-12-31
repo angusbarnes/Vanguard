@@ -48,6 +48,8 @@ export const convoys = pgTable(
     /** The trade it delivers, and the other party of that, who cannot raid it. */
     tradeOfferId: uuid('trade_offer_id').references(() => tradeOffers.id, { onDelete: 'cascade' }),
     safeFromPlayerId: uuid('safe_from_player_id').references(() => players.id),
+    /** The players who have had their toll from it (spec 8.11). */
+    tolledBy: uuid('tolled_by').array().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

@@ -15,10 +15,12 @@ import {
   type Transaction,
 } from '@vanguard/db';
 import {
+  addUnits,
   advanceMilitary,
   isMoving,
   nextMilitaryMoment,
   splitContents,
+  subtractUnits,
   SUPPLY_RESOURCES,
   tileCentre,
   transferEntries,
@@ -29,6 +31,7 @@ import {
   type JournalEntry,
   type MilitaryOccurrence,
   type MilitaryState,
+  type Recovery,
   type SimulationContext,
   type Supplies,
 } from '@vanguard/game-engine';
@@ -52,9 +55,10 @@ import {
   type Holdings,
 } from '../armies/records';
 import { getGameTime } from '../clock/service';
+import { buildingName } from '../buildings/construction';
 import { finishRepairs, nextRepairEnd } from '../buildings/damage';
 import { resumeProduction } from '../buildings/jobs';
-import { loadBuildings, loadCurrentJobs } from '../buildings/records';
+import { loadBuildings, loadCurrentJobs, suppliedTime } from '../buildings/records';
 import type { GameContext } from '../context';
 import {
   loadConvoys,
@@ -416,6 +420,7 @@ async function loadStandingBuildings(
             : null,
           defensive: b.defensive,
           nextFireAt: b.nextFireAt?.getTime() ?? null,
+          supplied: suppliedTime(b),
         },
       ];
     }),
@@ -489,11 +494,12 @@ async function runUntil(
       case 'convoy_arrived':
       case 'convoy_redirected':
       case 'convoy_raided':
+      case 'convoy_tolled':
         await recordConvoy(ctx, tx, military, occurrence);
         break;
       default:
         if ('buildingId' in occurrence) await recordAtBuilding(ctx, tx, military, occurrence);
-        else await record(tx, military, occurrence);
+        else await record(ctx, tx, military, occurrence);
     }
   }
   await storeArmies(tx, military);
@@ -635,7 +641,12 @@ const NO_ORDERS = {
 type BattleOccurrence = Extract<MilitaryOccurrence, { battleId: string }>;
 
 /** Writes the ledger, the history and the notifications for one occurrence of a battle. */
-async function record(tx: Transaction, military: Military, event: BattleOccurrence): Promise<void> {
+async function record(
+  ctx: GameContext,
+  tx: Transaction,
+  military: Military,
+  event: BattleOccurrence,
+): Promise<void> {
   const battle = military.state.battles.get(event.battleId);
   if (!battle) throw new Error(`Battle ${event.battleId} is not loaded`);
   const coordinates = `(${Math.floor(battle.location.x)}, ${Math.floor(battle.location.y)})`;
@@ -661,7 +672,15 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
       return;
     }
     case 'round_fought':
-      await postLosses(tx, military, event.losses, event, `Round ${event.round} of ${place}`);
+      await postLosses(
+        ctx,
+        tx,
+        military,
+        event.losses,
+        event.recovered,
+        event,
+        `Round ${event.round} of ${place}`,
+      );
       await tx.insert(battleRounds).values({
         battleId: battle.id,
         round: event.round,
@@ -676,9 +695,11 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
       const loser = army(event.armyId);
       const lost = unitTotal(event.losses);
       await postLosses(
+        ctx,
         tx,
         military,
         { [loser.id]: event.losses },
+        { [loser.id]: event.recovered },
         event,
         `${loser.name} retreated from ${place}`,
       );
@@ -708,16 +729,46 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
   }
 }
 
-/** The fallen leave the game through the ledger, like everything else. */
+/**
+ * The fallen leave the game through the ledger, like everything else. Some of
+ * them make it to a hospital instead, and some guns end up as scrap (spec 14.13).
+ */
 async function postLosses(
+  ctx: GameContext,
   tx: Transaction,
   military: Military,
   losses: Readonly<Record<string, Record<string, number>>>,
+  recovered: Readonly<Record<string, readonly Recovery[]>>,
   event: BattleOccurrence,
   description: string,
 ): Promise<void> {
   if (Object.values(losses).every((units) => unitTotal(units) === 0)) return;
   const graveyard = await getSystemAccountId(tx, military.worldId, 'battle');
+  const finds = Object.entries(recovered).flatMap(([armyId, list]) =>
+    list.map((recovery) => ({ armyId, ...recovery })),
+  );
+  const places = new Map(
+    finds.length === 0
+      ? []
+      : (
+          await loadBuildings(
+            tx,
+            inArray(
+              buildings.id,
+              finds.map((f) => f.buildingId),
+            ),
+          )
+        ).map((b) => [b.id, b] as const),
+  );
+  const placeOf = (id: string) => {
+    const found = places.get(id);
+    if (!found) throw new Error(`Building ${id} is not standing`);
+    return found;
+  };
+  const saved = (armyId: string) =>
+    finds
+      .filter((f) => f.armyId === armyId)
+      .reduce<Record<string, number>>((sum, f) => addUnits(sum, f.units), {});
   await postTransaction(tx, {
     worldId: military.worldId,
     type: 'BATTLE_LOSSES',
@@ -725,10 +776,36 @@ async function postLosses(
     reference: { type: 'battle', id: event.battleId },
     description,
     gameTime: event.at,
-    entries: Object.entries(losses).flatMap(([armyId, units]) =>
-      transferEntries(recordOf(military, armyId).inventoryAccountId, graveyard, units),
-    ),
+    entries: [
+      ...Object.entries(losses).flatMap(([armyId, units]) =>
+        transferEntries(
+          recordOf(military, armyId).inventoryAccountId,
+          graveyard,
+          subtractUnits(units, saved(armyId)),
+        ),
+      ),
+      ...finds.flatMap(({ armyId, buildingId, units, goods }) => {
+        const into = placeOf(buildingId).inventoryAccountId;
+        return [
+          ...transferEntries(recordOf(military, armyId).inventoryAccountId, into, units),
+          ...transferEntries(graveyard, into, goods),
+        ];
+      }),
+    ],
   });
+  for (const { armyId, buildingId, first, units } of finds) {
+    const building = placeOf(buildingId);
+    await publishToPlayer(tx, building.ownerPlayerId, 'player.building.changed', { buildingId });
+    if (!first) continue;
+    const army = recordOf(military, armyId);
+    const own = army.ownerPlayerId === building.ownerPlayerId;
+    const whose = own ? army.name : foreignArmyName(army);
+    const what = unitTotal(units) > 0 ? 'The wounded' : 'What is left of the guns and vehicles';
+    const place = `${buildingName(ctx, building)} at (${building.tileX}, ${building.tileY})`;
+    await publishToPlayer(tx, building.ownerPlayerId, 'player.notification', {
+      message: `${what} of ${whose} arrive at your ${place}.`,
+    });
+  }
 }
 
 const playersIn = (battle: BattleState) => new Set(battle.participants.map((p) => p.ownerId));

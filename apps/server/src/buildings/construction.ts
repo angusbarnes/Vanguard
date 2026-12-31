@@ -133,6 +133,7 @@ export async function constructBuilding(
       if (!record) throw new Error('New building could not be read back');
       const balances = await getBalances(tx, playerAccountId);
       await publishToWorld(tx, world.id, 'world.building.created', toPublicBuilding(record, now));
+      await announceWonder(tx, definition, record, 'has begun to build');
       await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
       const [building] = await loadOwnedBuildings(
         ctx,
@@ -154,6 +155,19 @@ export async function constructBuilding(
     }
     throw error;
   }
+}
+
+/** Everybody hears about a building of which there can only be one. */
+async function announceWonder(
+  tx: Transaction,
+  definition: BuildingDefinition | undefined,
+  building: BuildingRecord,
+  what: string,
+): Promise<void> {
+  if (definition?.limit?.perWorld !== 1) return;
+  await publishToWorld(tx, building.worldId, 'world.announcement', {
+    message: `${building.ownerName} ${what} the ${definition.name} at (${building.tileX}, ${building.tileY}).`,
+  });
 }
 
 /** Applies the placement rules. Returns the id of the chosen deposit, if the building needs one. */
@@ -217,6 +231,7 @@ async function checkPlacement(
   }
   const research = await loadResearch(ctx.definitions, tx, world.id, [playerId]);
   const unmet = unmetRequirement(ctx.definitions, definition, {
+    inWorld: standing.filter((b) => b.buildingType === definition.id).length,
     research: completedAt(research.get(playerId), now),
     buildings: standing
       .filter((b) => b.ownerPlayerId === playerId)
@@ -305,9 +320,9 @@ export async function listFreeConstructions(
  * nothing if the building is already active. The row must be locked.
  */
 export async function finishConstruction(
+  ctx: GameContext,
   tx: Transaction,
   building: BuildingRecord,
-  buildingName: string,
 ): Promise<BuildingRecord> {
   if (building.status !== 'under_construction') return building;
   const change = {
@@ -326,8 +341,10 @@ export async function finishConstruction(
     toPublicBuilding(finished, building.constructionCompletesAt.getTime()),
   );
   await publishToPlayer(tx, building.ownerPlayerId, 'player.notification', {
-    message: `${buildingName} at (${building.tileX}, ${building.tileY}) is complete.`,
+    message: `${buildingName(ctx, building)} at (${building.tileX}, ${building.tileY}) is complete.`,
   });
+  const definition = ctx.definitions.buildings.get(building.buildingType);
+  await announceWonder(tx, definition, building, 'has completed');
   return finished;
 }
 
@@ -340,7 +357,7 @@ export async function completeConstruction(
   const [building] = await loadBuildings(tx, eq(buildings.id, event.entityId), { lock: true });
   // Destroyed in the meantime, or the event is from before a change of plan.
   if (!building || statusAt(building, event.dueGameTime) !== 'active') return;
-  await finishConstruction(tx, building, buildingName(ctx, building));
+  await finishConstruction(ctx, tx, building);
   if (housesBuilders(ctx, building)) {
     const owner = { worldId: building.worldId, playerId: building.ownerPlayerId };
     await reassignBuilders(ctx, tx, owner, event.dueGameTime);

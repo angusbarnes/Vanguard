@@ -1,6 +1,8 @@
 import { inArray } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
+  addUnits,
+  exhibitIncome,
   incomeBetween,
   transferEntries,
   unitTotal,
@@ -9,17 +11,21 @@ import {
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
+import { loadTrophiesIn } from '../logistics/convoy-records';
 import { publishToPlayer } from '../realtime/publish';
 import { buildingName } from './construction';
-import type { BuildingRecord } from './records';
+import { workedAt, type BuildingRecord } from './records';
 
 /** Whether a finished building supplies its owner by itself (spec 8.6). */
-export const hasIncome = (ctx: GameContext, b: BuildingRecord) =>
-  b.status === 'active' && !!ctx.definitions.buildings.get(b.buildingType)?.incomePerDay;
+export const hasIncome = (ctx: GameContext, b: BuildingRecord) => {
+  const definition = ctx.definitions.buildings.get(b.buildingType);
+  return b.status === 'active' && (!!definition?.incomePerDay || !!definition?.exhibits);
+};
 
 /**
  * Pays the income of one player's buildings up to `now`, as one ledger
- * transaction. `last_production_at` records until when a building has paid.
+ * transaction. `last_production_at` records until when a building has paid. A
+ * museum earns according to the trophies in it now (spec 8.12).
  * The buildings must be locked and pass `hasIncome`.
  */
 export async function payIncome(
@@ -38,17 +44,25 @@ export async function payIncome(
   const source = await getSystemAccountId(tx, worldId, 'production');
   const entries: JournalEntry[] = [];
   const paying: BuildingRecord[] = [];
+  const trophies = await loadTrophiesIn(
+    tx,
+    input.buildings.map((b) => b.inventoryAccountId),
+  );
   for (const b of input.buildings) {
+    const definition = ctx.definitions.buildings.get(b.buildingType);
+    if (!definition) continue;
     const start = b.constructionCompletesAt.getTime();
+    const shown = trophies.filter((t) => t.accountId === b.inventoryAccountId).length;
     const income = incomeBetween(
-      ctx.definitions.buildings.get(b.buildingType)?.incomePerDay ?? {},
+      addUnits(definition.incomePerDay ?? {}, exhibitIncome(definition, shown)),
       {
         start,
         from: b.lastProductionAt?.getTime() ?? start,
-        until: now,
+        until: workedAt(ctx.definitions, b, now),
       },
     );
-    if (unitTotal(income) === 0) continue; // Still owed: the next run counts it.
+    // Still owed: the next run counts it. But an empty museum must not be paid for this time later.
+    if (unitTotal(income) === 0 && !definition.exhibits) continue;
     paying.push(b);
     entries.push(...transferEntries(source, playerAccountId, income));
   }
@@ -64,6 +78,7 @@ export async function payIncome(
         paying.map((b) => b.id),
       ),
     );
+  if (entries.length === 0) return;
   const only = paying.length === 1;
   await postTransaction(tx, {
     worldId,
@@ -72,7 +87,7 @@ export async function payIncome(
     ...(only && { reference: { type: 'building', id: first.id } }),
     description: only
       ? `Income from ${first.name ?? buildingName(ctx, first)} at (${first.tileX}, ${first.tileY})`
-      : `Income from ${paying.length} capitals`,
+      : `Income from ${paying.length} buildings`,
     gameTime: now,
     entries,
   });

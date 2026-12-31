@@ -67,6 +67,9 @@ export const buildings = pgTable(
     /** For a warehouse: collects from the buildings around it, and supplies them (spec 8.9). */
     autoCollect: boolean('auto_collect').notNull().default(false),
     autoSupply: boolean('auto_supply').notNull().default(false),
+    /** For one with an upkeep: the time that has been paid for without a gap (spec 7.6). */
+    suppliedFrom: timestamp('supplied_from', { withTimezone: true }),
+    suppliedUntil: timestamp('supplied_until', { withTimezone: true }),
     /** What it grows, if its owner can choose (spec 8.7). Null until they have. */
     cropId: text('crop_id'),
     /** What it makes over and over, in a building that works continuously (spec 11.2). */

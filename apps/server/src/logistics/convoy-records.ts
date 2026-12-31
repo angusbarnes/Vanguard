@@ -102,6 +102,7 @@ export async function loadConvoyStates(
         destinationId: c.toBuildingId,
         raidableFrom: c.raidableFrom.getTime(),
         safeFrom: c.safeFromPlayerId,
+        tolledBy: c.tolledBy,
       },
     ]),
   );
@@ -160,7 +161,7 @@ export async function launchConvoy(
   { state, simulation, worldId, convoyRecords, now }: Military,
   convoy: NewConvoy,
 ): Promise<ConvoyRecord> {
-  const leg = convoyLeg(simulation, convoy.from, convoy.to.position, now);
+  const leg = convoyLeg(simulation, state, convoy.ownerId, convoy.from, convoy.to.position, now);
   const id = simulation.newId();
   const created: ConvoyState = {
     id,
@@ -171,6 +172,7 @@ export async function launchConvoy(
     destinationId: convoy.to.id,
     raidableFrom: now,
     safeFrom: convoy.safeFrom ?? null,
+    tolledBy: [],
   };
   const record = await insertConvoy(tx, worldId, created, {
     kind: convoy.kind,
@@ -206,6 +208,7 @@ const columnsOf = (state: ConvoyState) => ({
   ...legColumns(state.leg),
   toBuildingId: state.destinationId,
   raidableFrom: new Date(state.raidableFrom),
+  tolledBy: [...state.tolledBy],
 });
 
 /** Stores the convoys that have changed, and tells everyone. */
@@ -250,6 +253,32 @@ export async function recordConvoy(
     case 'convoy_redirected': {
       const { name } = await placeOf(event.buildingId);
       await notify(owner, `A convoy of yours has lost its destination and turns to ${name}.`);
+      return;
+    }
+    case 'convoy_tolled': {
+      const { building, name } = await placeOf(event.buildingId);
+      const load = describeCargo(ctx.definitions, { goods: event.taken, trophyIds: [] });
+      await postTransaction(tx, {
+        worldId,
+        type: 'TOLL',
+        actorPlayerId: null,
+        reference,
+        description: `Toll of a convoy of ${record.ownerName} at ${name}`,
+        gameTime: event.at,
+        entries: transferEntries(
+          record.inventoryAccountId,
+          building.inventoryAccountId,
+          event.taken,
+        ),
+      });
+      await notify(owner, `Your convoy paid ${building.ownerName} a toll: ${load}.`);
+      await notify(
+        building.ownerPlayerId,
+        `A convoy of ${record.ownerName} paid a toll at ${name}: ${load}.`,
+      );
+      await publishToPlayer(tx, building.ownerPlayerId, 'player.building.changed', {
+        buildingId: building.id,
+      });
       return;
     }
     case 'convoy_arrived': {

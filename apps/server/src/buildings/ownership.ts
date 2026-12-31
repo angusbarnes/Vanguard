@@ -8,6 +8,7 @@ import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
+import { closeSurroundings } from './surroundings';
 import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records';
 
 /**
@@ -57,6 +58,7 @@ export async function changeOwner(
   now: number,
 ): Promise<void> {
   const { id, worldId, ownerPlayerId: fromPlayerId } = building;
+  await closeSurroundings(ctx, tx, building, now);
   // The standing orders of the old owner do not pass to the new one.
   const update = async () => {
     await tx

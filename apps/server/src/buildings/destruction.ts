@@ -15,6 +15,7 @@ import { voidOffersFor } from '../trade/escrow';
 import { buildingName } from './construction';
 import { cancelRepair, changingWork } from './damage';
 import { reassignBuilders } from './projects';
+import { closeSurroundings } from './surroundings';
 import { loadBuildingStates, productionAt, type BuildingRecord } from './records';
 
 /**
@@ -58,12 +59,18 @@ export async function destroyBuilding(
   const goods = by.loot ? spoilsOf(ctx.definitions, contents).goods : {};
   const lost = subtractUnits(subtractUnits(contents, goods), by.captured);
 
-  // Trophies are nobody's loot. Their owner gets them back.
+  // Trophies in a warehouse are nobody's loot: their owner gets them back. On display
+  // in a museum, they are what the destroyer has come for (spec 8.12).
   const trophies = await tx
     .select()
     .from(assetInstances)
     .where(eq(assetInstances.accountId, inventoryAccountId));
 
+  const exhibited = !!ctx.definitions.buildings.get(building.buildingType)?.exhibits;
+  const stolen = exhibited && by.loot && trophies.length > 0;
+  const trophiesTo = stolen ? destroyerAccountId : ownerAccountId;
+
+  await closeSurroundings(ctx, tx, building, by.at);
   const graveyard = await getSystemAccountId(tx, worldId, 'battle');
   await postTransaction(tx, {
     worldId,
@@ -82,7 +89,7 @@ export async function destroyBuilding(
       ...transferEntries(inventoryAccountId, by.armyAccountId, by.captured),
       ...transferEntries(inventoryAccountId, graveyard, lost),
       ...trophies.flatMap((t) =>
-        instanceTransferEntries(inventoryAccountId, ownerAccountId, t.assetDefinitionId, t.id),
+        instanceTransferEntries(inventoryAccountId, trophiesTo, t.assetDefinitionId, t.id),
       ),
       ...instanceTransferEntries(
         ownerAccountId,
@@ -120,6 +127,18 @@ export async function destroyBuilding(
 
   await publishToWorld(tx, worldId, 'world.building.removed', { buildingId: building.id });
   await publishToPlayer(tx, ownerPlayerId, 'player.building.changed', { buildingId: building.id });
+  if (stolen) {
+    const count = `${trophies.length} ${trophies.length === 1 ? 'trophy' : 'trophies'}`;
+    await publishToPlayer(tx, by.playerId, 'player.notification', {
+      message: `You have taken ${count} from the ${name}.`,
+    });
+    await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
+      message: `The attacker has carried off ${count} from your ${name}.`,
+    });
+    for (const playerId of [by.playerId, ownerPlayerId]) {
+      await publishToPlayer(tx, playerId, 'player.trophy.awarded', { instanceId: trophies[0]!.id });
+    }
+  }
   if (Object.keys(goods).length > 0) {
     const balances = await getBalances(tx, destroyerAccountId);
     await publishToPlayer(tx, by.playerId, 'player.assets.changed', { balances });

@@ -47,6 +47,7 @@ export type TransactionType =
   | 'CONVOY_SENT'
   | 'CONVOY_ARRIVED'
   | 'CONVOY_RAIDED'
+  | 'TOLL'
   | 'TROPHY'
   | 'TRADE_OFFER'
   | 'TRADE_ACCEPT'
