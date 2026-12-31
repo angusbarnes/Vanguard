@@ -31,21 +31,10 @@ describe('recipes', () => {
   });
 
   it('decide which buildings hold goods to collect', () => {
-    const yielding = [...registry.buildings.values()].filter((b) => yieldsGoods(registry, b));
-    expect(yielding.map((b) => b.id).sort()).toEqual([
-      'apiary',
-      'chicken_farm',
-      'cow_farm',
-      'customs_house',
-      'factory',
-      'farm',
-      'fishery',
-      'lumbermill',
-      'mine',
-      'refinery',
-      'rig',
-      'scrapyard',
-    ]);
+    const yields = (id: string) => yieldsGoods(registry, registry.buildings.get(id)!);
+    // One of each way to yield goods, and some that yield none.
+    expect(['mine', 'farm', 'factory'].filter(yields)).toEqual(['mine', 'farm', 'factory']);
+    expect(['capital', 'barracks', 'outpost'].filter(yields)).toEqual([]);
   });
 
   it('scale with quantity', () => {

@@ -187,6 +187,8 @@ describe('collecting', () => {
 it('a fulfillment centre stores, but neither collects nor supplies', async () => {
   await adjust({ iron: 50_000, gold: 50_000 });
   await alice.mustBuild(capitalAt(5, 3));
+  // Whatever it costs today.
+  await adjust(t.ctx.definitions.buildings.get('fulfillment_centre')!.construction.cost);
   const id = await place('fulfillment_centre', 20, 10);
   const farm = await place('farm', 20, 11);
   t.clock.advanceHours(24);
