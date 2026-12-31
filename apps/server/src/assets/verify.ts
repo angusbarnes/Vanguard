@@ -62,11 +62,13 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
                         where j.building_id = b.id and j.status = 'in_progress'))`,
     sql`
       select 'army ' || r.id || ' is ' || r.status || ' but holds '
-             || coalesce(sum(b.quantity), 0) || ' units' as problem
+             || coalesce(sum(b.quantity) filter (where d.category = 'unit'), 0) || ' units' as problem
       from armies r
       left join asset_balances b on b.account_id = r.inventory_account_id
+      left join asset_definitions d on d.id = b.asset_definition_id
       group by r.id, r.status
-      having (r.status = 'active') <> (coalesce(sum(b.quantity), 0) > 0)`,
+      having (r.status = 'active') <> (coalesce(sum(b.quantity) filter (where d.category = 'unit'), 0) > 0)
+          or (r.status <> 'active' and coalesce(sum(b.quantity), 0) > 0)`,
     sql`
       select 'army ' || r.id || ' and its battles disagree about whether it is fighting' as problem
       from armies r

@@ -7,6 +7,7 @@ import {
   advanceMilitary,
   changeCourse,
   marchLeg,
+  newArmy,
   nextMilitaryMoment,
   sendToBuilding,
   type ArmyState,
@@ -25,32 +26,29 @@ let state: MilitaryState;
 let ctx: SimulationContext;
 beforeEach(() => {
   let ids = 0;
-  ctx = { registry, newId: () => `new-${++ids}`, newSeed: () => 7 };
+  ctx = {
+    registry,
+    newId: () => `new-${++ids}`,
+    newSeed: () => 7,
+    terrainAt: () => undefined,
+  };
   state = {
     armies: new Map(),
     battles: new Map(),
     buildings: new Map(),
     now: 0,
     research: new Map(),
+    stores: new Map(),
     changedArmies: new Set(),
     changedBattles: new Set(),
+    changedBuildings: new Set(),
   };
 });
 
 function army(id: string, ownerId: string, x: number, y: number, units: Record<string, number>) {
-  const created: ArmyState = {
-    id,
-    ownerId,
-    units,
-    leg: standingAt({ x, y }, state.now),
-    battleId: null,
-    engageableFrom: 0,
-    pursuing: null,
-    joining: null,
-    victoryBattleId: null,
-    target: null,
-    nextStrikeAt: null,
-  };
+  const created = newArmy({ id, ownerId, units, leg: standingAt({ x, y }, state.now) });
+  created.engageableFrom = 0;
+  created.supplies = { ammunition: 1e6, fuel: 1e6, shells: 1e6 };
   state.armies.set(id, created);
   return created;
 }
@@ -66,6 +64,7 @@ function building(type: string, x: number, y: number, more: Partial<BuildingStat
     units: {},
     training: null,
     defensive: false,
+    nextFireAt: null,
     ...more,
   };
   state.buildings.set(created.id, created);
@@ -88,16 +87,16 @@ describe('an attack on a building', () => {
     expect(a.leg.destination).toEqual({ x: 9, y: 0 });
     const { arrivalAt } = a.leg;
     const log = advance(DAY);
-    // 30 a strike against 100.
+    // 20 a strike against 100.
     expect(types(log)).toEqual([
       'siege_started',
-      'building_damaged',
-      'building_damaged',
-      'building_damaged',
+      ...Array<string>(4).fill('building_damaged'),
       'building_destroyed',
     ]);
-    expect(log.map((o) => o.at - arrivalAt)).toEqual([0, 5, 10, 15, 20].map((m) => m * MINUTE_MS));
-    expect(find(log, 'building_damaged')).toMatchObject({ health: 70 });
+    expect(log.map((o) => o.at - arrivalAt)).toEqual(
+      [0, 5, 10, 15, 20, 25].map((m) => m * MINUTE_MS),
+    );
+    expect(find(log, 'building_damaged')).toMatchObject({ health: 80 });
     expect(mine.damagedAt).toBe(arrivalAt + 5 * MINUTE_MS);
     expect(state.buildings.size).toBe(0);
     expect(a).toMatchObject({ target: null, nextStrikeAt: null });
@@ -204,11 +203,12 @@ describe('guards', () => {
 
   it('go back inside after a victory', () => {
     const capital = building('capital', 5, 0, { units: { infantry: 60 } });
-    send(army('a', 'alice', 4, 0, { infantry: 10 }), capital, 'attack');
+    // Enough to scratch a fortification.
+    send(army('a', 'alice', 4, 0, { infantry: 20 }), capital, 'attack');
     const log = advance(DAY);
     expect(types(log).at(-1)).toBe('army_stationed');
     expect(capital).toMatchObject({ health: 1000, damagedAt: null });
-    expect(capital.units.infantry).toBeGreaterThan(50);
+    expect(capital.units.infantry).toBeGreaterThan(40);
     expect(state.armies.size).toBe(0);
   });
 
@@ -361,18 +361,18 @@ describe('stationing', () => {
 });
 
 describe('near an own capital', () => {
-  const line = (n: number, protection?: number) => [
-    { units: { infantry: n }, wounds: {}, fighting: true, ...(protection && { protection }) },
+  const line = (n: number, capital = 0) => [
+    { units: { infantry: n }, wounds: {}, fighting: true, situation: { capital } },
   ];
 
   it('damage is divided by 1.2, and luck counts the extra strength', () => {
     const average = () => Math.sqrt(1 / 3);
-    const woundsOf = (protection?: number) =>
-      resolveRound(registry, line(20, protection), line(20), average)[0][0]!;
+    const woundsOf = (capital?: number) =>
+      resolveRound(registry, line(20, capital), line(20), average)[0][0]!;
     const total = (r: ReturnType<typeof woundsOf>) =>
       (r.losses.infantry ?? 0) * 10 + (r.wounds.infantry ?? 0);
-    expect(total(woundsOf(1.2)) * 1.2).toBeCloseTo(total(woundsOf()));
-    expect(luckBetween(registry, line(20, 1.2), line(20))).toBeLessThan(1);
+    expect(total(woundsOf(20)) * 1.2).toBeCloseTo(total(woundsOf()));
+    expect(luckBetween(registry, line(20, 20), line(20))).toBeLessThan(1);
   });
 
   it('decides an even battle', () => {

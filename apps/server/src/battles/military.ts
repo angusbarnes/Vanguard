@@ -6,6 +6,7 @@ import {
   battleRounds,
   battles,
   buildings,
+  worldTiles,
   worlds,
   type BattleParticipantRow,
   type BattleRow,
@@ -17,27 +18,37 @@ import {
   isMoving,
   nextMilitaryMoment,
   splitContents,
+  SUPPLY_RESOURCES,
   tileCentre,
   transferEntries,
   unitTotal,
   type ArmyState,
   type BattleState,
   type BuildingState,
+  type JournalEntry,
   type MilitaryOccurrence,
   type MilitaryState,
   type SimulationContext,
+  type Supplies,
 } from '@vanguard/game-engine';
-import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
+import {
+  findPlayerAccountId,
+  getBalances,
+  getBalancesByAccount,
+  getSystemAccountId,
+} from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import {
   foreignArmyName,
   legColumns,
   legOf,
   loadArmies,
+  suppliesIn,
   targetOf,
   toArmy,
-  withUnits,
+  withHoldings,
   type ArmyRecord,
+  type Holdings,
 } from '../armies/records';
 import { getGameTime } from '../clock/service';
 import { finishRepairs, nextRepairEnd } from '../buildings/damage';
@@ -48,6 +59,7 @@ import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { lockWorld } from '../world/service';
+import { recordFire } from './fire';
 import { newBattleSeed } from './seeds';
 import { insertGuards, recordAtBuilding } from './sieges';
 import { awardTrophies } from './trophies';
@@ -72,6 +84,13 @@ export interface Military {
   state: MilitaryState;
   /** What the simulation does not need to know: names, numbers and accounts. */
   records: Map<string, ArmyRecord>;
+  /**
+   * The supplies as the ledger has them. The simulation moves them about in its
+   * state; what differs is posted after each run.
+   */
+  posted: { armies: Map<string, Supplies>; stores: Map<string, Supplies> };
+  /** The central inventory of each player whose armies can load from it. */
+  storeAccounts: Map<string, string>;
 }
 
 export async function withMilitary(
@@ -149,7 +168,11 @@ async function loadMilitary(
   now: number,
   updatedAt: Date | null,
 ): Promise<Military> {
-  const loaded = await withUnits(tx, await loadArmies(tx, eq(armies.worldId, worldId)));
+  const loaded = await withHoldings(
+    ctx.definitions,
+    tx,
+    await loadArmies(tx, eq(armies.worldId, worldId)),
+  );
   // Those still going on, and those whose victors still stand side by side.
   const victories = loaded.flatMap(({ army }) => army.victoryBattleId ?? []);
   const wonTogether = victories.length > 0 ? inArray(battles.id, victories) : undefined;
@@ -173,18 +196,128 @@ async function loadMilitary(
   return {
     now,
     worldId,
-    simulation: { registry: ctx.definitions, newId: randomUUID, newSeed: newBattleSeed },
+    simulation: {
+      registry: ctx.definitions,
+      newId: randomUUID,
+      newSeed: newBattleSeed,
+      terrainAt: await terrainOf(tx, worldId),
+    },
     state: {
-      armies: new Map(loaded.map(({ army, units }) => [army.id, toArmyState(army, units)])),
+      armies: new Map(loaded.map((holding) => [holding.army.id, toArmyState(holding)])),
       battles: new Map(battleRows.map((b) => [b.id, toBattleState(b, participants)])),
       buildings: standing,
       now: updatedAt?.getTime() ?? 0,
       research: new Map(owners.map((id) => [id, knownCompletions(research.get(id))])),
+      stores: new Map(),
       changedArmies: new Set(),
       changedBattles: new Set(),
+      changedBuildings: new Set(),
     },
     records: new Map(loaded.map(({ army }) => [army.id, army])),
+    posted: {
+      armies: new Map(loaded.map(({ army, supplies }) => [army.id, supplies])),
+      stores: new Map(),
+    },
+    storeAccounts: new Map(),
   };
+}
+
+/** Terrain never changes while the game runs, so it is read once for each world. */
+const terrainByWorld = new Map<string, Map<string, string>>();
+
+async function terrainOf(
+  tx: Transaction,
+  worldId: string,
+): Promise<SimulationContext['terrainAt']> {
+  let terrain = terrainByWorld.get(worldId);
+  if (!terrain) {
+    const tiles = await tx
+      .select({ x: worldTiles.x, y: worldTiles.y, terrainId: worldTiles.terrainId })
+      .from(worldTiles)
+      .where(eq(worldTiles.worldId, worldId));
+    terrain = new Map(tiles.map((t) => [`${t.x},${t.y}`, t.terrainId]));
+    terrainByWorld.set(worldId, terrain);
+  }
+  return (x, y) => terrain.get(`${x},${y}`);
+}
+
+const NO_SUPPLIES: Supplies = { ammunition: 0, fuel: 0, shells: 0 };
+
+/**
+ * Reads what is in the players' inventories now. A command may have spent some
+ * since the last run, and the simulation may have moved some that is not posted.
+ */
+async function loadStores(tx: Transaction, military: Military): Promise<void> {
+  const { state, worldId, posted, storeAccounts } = military;
+  const owners = new Set([
+    ...[...state.armies.values()].map((a) => a.ownerId),
+    ...[...state.buildings.values()].map((b) => b.ownerId),
+  ]);
+  for (const playerId of owners) {
+    if (storeAccounts.has(playerId)) continue;
+    const accountId = await findPlayerAccountId(tx, worldId, playerId);
+    if (accountId) storeAccounts.set(playerId, accountId);
+  }
+  const balances = await getBalancesByAccount(tx, [...storeAccounts.values()]);
+  for (const [playerId, accountId] of storeAccounts) {
+    const held = suppliesIn(balances.get(accountId) ?? {});
+    const before = posted.stores.get(playerId);
+    const now = state.stores.get(playerId);
+    const store = { ...held };
+    if (before && now) {
+      for (const r of SUPPLY_RESOURCES) store[r] = Math.max(0, held[r] + now[r] - before[r]);
+    }
+    state.stores.set(playerId, store);
+    posted.stores.set(playerId, held);
+  }
+}
+
+/** Puts the loading, use and capture of supplies since the last time into the ledger. */
+async function postSupplies(tx: Transaction, military: Military): Promise<void> {
+  const { state, worldId, posted, storeAccounts } = military;
+  const entries: JournalEntry[] = [];
+  const net = { ...NO_SUPPLIES };
+  const change = (accountId: string, before: Supplies, after: Supplies) => {
+    for (const r of SUPPLY_RESOURCES) {
+      const delta = after[r] - before[r];
+      if (delta === 0) continue;
+      entries.push({ accountId, assetId: r, delta });
+      net[r] += delta;
+    }
+  };
+  for (const id of new Set([...posted.armies.keys(), ...state.armies.keys()])) {
+    const before = posted.armies.get(id) ?? NO_SUPPLIES;
+    const after = state.armies.get(id)?.supplies ?? NO_SUPPLIES;
+    change(recordOf(military, id).inventoryAccountId, before, after);
+    posted.armies.set(id, { ...after });
+  }
+  const drawn: [playerId: string, accountId: string][] = [];
+  for (const [playerId, accountId] of storeAccounts) {
+    const before = posted.stores.get(playerId) ?? NO_SUPPLIES;
+    const after = state.stores.get(playerId) ?? NO_SUPPLIES;
+    if (SUPPLY_RESOURCES.some((r) => before[r] !== after[r])) drawn.push([playerId, accountId]);
+    change(accountId, before, after);
+    posted.stores.set(playerId, { ...after });
+  }
+  if (entries.length === 0) return;
+  // What is left over has been shot off, burnt, or lost with an army.
+  const sink = await getSystemAccountId(tx, worldId, 'battle');
+  for (const r of SUPPLY_RESOURCES) {
+    if (net[r] !== 0) entries.push({ accountId: sink, assetId: r, delta: -net[r] });
+  }
+  await postTransaction(tx, {
+    worldId,
+    type: 'SUPPLY',
+    actorPlayerId: null,
+    reference: { type: 'world', id: worldId },
+    description: 'Armies loaded and used supplies',
+    gameTime: state.now,
+    entries,
+  });
+  for (const [playerId, accountId] of drawn) {
+    const balances = await getBalances(tx, accountId);
+    await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
+  }
 }
 
 /** Buildings as the simulation sees them, with the units that are inside or being trained. */
@@ -222,6 +355,7 @@ async function loadStandingBuildings(
             ? { completesAt: job.completesAt.getTime(), units: unitsIn(job.outputs) }
             : null,
           defensive: b.defensive,
+          nextFireAt: b.nextFireAt?.getTime() ?? null,
         },
       ];
     }),
@@ -256,6 +390,7 @@ async function catchUp(
   until: number,
 ): Promise<void> {
   const { state, simulation } = military;
+  await loadStores(tx, military);
   const log = advanceMilitary(simulation, state, until);
   // New armies first: battles refer to them.
   for (const occurrence of log) {
@@ -263,12 +398,34 @@ async function catchUp(
   }
   await storeBattles(tx, military);
   for (const occurrence of log) {
-    if ('buildingId' in occurrence) await recordAtBuilding(ctx, tx, military, occurrence);
-    else await record(tx, military, occurrence);
+    switch (occurrence.type) {
+      case 'building_fired':
+      case 'army_shelled':
+      case 'bombardment_ended':
+        await recordFire(ctx, tx, military, occurrence);
+        break;
+      default:
+        if ('buildingId' in occurrence) await recordAtBuilding(ctx, tx, military, occurrence);
+        else await record(tx, military, occurrence);
+    }
   }
+  await postSupplies(tx, military);
   await storeArmies(tx, military);
+  await storeGuns(tx, military);
   state.changedArmies.clear();
   state.changedBattles.clear();
+  state.changedBuildings.clear();
+}
+
+async function storeGuns(tx: Transaction, { state }: Military): Promise<void> {
+  for (const id of state.changedBuildings) {
+    const building = state.buildings.get(id);
+    if (!building) continue;
+    await tx
+      .update(buildings)
+      .set({ nextFireAt: toDate(building.nextFireAt) })
+      .where(eq(buildings.id, id));
+  }
 }
 
 async function storeBattles(tx: Transaction, { state, worldId }: Military): Promise<void> {
@@ -302,7 +459,7 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
         leftAt: toDate(p.leftAt),
         initialUnits: p.initialUnits,
         losses: p.losses,
-        wounds: p.wounds,
+        dugIn: p.dugIn,
       };
       await tx
         .insert(battleParticipants)
@@ -346,6 +503,11 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       targetBuildingId: army.target?.buildingId ?? null,
       targetOrder: army.target?.order ?? null,
       nextStrikeAt: toDate(army.nextStrikeAt),
+      stance: army.stance,
+      wounds: army.wounds,
+      woundedAt: new Date(army.woundedAt),
+      bombard: army.bombard,
+      nextBombardAt: toDate(army.nextBombardAt),
     };
     await tx.update(armies).set(columns).where(eq(armies.id, id));
     Object.assign(record, columns);
@@ -358,7 +520,8 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
         dueGameTime: army.leg.arrivalAt,
       });
     }
-    await publishToWorld(tx, worldId, 'world.army.changed', toArmy(record, army.units, false));
+    const holdings = { units: army.units, supplies: army.supplies };
+    await publishToWorld(tx, worldId, 'world.army.changed', toArmy(record, holdings, null));
   }
 }
 
@@ -371,9 +534,12 @@ const NO_ORDERS = {
   targetBuildingId: null,
   targetOrder: null,
   nextStrikeAt: null,
+  wounds: {},
+  bombard: null,
+  nextBombardAt: null,
 };
 
-type BattleOccurrence = Exclude<MilitaryOccurrence, { buildingId: string }>;
+type BattleOccurrence = Extract<MilitaryOccurrence, { battleId: string }>;
 
 /** Writes the ledger, the history and the notifications for one occurrence of a battle. */
 async function record(tx: Transaction, military: Military, event: BattleOccurrence): Promise<void> {
@@ -410,6 +576,7 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
         losses: event.losses,
         sizeOne: event.sizes[0],
         sizeTwo: event.sizes[1],
+        conditions: event.conditions,
       });
       return;
     case 'army_retreated': {
@@ -481,10 +648,20 @@ export function recordOf(military: Military, armyId: string): ArmyRecord {
 
 const toDate = (time: number | null) => (time === null ? null : new Date(time));
 
-export const toArmyState = (army: ArmyRecord, units: Record<string, number>): ArmyState => ({
+export const toArmyState = ({
+  army,
+  units,
+  supplies,
+}: Holdings & { army: ArmyRecord }): ArmyState => ({
   id: army.id,
   ownerId: army.ownerPlayerId,
   units,
+  supplies,
+  stance: army.stance,
+  wounds: army.wounds,
+  woundedAt: army.woundedAt.getTime(),
+  bombard: army.bombard,
+  nextBombardAt: army.nextBombardAt?.getTime() ?? null,
   leg: legOf(army),
   battleId: army.battleId,
   engageableFrom: army.engageableFrom.getTime(),
@@ -522,7 +699,7 @@ const toBattleState = (
       leftAt: p.leftAt?.getTime() ?? null,
       initialUnits: p.initialUnits,
       losses: p.losses,
-      wounds: p.wounds,
+      dugIn: p.dugIn,
     })),
 });
 

@@ -17,6 +17,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "assets:placeholder": "tsx tools/generate-placeholder-assets.ts",
+    "battle:sim": "tsx tools/battle-sim.ts",
     "map:generate": "tsx tools/generate-map.ts",
     "reset": "tsx --env-file-if-exists=.env tools/reset.ts",
     "db:generate": "pnpm --filter @vanguard/db generate",

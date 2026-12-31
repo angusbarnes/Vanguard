@@ -31,6 +31,17 @@ export const terrainDefinitionSchema = z.object({
    * Used for map validation/generation; does not by itself create deposits.
    */
   naturalResources: z.array(definitionIdSchema),
+  /** What the ground does in a battle, for the armies standing on it (spec 14.5). Omitted: nothing. */
+  battle: z
+    .object({
+      /** Percent less damage that soft units take. */
+      softCoverPercent: z.number().min(0).max(100),
+      /** Percent less damage that armoured units take. */
+      armouredCoverPercent: z.number().min(0).max(100),
+      /** Percent less damage that armoured units deal. */
+      armouredPenaltyPercent: z.number().min(0).max(100),
+    })
+    .optional(),
 });
 
 export const resourceCategorySchema = z.enum(['mineral', 'organic']);
@@ -145,6 +156,23 @@ export const buildingDefinitionSchema = z.object({
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
   housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
+  /** Its owner's armies close by take this percent less damage (spec 14.5). */
+  cover: z.number().min(0).max(100).optional(),
+  /** Only units with real siege power do full damage to it (spec 16.3). */
+  fortified: z.boolean().optional(),
+  /** It shoots at enemies who come close (spec 16.8). Not while damaged. */
+  guns: z
+    .object({
+      range: z.number().positive(),
+      /** Game time between volleys. */
+      everyMinutes: z.number().positive(),
+      attack: z.object({ soft: z.number().nonnegative(), armoured: z.number().nonnegative() }),
+      /** Shells from the owner's inventory that each volley uses; 0 for none. */
+      shells: z.number().int().nonnegative(),
+      /** It only fires with units inside, or an army of its owner within its cover. */
+      needsGarrison: z.boolean(),
+    })
+    .optional(),
   /** Whether it carries on while damaged. Other buildings stop until they are repaired. */
   worksWhileDamaged: z.boolean().optional(),
 });
@@ -184,14 +212,31 @@ export const armyTierDefinitionSchema = z.object({
 /** The words that can take the place of each {placeholder} in the names of armies. */
 export const armyNamesSchema = battleNamesSchema.pick({ words: true });
 
+export const unitKindSchema = z.enum(['soft', 'armoured']);
+export const supplyResourceSchema = z.enum(['ammunition', 'fuel', 'shells']);
+
 /** A military unit type. Units are fungible assets too (spec 12.1). */
 export const unitDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
   description: z.string(),
+  /** Decides which attack value of an enemy counts against it. */
+  kind: unitKindSchema,
+  /** Units in the rear are shielded by those in front (spec 14.3). */
+  line: z.enum(['front', 'rear']),
   health: z.number().positive(),
-  attack: z.number().nonnegative(),
+  attack: z.object({ soft: z.number().nonnegative(), armoured: z.number().nonnegative() }),
   defence: z.number().nonnegative(),
+  /** Gets past the front line to the units behind it. */
+  flanker: z.boolean().optional(),
+  /** Shoots at armoured units only, as long as there are any. */
+  aimsAtArmour: z.boolean().optional(),
+  /** How much more damage it deals from a dug-in army. */
+  dugInAttackPercent: z.number().positive().optional(),
+  /** Tiles from which it can bombard; artillery only. */
+  range: z.number().positive().optional(),
+  /** What it uses up in a round of battle: one of each per `per` units, rounded up per army. */
+  supply: z.object({ per: z.number().int().positive(), uses: z.array(supplyResourceSchema) }),
   mobility: z.number().positive(),
   siegePower: z.number().nonnegative(),
   /** Equipment that an attacker can take from a building. Soldiers cannot be captured. */
@@ -231,6 +276,14 @@ export const researchDefinitionSchema = z.object({
     .nullable(),
   /** Makes every army of the player faster (spec 12.5). Bonuses add up. */
   armySpeedPercent: z.number().positive().optional(),
+  /** Added to the defence bonus of the player's capitals (spec 16.6). */
+  defenceBonusPercent: z.number().positive().optional(),
+  /** Tiles added to the range of the player's artillery. */
+  rangeBonus: z.number().positive().optional(),
+  /** Added to the supplies an army of the player can carry. */
+  supplyCapacityPercent: z.number().positive().optional(),
+  /** Game minutes after which a standing army of the player is dug in. */
+  digInMinutes: z.number().positive().optional(),
 });
 
 export const gameConfigSchema = z.object({
@@ -260,8 +313,45 @@ export const gameConfigSchema = z.object({
     damageRate: z.number().positive(),
     /** A unit with this much defence takes half the damage. */
     defenceScale: z.number().positive(),
+    /** Rear units are shielded by the front line of their side (spec 14.3). */
+    screen: z.object({
+      /** Front health needed for each point of rear health to shield it fully. */
+      frontHealthPerRear: z.number().positive(),
+      /** Part of the fire on rear units that a full screen takes over. */
+      strength: z.number().min(0).max(1),
+    }),
+    /** Part of a flanker's attack that goes straight at the rear. */
+    flankShare: z.number().min(0).max(1),
+    /** Cover, digging in and the like never reduce damage by more than this part. */
+    minimumDamage: z.number().positive().max(1),
+    /** An army that has stood still this long before a battle takes less damage. */
+    dugIn: z.object({ minutes: z.number().positive(), takenPercent: z.number().min(0).max(100) }),
+    stances: z.object({
+      assault: z.object({
+        dealtPercent: z.number(),
+        takenPercent: z.number(),
+        /** Part of the protection of dug-in enemies that an assault does away with. */
+        dugInBreak: z.number().min(0).max(1),
+      }),
+      hold: z.object({
+        dealtPercent: z.number(),
+        takenPercent: z.number(),
+        retreatLossFactor: z.number().positive(),
+      }),
+    }),
+    /** An army within this many tiles of a building with cover gets it. */
+    coverRange: z.number().positive(),
+    /** Wounds heal evenly over this much game time. */
+    woundHealMinutes: z.number().positive(),
     /** Units left behind when an army leaves a battle. */
     retreatLossPercent: z.number().min(0).max(100),
+    /** More left behind when the enemy has one flanker for this many of them. */
+    flankedRetreat: z.object({
+      percent: z.number().min(0).max(100),
+      flankerPer: z.number().int().positive(),
+      /** Applies when the enemy has flankers and the retreating army as many. */
+      screenedFactor: z.number().min(0).max(1),
+    }),
     /** How long an army that got away cannot be drawn into another battle. */
     truceMinutes: z.number().nonnegative(),
     /** There is no trophy unless each side had this many units in the battle at one time. */
@@ -283,6 +373,25 @@ export const gameConfigSchema = z.object({
     damageRate: z.number().positive(),
     /** Part of the goods and equipment in a building that its destroyer takes, rounded down. */
     lootPercent: z.number().min(0).max(100),
+    /** Units with less siege power than this do less against a fortified building. */
+    fortifiedSiegePower: z.number().nonnegative(),
+    /** The part of their damage that they still do. */
+    fortifiedDamage: z.number().min(0).max(1),
+    /** Game time between volleys of a bombardment. */
+    bombardMinutes: z.number().positive(),
+  }),
+  /** What armies use up (spec 14.9). */
+  supply: z.object({
+    /** An army carries supplies for this many rounds of battle. */
+    rounds: z.number().int().positive(),
+    /** Damage still dealt with no ammunition at all, as a part. */
+    withoutAmmunition: z.number().min(0).max(1),
+    /** Damage still dealt by vehicles with no fuel, as a part. */
+    withoutFuel: z.number().min(0).max(1),
+    /** Speed of vehicles with no fuel, as a part. */
+    speedWithoutFuel: z.number().positive().max(1),
+    /** Part of a destroyed army's supplies that its destroyer takes. */
+    capturedShare: z.number().min(0).max(1),
   }),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({
@@ -312,6 +421,8 @@ export type BattleNames = z.infer<typeof battleNamesSchema>;
 export type ArmyTierDefinition = z.infer<typeof armyTierDefinitionSchema>;
 export type ArmyNames = z.infer<typeof armyNamesSchema>;
 export type UnitDefinition = z.infer<typeof unitDefinitionSchema>;
+export type UnitKind = z.infer<typeof unitKindSchema>;
+export type SupplyResource = z.infer<typeof supplyResourceSchema>;
 export type RecipeDefinition = z.infer<typeof recipeDefinitionSchema>;
 export type ResearchDefinition = z.infer<typeof researchDefinitionSchema>;
 export type GameConfig = z.infer<typeof gameConfigSchema>;

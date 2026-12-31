@@ -95,9 +95,15 @@ export async function recordAtBuilding(
       await notify(army.ownerPlayerId, `${army.name} is too weak to damage the ${place}.`);
       return;
     }
-    case 'building_damaged':
+    case 'building_damaged': {
+      const army = military.state.armies.get(event.armyId);
+      if (building.damagedAt === null && army?.bombard?.kind === 'building') {
+        const shooter = recordOf(military, army.id);
+        await notify(owner, `${foreignArmyName(shooter)} is shelling your ${place}.`);
+      }
       await damageBuilding(ctx, tx, building, event.health, event.at);
       return;
+    }
     case 'building_destroyed': {
       const army = recordOf(military, event.armyId);
       const goods = await destroyBuilding(ctx, tx, building, {
@@ -105,6 +111,8 @@ export async function recordAtBuilding(
         playerId: army.ownerPlayerId,
         captured: event.captured,
         armyAccountId: army.inventoryAccountId,
+        // Guns at a distance take nothing.
+        loot: !event.bombarded,
         description: `${army.ownerName} destroyed ${building.ownerName}'s ${place}`,
       });
       const loot = Object.entries({ ...goods, ...event.captured })

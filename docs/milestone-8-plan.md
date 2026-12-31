@@ -14,18 +14,18 @@ Acceptance criteria:
 
 ## 1. Decisions
 
-| # | Question | Decision | Why |
-|---|---|---|---|
-| D1 | Order of work | Farming first, then battles, then trading. | Trading moves every kind of asset, so it comes after all kinds exist. |
-| D2 | How food reaches houses | Once a game hour, houses eat from the central inventory, and what is missing straight from the owner's farm stores. | Food must be constant, but a player who grows enough must not starve by logging off. |
-| D3 | "Farms are needed to make housing" | Houses can only be built by a player with a finished farm, and live on food. | Both readings hold. |
-| D4 | "A builders' hut per 100 people" | Each hut needs 100 housed people of its own. A hut without them stands idle. | Losing people costs the extra builder, and gives it back when they return. |
-| D5 | Owner's questions in the battle proposal (§9) | Built within this milestone, with supply, with the roster as proposed. | The request. |
-| D6 | Trading units | Goods move at once; **units march** from the seller's building to the buyer's garrison as an ordinary army. | Otherwise two friendly players could teleport armies by selling them back and forth. |
-| D7 | Who sees an offer | Each offer is addressed to one player. | Spec 10.3: no public order book, no anonymous trading. |
-| D8 | Selling a busy building (G5) | It moves as it is: contents, people and a running batch go with it. A continuous recipe stops. Not while being built, repaired or attacked. | Spec 10.4, and a new owner should not pay for a recipe they did not choose. |
-| D9 | Trophies | Can be offered, not asked for. | Nobody can see which trophies another player has. |
-| D10 | Bombardment destroying a building | Nothing is looted or captured. | Nobody is there to take it. |
+| #   | Question                                      | Decision                                                                                                                                    | Why                                                                                  |
+| --- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| D1  | Order of work                                 | Farming first, then battles, then trading.                                                                                                  | Trading moves every kind of asset, so it comes after all kinds exist.                |
+| D2  | How food reaches houses                       | Once a game hour, houses eat from the central inventory, and what is missing straight from the owner's farm stores.                         | Food must be constant, but a player who grows enough must not starve by logging off. |
+| D3  | "Farms are needed to make housing"            | Houses can only be built by a player with a finished farm, and live on food.                                                                | Both readings hold.                                                                  |
+| D4  | "A builders' hut per 100 people"              | Each hut needs 100 housed people of its own. A hut without them stands idle.                                                                | Losing people costs the extra builder, and gives it back when they return.           |
+| D5  | Owner's questions in the battle proposal (§9) | Built within this milestone, with supply, with the roster as proposed.                                                                      | The request.                                                                         |
+| D6  | Trading units                                 | Goods move at once; **units march** from the seller's building to the buyer's garrison as an ordinary army.                                 | Otherwise two friendly players could teleport armies by selling them back and forth. |
+| D7  | Who sees an offer                             | Each offer is addressed to one player.                                                                                                      | Spec 10.3: no public order book, no anonymous trading.                               |
+| D8  | Selling a busy building (G5)                  | It moves as it is: contents, people and a running batch go with it. A continuous recipe stops. Not while being built, repaired or attacked. | Spec 10.4, and a new owner should not pay for a recipe they did not choose.          |
+| D9  | Trophies                                      | Can be offered, not asked for.                                                                                                              | Nobody can see which trophies another player has.                                    |
+| D10 | Bombardment destroying a building             | Nothing is looted or captured.                                                                                                              | Nobody is there to take it.                                                          |
 
 ## 2. Farming, housing and builders
 
@@ -33,11 +33,11 @@ Acceptance criteria:
 
 A new resource, `food`. It has no deposits.
 
-| Building | Terrain | Cost | Time | Effect |
-|---|---|---|---|---|
-| Farm | grassland, hills | 40 wood, 10 iron (first free) | 1 h | 20 food per hour, stores 12 hours |
-| Houses | general | 60 wood, 10 iron | 30 min | room for 50 people; needs a farm |
-| Builders' Hut | general | 80 wood, 20 iron | 30 min | 1 more builder; needs 100 people |
+| Building      | Terrain          | Cost                          | Time   | Effect                            |
+| ------------- | ---------------- | ----------------------------- | ------ | --------------------------------- |
+| Farm          | grassland, hills | 40 wood, 10 iron (first free) | 1 h    | 20 food per hour, stores 12 hours |
+| Houses        | general          | 60 wood, 10 iron              | 30 min | room for 50 people; needs a farm  |
+| Builders' Hut | general          | 80 wood, 20 iron              | 30 min | 1 more builder; needs 100 people  |
 
 A farm is an ordinary production building. It is collected like a mine.
 
@@ -78,22 +78,22 @@ The [battle depth proposal](battle-depth-plan.md) is built as written. This sect
 
 The nine units of the proposal, with its values. A unit is `soft` or `armoured`, stands in the `front` or `rear`, and may be a flanker, aim at armour, or gain from being dug in.
 
-Each type of unit of each army spreads its fire over the enemy's (army, unit type) pairs in proportion to `number × health`, rear pairs weighted by `1 − 0.8 × screen`. Its attack against the *target's* kind decides the damage. Terrain, cover, dug in, stance and capital protection then reduce or raise what each target takes, never below half. Defence applies last.
+Each type of unit of each army spreads its fire over the enemy's (army, unit type) pairs in proportion to `number × health`, rear pairs weighted by `1 − 0.8 × screen`. Its attack against the _target's_ kind decides the damage. Terrain, cover, dug in, stance and capital protection then reduce or raise what each target takes, never below half. Defence applies last.
 
 ### 3.2 Points the proposal leaves open
 
-| Question | Decision |
-|---|---|
-| Whose terrain counts | The tile each army stands on: it protects who is there, and hampers armour that is there. |
-| What Assault halves | The damage reduction of dug-in targets, not the attack bonus of dug-in machine guns. |
-| When an army is dug in | It had stood still for an hour when it entered the battle. Moving ends it. |
-| "Halved if the retreating side has as many flankers" | Halved when the enemy has flankers and the retreating army has at least as many. Hold doubles afterwards. |
-| Wounds | Kept with the army, healing evenly over 6 game hours. Units that leave an army leave unhurt. |
-| What "manned" means for a bunker | Units inside, or an army of its owner within its cover. A garrison that comes out to fight keeps it firing. |
-| Who the towers shoot | The nearest army that a garrison would come out against. |
-| Bombarding an army or building that is out of range | The army first marches to its range. It does not follow a target that leaves. |
-| Who fires back | A standing army with guns in range fires one volley back. |
-| Bombardment and battle | An army that is drawn into a battle stops bombarding. |
+| Question                                             | Decision                                                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Whose terrain counts                                 | The tile each army stands on: it protects who is there, and hampers armour that is there.                   |
+| What Assault halves                                  | The damage reduction of dug-in targets, not the attack bonus of dug-in machine guns.                        |
+| When an army is dug in                               | It had stood still for an hour when it entered the battle. Moving ends it.                                  |
+| "Halved if the retreating side has as many flankers" | Halved when the enemy has flankers and the retreating army has at least as many. Hold doubles afterwards.   |
+| Wounds                                               | Kept with the army, healing evenly over 6 game hours. Units that leave an army leave unhurt.                |
+| What "manned" means for a bunker                     | Units inside, or an army of its owner within its cover. A garrison that comes out to fight keeps it firing. |
+| Who the towers shoot                                 | The nearest army that a garrison would come out against.                                                    |
+| Bombarding an army or building that is out of range  | The army first marches to its range. It does not follow a target that leaves.                               |
+| Who fires back                                       | A standing army with guns in range fires one volley back.                                                   |
+| Bombardment and battle                               | An army that is drawn into a battle stops bombarding.                                                       |
 
 ### 3.3 Supplies
 
@@ -111,9 +111,9 @@ The rules stay in `packages/game-engine`. `combat.ts` takes each army's situatio
 
 ### 4.1 Bank
 
-| Building | Terrain | Cost | Time |
-|---|---|---|---|
-| Bank | general | 100 wood, 60 iron, 30 copper, 10 gold | 2 h |
+| Building | Terrain | Cost                                  | Time |
+| -------- | ------- | ------------------------------------- | ---- |
+| Bank     | general | 100 wood, 60 iron, 30 copper, 10 gold | 2 h  |
 
 Operational means finished and undamaged. The seller needs one to make an offer, and both need one when it is accepted.
 
@@ -121,12 +121,12 @@ Operational means finished and undamaged. The seller needs one to make an offer,
 
 The seller names one player, what they offer, what they ask, and for how long (1 to 168 game hours, 24 by default). At most 20 open offers per player.
 
-| Kind | Offered from | Asked for | On acceptance |
-|---|---|---|---|
-| Resources and items | central inventory | yes | central inventory |
-| Units | a building of the seller | yes, by type and number | march to the receiver's chosen garrison |
-| Building | a finished building | yes, a particular one | changes owner where it stands |
-| Trophy | the seller's trophies | no | changes owner |
+| Kind                | Offered from             | Asked for               | On acceptance                           |
+| ------------------- | ------------------------ | ----------------------- | --------------------------------------- |
+| Resources and items | central inventory        | yes                     | central inventory                       |
+| Units               | a building of the seller | yes, by type and number | march to the receiver's chosen garrison |
+| Building            | a finished building      | yes, a particular one   | changes owner where it stands           |
+| Trophy              | the seller's trophies    | no                      | changes owner                           |
 
 ### 4.3 Escrow and execution
 
@@ -148,13 +148,13 @@ Migrations, additive apart from one column:
 2. Armies: `stance`, `wounds`, `wounded_at`, the bombardment order. Buildings: `next_fire_at`. Battle participants: `dug_in`; `wounds` moves to the army. Rounds: `modifiers`.
 3. `trade_offers` and `trade_offer_lines`. The offer carries its escrow account, so spec 18.8's separate escrow table is not needed.
 
-| Route | Purpose |
-|---|---|
-| `POST /api/armies/:id/stance` | Assault, standard or hold |
-| `POST /api/armies/:id/bombard` | Bombard a building, army or side of a battle |
-| `GET /api/players` | Whom to trade with |
-| `GET /api/trades`, `POST /api/trades` | Own offers, in and out; make one |
-| `POST /api/trades/:id/accept`, `/cancel`, `/decline` | Answer one |
+| Route                                                | Purpose                                      |
+| ---------------------------------------------------- | -------------------------------------------- |
+| `POST /api/armies/:id/stance`                        | Assault, standard or hold                    |
+| `POST /api/armies/:id/bombard`                       | Bombard a building, army or side of a battle |
+| `GET /api/players`                                   | Whom to trade with                           |
+| `GET /api/trades`, `POST /api/trades`                | Own offers, in and out; make one             |
+| `POST /api/trades/:id/accept`, `/cancel`, `/decline` | Answer one                                   |
 
 New event: `player.trade.changed`.
 
@@ -166,7 +166,7 @@ What is private stays private: people, supplies, and the supply state in battle 
 - Army panel: stance, supplies, wounds, and a bombard order. Battle panel: the modifiers of the last round, and bombarding a side.
 - Research panel: the new effects.
 - A **Trade** section: incoming offers, own offers, a new offer, and past ones.
-- Placeholder art for everything new. The generator learns to *add* missing frames to existing sheets, so that the owner's art is never repainted.
+- Placeholder art for everything new. The generator learns to _add_ missing frames to existing sheets, so that the owner's art is never repainted.
 
 ## 7. Testing
 

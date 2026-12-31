@@ -32,6 +32,8 @@ export async function destroyBuilding(
     /** Units that have joined the army which did it. */
     captured: Readonly<Record<string, number>>;
     armyAccountId: string;
+    /** Whether the destroyer is there to take anything. */
+    loot: boolean;
     description: string;
   },
 ): Promise<AssetBalances> {
@@ -49,7 +51,7 @@ export async function destroyBuilding(
   const output = produced ? { [produced.profile.assetId]: produced.produced } : {};
   const contents = { ...state.inventory };
   for (const [id, n] of Object.entries(output)) contents[id] = (contents[id] ?? 0) + n;
-  const { goods } = spoilsOf(ctx.definitions, contents);
+  const goods = by.loot ? spoilsOf(ctx.definitions, contents).goods : {};
   const lost = subtractUnits(subtractUnits(contents, goods), by.captured);
 
   const graveyard = await getSystemAccountId(tx, worldId, 'battle');

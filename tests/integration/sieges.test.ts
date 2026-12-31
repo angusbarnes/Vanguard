@@ -225,7 +225,7 @@ describe('a siege', () => {
       const started = t.clock.now().getTime();
       const outpost = await place(bob, 'outpost', 25, 3);
       t.clock.advanceHours(1);
-      await stock(outpost, { infantry: 12, iron: 9, tank: 3 });
+      await stock(outpost, { infantry: 12, iron: 9 });
       const army = await deploy(alice, camp, { infantry: 60 });
       await order(alice, army, 'attack', { buildingId: outpost });
       for (let i = 0; i < steps; i++) {
@@ -565,7 +565,7 @@ describe('a capital', () => {
     await besiege(building.id, 0, { tank: 60 });
     minutes(6);
     await work();
-    expect((await view(building.id)).health).toBe(820);
+    expect((await view(building.id)).health).toBe(880);
     expect(code(await alice.build({ buildingType: 'outpost', x: 24, y: 12 }))).toBe(
       'PROTECTED_BY_CAPITAL',
     );

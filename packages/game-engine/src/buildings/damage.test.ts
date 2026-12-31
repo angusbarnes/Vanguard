@@ -9,8 +9,14 @@ describe('damage', () => {
   it('follows from siege power, rounded down', () => {
     expect(strikeDamage(registry, { infantry: 3 })).toBe(0);
     expect(strikeDamage(registry, { infantry: 7 })).toBe(1);
-    expect(strikeDamage(registry, { infantry: 2, tank: 1 })).toBe(3);
-    expect(strikeDamage(registry, { tank: 10 })).toBe(30);
+    expect(strikeDamage(registry, { infantry: 2, tank: 1 })).toBe(2);
+    expect(strikeDamage(registry, { tank: 10 })).toBe(20);
+  });
+
+  it('does a quarter against fortifications, except from siege weapons', () => {
+    expect(strikeDamage(registry, { infantry: 100 }, true)).toBe(6);
+    expect(strikeDamage(registry, { engineers: 10 }, true)).toBe(15);
+    expect(strikeDamage(registry, { tank: 10, anti_tank: 10 }, true)).toBe(21);
   });
 
   it('stops everything except capitals', () => {

@@ -15,12 +15,22 @@ export const workedUntil = (
   now: number,
 ): number => (damagedAt === null || definition?.worksWhileDamaged ? now : Math.min(now, damagedAt));
 
-/** Damage of one strike. Rounding down makes a handful of soldiers harmless. */
-export function strikeDamage(registry: DefinitionRegistry, units: UnitCounts): number {
+/**
+ * Damage of one strike. Rounding down makes a handful of soldiers harmless.
+ * Against a fortified building only real siege weapons do full damage.
+ */
+export function strikeDamage(
+  registry: DefinitionRegistry,
+  units: UnitCounts,
+  fortified = false,
+): number {
+  const { damageRate, fortifiedSiegePower, fortifiedDamage } = registry.config.siege;
   let power = 0;
-  for (const [id, n] of Object.entries(units))
-    power += n * (registry.units.get(id)?.siegePower ?? 0);
-  return Math.floor(power * registry.config.siege.damageRate);
+  for (const [id, n] of Object.entries(units)) {
+    const each = registry.units.get(id)?.siegePower ?? 0;
+    power += n * each * (fortified && each < fortifiedSiegePower ? fortifiedDamage : 1);
+  }
+  return Math.floor(power * damageRate);
 }
 
 /** What it costs to make a building whole again: in proportion to the damage. */

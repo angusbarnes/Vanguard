@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import {
   armyIdParamsSchema,
+  bombardArmyRequestSchema,
   buildingOrderRequestSchema,
   createArmyRequestSchema,
   moveArmyRequestSchema,
   nameArmyRequestSchema,
   pursueArmyRequestSchema,
+  setArmyStanceRequestSchema,
   transferArmyUnitsRequestSchema,
   type ArmyListResponse,
   type ArmyResponse,
@@ -16,7 +18,16 @@ import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { nameArmy } from './names';
-import { attackBuilding, listArmies, moveArmy, pursueArmy, stationArmy, stopArmy } from './orders';
+import {
+  attackBuilding,
+  bombardArmy,
+  listArmies,
+  moveArmy,
+  pursueArmy,
+  setStance,
+  stationArmy,
+  stopArmy,
+} from './orders';
 import { createArmy, transferArmyUnits } from './units';
 
 /** Army routes (spec 20.6). */
@@ -78,6 +89,20 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const { id } = parseInput(armyIdParamsSchema, request.params);
     const { buildingId } = parseInput(buildingOrderRequestSchema, request.body);
     return { army: await attackBuilding(ctx, await currentWorld(), player.id, id, buildingId) };
+  });
+
+  app.post('/api/armies/:id/stance', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { stance } = parseInput(setArmyStanceRequestSchema, request.body);
+    return { army: await setStance(ctx, await currentWorld(), player.id, id, stance) };
+  });
+
+  app.post('/api/armies/:id/bombard', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { target } = parseInput(bombardArmyRequestSchema, request.body);
+    return { army: await bombardArmy(ctx, await currentWorld(), player.id, id, target) };
   });
 
   app.post('/api/armies/:id/stop', async (request): Promise<ArmyResponse> => {

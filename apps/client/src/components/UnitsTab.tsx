@@ -31,12 +31,15 @@ export function UnitsTab({
   }
   return (
     <>
+      <p className="muted">Attack is given against soldiers / against armour.</p>
       <table className="data-table">
         <thead>
           <tr>
             <th>Unit</th>
             <th className="numeric">Owned</th>
-            <th className="numeric">Attack</th>
+            <th className="numeric" title="Attack against soldiers / against armour">
+              Attack
+            </th>
             <th className="numeric">Defence</th>
             <th className="numeric">Health</th>
             <th className="numeric">Speed</th>
@@ -52,7 +55,9 @@ export function UnitsTab({
                 </span>
               </td>
               <td className="numeric">{(totals[u.id] ?? 0).toLocaleString()}</td>
-              <td className="numeric">{u.attack}</td>
+              <td className="numeric">
+                {u.attack.soft} / {u.attack.armoured}
+              </td>
               <td className="numeric">{u.defence}</td>
               <td className="numeric">{u.health}</td>
               <td className="numeric">{u.mobility}</td>

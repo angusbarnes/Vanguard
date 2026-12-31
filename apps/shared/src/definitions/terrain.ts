@@ -20,6 +20,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Woodland; the source of timber for lumbermills.',
     constructionPolicy: 'general',
     naturalResources: ['wood'],
+    battle: { softCoverPercent: 25, armouredCoverPercent: 0, armouredPenaltyPercent: 25 },
   },
   {
     id: 'hills',
@@ -27,6 +28,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Rolling hills containing mineral deposits.',
     constructionPolicy: 'general',
     naturalResources: ['iron', 'copper', 'gold'],
+    battle: { softCoverPercent: 20, armouredCoverPercent: 20, armouredPenaltyPercent: 0 },
   },
   {
     id: 'mountains',
@@ -34,6 +36,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Rich in minerals, but only specialised buildings can be constructed.',
     constructionPolicy: 'restricted',
     naturalResources: ['iron', 'copper', 'gold'],
+    battle: { softCoverPercent: 35, armouredCoverPercent: 35, armouredPenaltyPercent: 40 },
   },
   {
     id: 'water',

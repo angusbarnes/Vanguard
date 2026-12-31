@@ -1,6 +1,18 @@
 import { and, asc, eq, type SQL } from 'drizzle-orm';
 import { armies, players, playerSettings, type ArmyRow, type DbExecutor } from '@vanguard/db';
-import type { BuildingOrder, MovementLeg } from '@vanguard/game-engine';
+import {
+  healedWounds,
+  researchEffects,
+  splitContents,
+  SUPPLY_RESOURCES,
+  supplyCapacity,
+  unitTotal,
+  type BuildingOrder,
+  type CompletedResearch,
+  type DefinitionRegistry,
+  type MovementLeg,
+  type Supplies,
+} from '@vanguard/game-engine';
 import type { Army, AssetBalances } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 
@@ -56,40 +68,102 @@ export const targetOf = (army: ArmyRow): BuildingOrder | null =>
     ? { buildingId: army.targetBuildingId, order: army.targetOrder }
     : null;
 
-const sizeOf = (units: AssetBalances) => Object.values(units).reduce((sum, n) => sum + n, 0);
+/** What an army's account holds: its soldiers, and what they take along. */
+export interface Holdings {
+  units: AssetBalances;
+  supplies: Supplies;
+}
+
+export function holdingsOf(definitions: DefinitionRegistry, balances: AssetBalances): Holdings {
+  const { units, goods } = splitContents(definitions, balances);
+  return { units, supplies: suppliesIn(goods) };
+}
+
+export const suppliesIn = (balances: AssetBalances): Supplies => ({
+  ammunition: balances.ammunition ?? 0,
+  fuel: balances.fuel ?? 0,
+  shells: balances.shells ?? 0,
+});
+
+/** What it takes to show an army to its owner. */
+export interface OwnerView {
+  definitions: DefinitionRegistry;
+  /** The owner's completed research. */
+  research: readonly CompletedResearch[];
+  /** Game time, ms. */
+  now: number;
+}
+
+/** What only the owner of an army is told. */
+function privateView(army: ArmyRecord, holdings: Holdings, view: OwnerView) {
+  const { definitions, research, now } = view;
+  const { supplyCapacityPercent, digInMinutes } = researchEffects(definitions, research, now);
+  const capacity = supplyCapacity(definitions, holdings.units, supplyCapacityPercent);
+  return {
+    units: holdings.units,
+    pursuingArmyId: army.pursuitTargetArmyId,
+    joiningBattleId: army.joinBattleId,
+    target: targetOf(army),
+    stance: army.stance,
+    wounds: healedWounds(definitions, holdings.units, army.wounds, army.woundedAt.getTime(), now),
+    supplies: {
+      carried: Object.fromEntries(
+        SUPPLY_RESOURCES.map((r) => [r, holdings.supplies[r]]),
+      ) as unknown as Supplies,
+      capacity,
+    },
+    bombarding: army.bombard,
+    dugInAt: army.battleId
+      ? null
+      : new Date(army.arrivalAt.getTime() + digInMinutes * 60_000).toISOString(),
+  };
+}
+
+const HIDDEN = {
+  units: null,
+  pursuingArmyId: null,
+  joiningBattleId: null,
+  target: null,
+  stance: null,
+  wounds: null,
+  supplies: null,
+  bombarding: null,
+  dugInAt: null,
+};
 
 /** An army as its owner sees it, or as everyone does: without its composition. */
-export function toArmy(army: ArmyRecord, units: AssetBalances, forOwner: boolean): Army {
+export function toArmy(army: ArmyRecord, holdings: Holdings, owner: OwnerView | null): Army {
   const { start, destination } = legOf(army);
   return {
+    ...(owner ? privateView(army, holdings, owner) : HIDDEN),
     id: army.id,
     ownerId: army.ownerPlayerId,
     ownerName: army.ownerName,
     ownerColour: army.ownerColour,
     name: army.name,
-    size: sizeOf(units),
+    size: unitTotal(holdings.units),
     start,
     destination,
     departureAt: army.departureAt.toISOString(),
     arrivalAt: army.arrivalAt.toISOString(),
     battleId: army.battleId,
     engageableFrom: army.engageableFrom.toISOString(),
-    pursuingArmyId: forOwner ? army.pursuitTargetArmyId : null,
-    joiningBattleId: forOwner ? army.joinBattleId : null,
-    target: forOwner ? targetOf(army) : null,
     attackingBuildingId: army.nextStrikeAt ? army.targetBuildingId : null,
-    units: forOwner ? units : null,
   };
 }
 
-/** Adds the units of each army. */
-export async function withUnits(
+/** Adds the units and supplies of each army. */
+export async function withHoldings(
+  definitions: DefinitionRegistry,
   db: DbExecutor,
   records: readonly ArmyRecord[],
-): Promise<{ army: ArmyRecord; units: AssetBalances }[]> {
+): Promise<(Holdings & { army: ArmyRecord })[]> {
   const balances = await getBalancesByAccount(
     db,
     records.map((a) => a.inventoryAccountId),
   );
-  return records.map((army) => ({ army, units: balances.get(army.inventoryAccountId) ?? {} }));
+  return records.map((army) => ({
+    army,
+    ...holdingsOf(definitions, balances.get(army.inventoryAccountId) ?? {}),
+  }));
 }

@@ -84,6 +84,14 @@ export async function getBattle(
   return {
     battle,
     rounds: rounds.map((r) => {
+      // Only those who took part learn what the armies fought with.
+      const tookPart = battle.armies.some((a) => a.ownerId === playerId);
+      const conditions = Object.fromEntries(
+        Object.entries(r.conditions).map(([armyId, { supply, ...rest }]) => {
+          const own = battle.armies.some((a) => a.armyId === armyId && a.ownerId === playerId);
+          return [armyId, { ...rest, supply: own && supply ? supply : null }];
+        }),
+      );
       const lost: [number, number] = [0, 0];
       for (const [armyId, units] of Object.entries(r.losses)) {
         lost[sideOf.get(armyId) === 1 ? 0 : 1] += unitTotal(units);
@@ -93,6 +101,7 @@ export async function getBattle(
         at: r.resolvedAt.toISOString(),
         lost,
         left: [r.sizeOne, r.sizeTwo],
+        conditions: tookPart ? conditions : null,
       };
     }),
   };

@@ -130,7 +130,8 @@ describe('a battle', () => {
     expect(inBattle(battle, a)).toMatchObject({ side: 2, initialSize: 40 });
     expect(await find(a)).toMatchObject({ battleId: battle.id });
 
-    for (let i = 0; i < 24; i++) {
+    // Neither side has ammunition, so this takes a while.
+    for (let i = 0; i < 60; i++) {
       t.clock.advanceHours(0.25);
       await work();
     }
@@ -179,7 +180,14 @@ describe('a battle', () => {
       return {
         times: [since(battle.startedAt), since(battle.completedAt)],
         sizes: [a, b].map((x) => inBattle(battle, x)?.size),
-        rounds: rounds.map((r) => ({ ...r, at: since(r.at) })),
+        // Conditions are kept by army id, which differs from one run to the next.
+        rounds: rounds.map((r) => ({
+          ...r,
+          at: since(r.at),
+          conditions: Object.values(r.conditions ?? {})
+            .map((c) => JSON.stringify(c))
+            .sort(),
+        })),
       };
     };
     const late = await run(1);

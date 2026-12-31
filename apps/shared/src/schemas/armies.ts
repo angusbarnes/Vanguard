@@ -4,6 +4,27 @@ import { playerColourSchema } from './auth';
 import { assetAmountsSchema } from './definitions';
 import { visibleTextSchema } from './text';
 
+/** How an army behaves in battle (spec 14.4). */
+export const armyStanceSchema = z.enum(['standard', 'assault', 'hold']);
+
+/** What an army's guns fire at (spec 14.10). */
+export const bombardmentTargetSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('building'), id: z.string().uuid() }),
+  z.object({ kind: z.literal('army'), id: z.string().uuid() }),
+  z.object({
+    kind: z.literal('battle'),
+    id: z.string().uuid(),
+    side: z.union([z.literal(1), z.literal(2)]),
+  }),
+]);
+
+/** What armies use up (spec 14.9). */
+export const suppliesSchema = z.object({
+  ammunition: z.number().int().nonnegative(),
+  fuel: z.number().int().nonnegative(),
+  shells: z.number().int().nonnegative(),
+});
+
 export const MAX_ARMY_NAME_LENGTH = 32;
 
 /**
@@ -42,6 +63,16 @@ export const armySchema = z.object({
   attackingBuildingId: z.string().uuid().nullable(),
   /** Composition, for the owner only; null for everybody else. */
   units: assetBalancesSchema.nullable(),
+  /** The rest is for the owner only as well, and null for everybody else. */
+  stance: armyStanceSchema.nullable(),
+  /** Damage by unit type that has not yet cost a unit, as it has healed by now. */
+  wounds: z.record(z.string(), z.number().nonnegative()).nullable(),
+  /** What it carries, and what it can carry. */
+  supplies: z.object({ carried: suppliesSchema, capacity: suppliesSchema }).nullable(),
+  /** What its guns are ordered to fire at. */
+  bombarding: bombardmentTargetSchema.nullable(),
+  /** When it has stood long enough to be dug in. Null while it is in a battle. */
+  dugInAt: z.string().nullable(),
 });
 
 export const armyListResponseSchema = z.object({ armies: z.array(armySchema) });
@@ -72,6 +103,10 @@ export const transferArmyUnitsRequestSchema = z
   )
   .refine(({ from, to }) => from.id !== to.id, 'Choose two different places');
 
+export const setArmyStanceRequestSchema = z.object({ stance: armyStanceSchema });
+
+export const bombardArmyRequestSchema = z.object({ target: bombardmentTargetSchema });
+
 /** In a battle, moving means retreating. */
 export const moveArmyRequestSchema = mapPointSchema;
 
@@ -91,6 +126,9 @@ export const armyResponseSchema = z.object({ army: armySchema });
 export const stationArmyResponseSchema = z.object({ army: armySchema.nullable() });
 
 export type Army = z.infer<typeof armySchema>;
+export type ArmyStance = z.infer<typeof armyStanceSchema>;
+export type BombardmentTarget = z.infer<typeof bombardmentTargetSchema>;
+export type Supplies = z.infer<typeof suppliesSchema>;
 export type ArmyListResponse = z.infer<typeof armyListResponseSchema>;
 export type UnitHolder = z.infer<typeof unitHolderSchema>;
 export type CreateArmyRequest = z.infer<typeof createArmyRequestSchema>;

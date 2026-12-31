@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mapPointSchema } from './armies';
+import { armyStanceSchema, mapPointSchema, suppliesSchema } from './armies';
 import { assetBalancesSchema } from './assets';
 import { playerColourSchema } from './auth';
 
@@ -43,7 +43,23 @@ export const battleSchema = z.object({
   honored: z.boolean(),
 });
 
+/** What an army fought with and against in one round (spec 14.5). */
+export const battleConditionsSchema = z.object({
+  terrain: z.string().optional(),
+  dugIn: z.boolean().optional(),
+  stance: armyStanceSchema.optional(),
+  /** Percent less damage from buildings close by, and near an own capital. */
+  cover: z.number().optional(),
+  capital: z.number().optional(),
+  /** The part of its ammunition, fuel and shells it had; for the own armies only. */
+  supply: suppliesSchema
+    .extend({ ammunition: z.number(), fuel: z.number(), shells: z.number() })
+    .nullable(),
+});
+
 export const battleRoundSchema = z.object({
+  /** By army id; only for players who took part. */
+  conditions: z.record(z.string(), battleConditionsSchema).nullable(),
   round: z.number().int(),
   at: z.string(),
   /** Units lost by, and left on, side 1 and side 2. */
@@ -69,6 +85,7 @@ export const joinBattleRequestSchema = z.object({
 export type BattleSide = z.infer<typeof battleSideSchema>;
 export type BattleArmy = z.infer<typeof battleArmySchema>;
 export type Battle = z.infer<typeof battleSchema>;
+export type BattleConditions = z.infer<typeof battleConditionsSchema>;
 export type BattleRound = z.infer<typeof battleRoundSchema>;
 export type BattleListResponse = z.infer<typeof battleListResponseSchema>;
 export type BattleDetailResponse = z.infer<typeof battleDetailResponseSchema>;

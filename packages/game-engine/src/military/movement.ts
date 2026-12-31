@@ -54,12 +54,16 @@ export function armySpeed(
   units: Readonly<Record<string, number>>,
   research: readonly CompletedResearch[],
   time: number,
+  /** Without fuel, vehicles crawl. */
+  outOfFuel = false,
 ): number {
   let count = 0;
   let mobility = 0;
   for (const [id, n] of Object.entries(units)) {
+    const unit = registry.units.get(id);
+    const slowed = outOfFuel && unit?.supply.uses.includes('fuel');
     count += n;
-    mobility += n * (registry.units.get(id)?.mobility ?? 0);
+    mobility += n * (unit?.mobility ?? 0) * (slowed ? registry.config.supply.speedWithoutFuel : 1);
   }
   if (count === 0) return 0;
 

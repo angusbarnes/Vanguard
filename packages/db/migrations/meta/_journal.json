@@ -134,6 +134,20 @@
       "when": 1798680889523,
       "tag": "0018_population",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798682009238,
+      "tag": "0019_battle_depth",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798682009840,
+      "tag": "0020_battle_wounds_on_armies",
+      "breakpoints": true
     }
   ]
 }

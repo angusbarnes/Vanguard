@@ -57,6 +57,8 @@ export const buildings = pgTable(
     /** Set while it is being repaired, or waits for a builder who will (spec 7.4, 16.5). */
     repairStartedAt: timestamp('repair_started_at', { withTimezone: true }),
     repairCompletesAt: timestamp('repair_completes_at', { withTimezone: true }),
+    /** When its guns can fire again (spec 16.8). Null until they have fired. */
+    nextFireAt: timestamp('next_fire_at', { withTimezone: true }),
     /** Destroyed buildings are kept as a record. */
     destroyedAt: timestamp('destroyed_at', { withTimezone: true }),
     destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),

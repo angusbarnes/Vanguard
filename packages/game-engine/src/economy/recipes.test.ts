@@ -9,8 +9,24 @@ const registry = loadDefaultDefinitions();
 describe('recipes', () => {
   it('belong to building types', () => {
     const ids = (type: string) => recipesFor(registry, type).map((r) => r.id);
-    expect(ids('factory')).toEqual(['fuel', 'tank']);
-    expect(ids('barracks')).toEqual(['infantry', 'cavalry']);
+    expect(ids('factory')).toEqual([
+      'fuel',
+      'ammunition',
+      'shells',
+      'firearms',
+      'engines',
+      'armoured_car',
+      'tank',
+      'field_artillery',
+      'siege_howitzer',
+    ]);
+    expect(ids('barracks')).toEqual([
+      'infantry',
+      'cavalry',
+      'machine_gunners',
+      'anti_tank',
+      'engineers',
+    ]);
     expect(ids('outpost')).toEqual([]);
   });
 
@@ -28,7 +44,7 @@ describe('recipes', () => {
 
   it('scale with quantity', () => {
     expect(jobTotals(registry.recipes.get('tank')!, 3)).toEqual({
-      inputs: { iron: 300, copper: 120, gold: 60, fuel: 30 },
+      inputs: { iron: 150, copper: 30, gold: 60, fuel: 30, engines: 6 },
       outputs: { tank: 3 },
       durationMs: 12 * HOUR_MS,
     });

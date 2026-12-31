@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   doublePrecision,
+  jsonb,
   pgEnum,
   pgTable,
   smallint,
@@ -25,6 +26,13 @@ import { worlds } from './world';
  */
 
 export const armyStatusEnum = pgEnum('army_status', ['active', 'disbanded']);
+
+/** How an army behaves in battle (spec 14.4). */
+export const armyStanceEnum = pgEnum('army_stance', ['standard', 'assault', 'hold']);
+
+/** What an army's guns are ordered to fire at (spec 14.10). */
+type BombardmentColumn =
+  { kind: 'building' | 'army'; id: string } | { kind: 'battle'; id: string; side: 1 | 2 };
 
 /** What an army is to do at the building it is sent to. */
 export const buildingOrderEnum = pgEnum('building_order', ['station', 'attack']);
@@ -69,6 +77,14 @@ export const armies = pgTable(
     targetOrder: buildingOrderEnum('target_order'),
     /** Set while it attacks its target building. */
     nextStrikeAt: timestamp('next_strike_at', { withTimezone: true }),
+    stance: armyStanceEnum('stance').notNull().default('standard'),
+    /** Damage by unit type that has not yet cost a unit, as it was at `woundedAt`. It heals. */
+    wounds: jsonb('wounds').$type<Record<string, number>>().notNull().default({}),
+    woundedAt: timestamp('wounded_at', { withTimezone: true })
+      .notNull()
+      .default(sql`'epoch'`),
+    bombard: jsonb('bombard').$type<BombardmentColumn>(),
+    nextBombardAt: timestamp('next_bombard_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

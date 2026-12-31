@@ -209,6 +209,44 @@ type IconPainter = (c: PixelCanvas, ox: number) => void;
 const INK = hex('#1b1a12');
 
 const itemPainters: Record<string, IconPainter> = {
+  firearms: (c, ox) => {
+    c.fillRect(ox + 1, 4, 14, 4, INK);
+    c.fillRect(ox + 2, 5, 12, 2, hex('#9aa3ad'));
+    c.fillRect(ox + 2, 7, 4, 7, INK);
+    c.fillRect(ox + 3, 8, 2, 5, hex('#8b5a2b'));
+    c.fillRect(ox + 7, 8, 3, 3, INK);
+  },
+  engines: (c, ox) => {
+    c.fillRect(ox + 2, 5, 12, 10, INK);
+    c.fillRect(ox + 3, 6, 10, 8, hex('#8a8f94'));
+    for (const x of [4, 7, 10]) c.fillRect(ox + x, 2, 2, 5, INK);
+    c.fillCircle(ox + 8, 10, 3, INK);
+    c.fillCircle(ox + 8, 10, 1.5, hex('#d9b45a'));
+  },
+  explosives: (c, ox) => {
+    for (const x of [2, 6, 10]) {
+      c.fillRect(ox + x, 5, 4, 10, INK);
+      c.fillRect(ox + x + 1, 6, 2, 8, hex('#c4513c'));
+    }
+    c.fillRect(ox + 2, 9, 12, 2, hex('#e9dfc4'));
+    c.fillRect(ox + 8, 1, 1, 4, INK);
+    c.fillRect(ox + 9, 1, 3, 2, hex('#f2a33c'));
+  },
+  ammunition: (c, ox) => {
+    for (const x of [2, 6, 10]) {
+      c.fillRect(ox + x, 5, 4, 10, INK);
+      c.fillTriangle(ox + x, 5, ox + x + 2, 1, ox + x + 4, 5, INK);
+      c.fillRect(ox + x + 1, 6, 2, 8, hex('#d9b45a'));
+      c.fillRect(ox + x + 1, 4, 2, 2, hex('#d97a3a'));
+    }
+  },
+  shells: (c, ox) => {
+    c.fillRect(ox + 4, 6, 8, 10, INK);
+    c.fillTriangle(ox + 4, 6, ox + 8, 0, ox + 12, 6, INK);
+    c.fillRect(ox + 5, 7, 6, 8, hex('#8a9a5c'));
+    c.fillTriangle(ox + 5, 7, ox + 8, 2, ox + 11, 7, hex('#d9b45a'));
+    c.fillRect(ox + 5, 12, 6, 1, hex('#c4513c'));
+  },
   fuel: (c, ox) => {
     // A jerrycan.
     c.fillRect(ox + 3, 4, 10, 11, INK);
@@ -222,7 +260,60 @@ const itemPainters: Record<string, IconPainter> = {
   },
 };
 
+/** A soldier's head and shoulders, in the uniform of every foot unit. */
+const soldier: IconPainter = (c, ox) => {
+  c.fillRect(ox + 2, 8, 8, 7, INK);
+  c.fillRect(ox + 3, 9, 6, 6, hex('#5f7f4a'));
+  c.fillCircle(ox + 6, 5, 3.5, INK);
+  c.fillCircle(ox + 6, 5, 2.5, hex('#e0b48c'));
+  c.fillRect(ox + 3, 1, 6, 3, hex('#465f36'));
+};
+
+/** A gun on two wheels, its barrel raised by `rise` pixels. */
+const gun = (c: PixelCanvas, ox: number, rise: number, thickness: number) => {
+  for (let i = 0; i < 10; i++) {
+    c.fillRect(ox + 5 + i, 9 - Math.round((i * rise) / 9), 2, thickness + 2, INK);
+  }
+  for (let i = 0; i < 9; i++) {
+    c.fillRect(ox + 6 + i, 10 - Math.round((i * rise) / 9), 1, thickness, hex('#82916a'));
+  }
+  c.fillRect(ox + 1, 12, 9, 2, INK);
+  c.fillCircle(ox + 6, 12, 3.5, INK);
+  c.fillCircle(ox + 6, 12, 1.5, hex('#9aa597'));
+};
+
 const unitPainters: Record<string, IconPainter> = {
+  machine_gunners: (c, ox) => {
+    soldier(c, ox);
+    c.fillRect(ox + 7, 9, 9, 3, INK);
+    c.fillRect(ox + 8, 10, 7, 1, hex('#b9c0c6'));
+    c.fillRect(ox + 10, 12, 1, 3, INK);
+    c.fillRect(ox + 13, 12, 1, 3, INK);
+  },
+  anti_tank: (c, ox) => {
+    soldier(c, ox);
+    for (let i = 0; i < 9; i++) c.fillRect(ox + 7 + i, 12 - i, 2, 2, INK);
+    c.fillRect(ox + 13, 3, 3, 3, hex('#c4513c'));
+  },
+  engineers: (c, ox) => {
+    soldier(c, ox);
+    c.fillRect(ox + 4, 1, 4, 3, hex('#d9a441'));
+    for (let i = 0; i < 8; i++) c.fillRect(ox + 8 + i, 14 - i, 2, 1, hex('#c8955a'));
+    c.fillRect(ox + 12, 3, 4, 4, INK);
+    c.fillRect(ox + 13, 4, 2, 2, hex('#b9c0c6'));
+  },
+  armoured_car: (c, ox) => {
+    c.fillRect(ox + 1, 7, 14, 6, INK);
+    c.fillRect(ox + 2, 8, 12, 4, hex('#82916a'));
+    c.fillRect(ox + 4, 3, 7, 5, INK);
+    c.fillRect(ox + 5, 4, 5, 3, hex('#9fb0b8'));
+    for (const x of [4, 12]) {
+      c.fillCircle(ox + x, 13, 2.5, INK);
+      c.fillCircle(ox + x, 13, 1, hex('#9aa597'));
+    }
+  },
+  field_artillery: (c, ox) => gun(c, ox, 3, 1),
+  siege_howitzer: (c, ox) => gun(c, ox, 7, 3),
   infantry: (c, ox) => {
     c.fillRect(ox + 4, 7, 8, 8, INK);
     c.fillRect(ox + 5, 8, 6, 7, hex('#5f7f4a'));
@@ -392,6 +483,25 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillTriangle(ox + 6, 9, ox + 16, 2, ox + 26, 9, hex('#46523a'));
     c.fillRect(ox + 3, 22, 26, 7, hex('#2b2620'));
     for (let x = 4; x < 28; x += 4) c.fillRect(ox + x, 21, 3, 7, hex('#8b5a2b'));
+  },
+  watchtower: (c, ox) => {
+    // A tall stone tower with a slit to shoot from.
+    c.fillRect(ox + 10, 9, 12, 20, hex('#2b2620'));
+    c.fillRect(ox + 11, 10, 10, 18, hex('#a8a49c'));
+    c.fillRect(ox + 8, 4, 16, 8, hex('#2b2620'));
+    c.fillRect(ox + 9, 5, 14, 6, hex('#8a8580'));
+    for (const x of [8, 14, 20]) c.fillRect(ox + x, 1, 4, 4, hex('#2b2620'));
+    c.fillRect(ox + 12, 7, 8, 2, hex('#2b2620'));
+    for (const y of [15, 21]) c.fillRect(ox + 15, y, 2, 3, hex('#2b2620'));
+  },
+  bunker: (c, ox) => {
+    // A low concrete dome with a gun in its slit.
+    c.fillCircle(ox + 16, 23, 13, hex('#2b2620'));
+    c.fillCircle(ox + 16, 23, 12, hex('#9aa0a4'));
+    c.fillRect(ox + 1, 24, 30, 7, hex('#2b2620'));
+    c.fillRect(ox + 2, 25, 28, 5, hex('#7a8085'));
+    c.fillRect(ox + 8, 18, 16, 4, hex('#2b2620'));
+    c.fillRect(ox + 20, 19, 11, 2, hex('#4a4f55'));
   },
 };
 const CONSTRUCTION_FRAME = 'under_construction';

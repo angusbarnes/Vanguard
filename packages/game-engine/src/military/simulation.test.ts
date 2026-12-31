@@ -6,6 +6,7 @@ import { distanceBetween, positionAt, standingAt, travelTime, type MapPoint } fr
 import {
   advanceMilitary,
   changeCourse,
+  newArmy,
   nextMilitaryMoment,
   pursue,
   type ArmyState,
@@ -25,15 +26,22 @@ const AVERAGE = () => Math.sqrt(1 / 3);
 
 beforeEach(() => {
   ids = 0;
-  ctx = { registry, newId: () => `battle-${++ids}`, newSeed: () => ids };
+  ctx = {
+    registry,
+    newId: () => `battle-${++ids}`,
+    newSeed: () => ids,
+    terrainAt: () => undefined,
+  };
   state = {
     armies: new Map(),
     battles: new Map(),
     buildings: new Map(),
     now: 0,
     research: new Map(),
+    stores: new Map(),
     changedArmies: new Set(),
     changedBattles: new Set(),
+    changedBuildings: new Set(),
   };
 });
 
@@ -44,19 +52,7 @@ function army(
   y: number,
   units: Record<string, number>,
 ): ArmyState {
-  const created: ArmyState = {
-    id,
-    ownerId,
-    units,
-    leg: standingAt({ x, y }, 0),
-    battleId: null,
-    engageableFrom: 0,
-    pursuing: null,
-    joining: null,
-    victoryBattleId: null,
-    target: null,
-    nextStrikeAt: null,
-  };
+  const created = newArmy({ id, ownerId, units, leg: standingAt({ x, y }, 0), supplies: full() });
   state.armies.set(id, created);
   return created;
 }
@@ -75,16 +71,18 @@ const advance = (until: number) => advanceMilitary(ctx, state, until);
 const types = (log: MilitaryOccurrence[]) => log.map((o) => o.type);
 const only = () => [...state.battles.values()][0]!;
 const DAY = 24 * HOUR_MS;
+/** Wagons that never run empty. */
+const full = () => ({ ammunition: 1e6, fuel: 1e6, shells: 1e6 });
 
 describe('a round', () => {
   const one = (units: Record<string, number>, fighting = true) => [{ units, wounds: {}, fighting }];
 
   it('costs both sides units according to attack, health and defence', () => {
     const [a, b] = resolveRound(registry, one({ infantry: 300 }), one({ tank: 10 }), AVERAGE);
-    // 300 × 4 × 0.1 = 120 damage, × 10/35 against tanks: 34 of the 60 health of one tank.
-    expect(b[0]).toEqual({ losses: {}, wounds: { tank: expect.closeTo(34.29, 1) } });
-    // 10 × 30 × 0.1 = 30 damage, × 10/15 against infantry: two of 10 health.
-    expect(a[0]?.losses).toEqual({ infantry: 2 });
+    // 300 × 1 against armour × 0.1 = 30 damage, × 10/35 for the defence of tanks: 9 of one's 60.
+    expect(b[0]).toEqual({ losses: {}, wounds: { tank: expect.closeTo(8.57, 1) } });
+    // 10 × 24 against soldiers × 0.1 = 24 damage, × 10/15 for infantry: 16, of 10 health each.
+    expect(a[0]).toEqual({ losses: { infantry: 1 }, wounds: { infantry: expect.closeTo(6, 9) } });
   });
 
   it('spreads damage over armies and types by health', () => {
@@ -108,7 +106,7 @@ describe('a round', () => {
       AVERAGE,
     );
     expect(unitTotal(a[0]!.losses)).toBeGreaterThan(0);
-    expect(b[0]).toEqual({ losses: {}, wounds: { infantry: 0 } });
+    expect(b[0]).toEqual({ losses: {}, wounds: {} });
   });
 
   it('never kills more units than there are', () => {
@@ -136,7 +134,9 @@ describe('a round', () => {
 
   it('weighs a few strong units against many weak ones', () => {
     // By numbers alone this would be a hopeless mismatch.
-    expect(luckBetween(registry, one({ infantry: 100 }), one({ tank: 11 }))).toBeGreaterThan(0.5);
+    expect(
+      luckBetween(registry, one({ infantry: 100 }), one({ machine_gunners: 45 })),
+    ).toBeGreaterThan(0.5);
   });
 });
 

@@ -21,6 +21,7 @@ export const BUILDING_DEFINITIONS = [
     effects: { collectionRadius: 6, protectionRadius: 6, defenceBonusPercent: 20 },
     incomePerDay: { wood: 10, iron: 10 },
     garrison: { defensiveRadius: null },
+    fortified: true,
     health: 1000,
     // Otherwise one hit would open its land to rivals and stop the income that pays for repairs.
     worksWhileDamaged: true,
@@ -159,6 +160,7 @@ export const BUILDING_DEFINITIONS = [
     production: null,
     effects: null,
     garrison: { defensiveRadius: 2 },
+    cover: 15,
     health: 200,
   },
   {
@@ -170,7 +172,56 @@ export const BUILDING_DEFINITIONS = [
     production: null,
     effects: null,
     garrison: { defensiveRadius: 2 },
+    cover: 15,
     health: 150,
+  },
+  {
+    id: 'watchtower',
+    name: 'Watchtower',
+    description: 'Shoots at enemy soldiers who come close. Armour shrugs it off.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 100, iron: 30 },
+      durationMinutes: 60,
+      freeFirst: false,
+      requiresResearch: 'military_engineering',
+    },
+    production: null,
+    effects: null,
+    guns: {
+      range: 3,
+      everyMinutes: 5,
+      attack: { soft: 50, armoured: 0 },
+      shells: 0,
+      needsGarrison: false,
+    },
+    health: 150,
+  },
+  {
+    id: 'bunker',
+    name: 'Bunker',
+    description:
+      'A fortified strong point. Shelters armies beside it, and with soldiers in or around it, shells any enemy who comes close.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'mountains', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 100, iron: 200, copper: 50 },
+      durationMinutes: 240,
+      freeFirst: false,
+      requiresResearch: 'defensive_engineering',
+    },
+    production: null,
+    effects: null,
+    garrison: { defensiveRadius: 2 },
+    cover: 40,
+    fortified: true,
+    guns: {
+      range: 3,
+      everyMinutes: 5,
+      attack: { soft: 80, armoured: 80 },
+      shells: 1,
+      needsGarrison: true,
+    },
+    health: 600,
   },
 ] as const satisfies readonly BuildingDefinition[];
 

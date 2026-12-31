@@ -40,6 +40,7 @@ export type TransactionType =
   | 'ARMY_DEPLOYED'
   | 'ARMY_UNITS_MOVED'
   | 'BATTLE_LOSSES'
+  | 'SUPPLY'
   | 'TROPHY'
   | 'INCOME'
   | 'ADMIN_ADJUSTMENT';

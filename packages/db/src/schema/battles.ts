@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   jsonb,
   bigint,
@@ -32,6 +33,16 @@ export const participantStatusEnum = pgEnum('battle_participant_status', [
 
 /** Quantities by unit id. */
 type Units = Record<string, number>;
+
+/** The ground, buildings, stance and supplies of an army in one round. */
+type Conditions = {
+  terrain?: string;
+  dugIn?: boolean;
+  stance?: 'standard' | 'assault' | 'hold';
+  cover?: number;
+  capital?: number;
+  supply?: { ammunition: number; fuel: number; shells: number };
+};
 
 export const battles = pgTable(
   'battles',
@@ -78,8 +89,8 @@ export const battleParticipants = pgTable(
     /** Everything it brought in; what is left is this less the losses. */
     initialUnits: jsonb('initial_units').$type<Units>().notNull(),
     losses: jsonb('losses').$type<Units>().notNull(),
-    /** Damage per unit type that has not yet cost a whole unit. */
-    wounds: jsonb('wounds').$type<Units>().notNull(),
+    /** It had dug in when the battle reached it, and has not moved since. */
+    dugIn: boolean('dug_in').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.battleId, t.armyId] }),
@@ -100,6 +111,8 @@ export const battleRounds = pgTable(
     /** Units left on each side afterwards. */
     sizeOne: integer('size_one').notNull(),
     sizeTwo: integer('size_two').notNull(),
+    /** What each army fought with and against, by army id (spec 14.5). */
+    conditions: jsonb('conditions').$type<Record<string, Conditions>>().notNull().default({}),
   },
   (t) => [primaryKey({ columns: [t.battleId, t.round] })],
 );

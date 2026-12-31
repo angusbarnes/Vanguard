@@ -358,10 +358,20 @@ describe('from research to a tank in a garrison', () => {
     const far = await place('barracks', 12, 5);
     await place('university', 5, 7);
     t.clock.advanceHours(4);
-    await research('advanced_manufacturing');
-    t.clock.advanceHours(6);
+    for (const [topic, hours] of [
+      ['cavalry_training', 4],
+      ['motorisation', 6],
+      ['advanced_manufacturing', 6],
+      ['armoured_warfare', 10],
+    ] as const) {
+      expect((await research(topic)).statusCode).toBe(201);
+      t.clock.advanceHours(hours);
+    }
     await make(factory, 'fuel', 2);
     t.clock.advanceHours(1);
+    await collect(factory);
+    await make(factory, 'engines', 4);
+    t.clock.advanceHours(2);
     await collect(factory);
     expect((await make(factory, 'tank', 2)).statusCode).toBe(201);
     expect(code(await transfer(factory, near, { tank: 1 }))).toBe('INSUFFICIENT_ASSETS');

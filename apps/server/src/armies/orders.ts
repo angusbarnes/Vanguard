@@ -3,19 +3,24 @@ import { armies, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   changeCourse,
   distanceBetween,
+  gunReach,
   isMoving,
   marchLeg,
+  orderBombardment,
   positionAt,
   pursue,
   sendToBuilding,
   standingAt,
   strikeDamage,
+  wonBeside,
   type ArmyState,
   type BuildingState,
   type MapPoint,
 } from '@vanguard/game-engine';
 import type {
   Army,
+  ArmyStance,
+  BombardmentTarget,
   JoinBattleRequest,
   MoveArmyRequest,
   StationArmyResponse,
@@ -26,7 +31,9 @@ import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
-import { loadArmies, toArmy, withUnits } from './records';
+import { getGameTime } from '../clock/service';
+import { knownCompletions, loadResearch } from '../research/service';
+import { loadArmies, toArmy, withHoldings } from './records';
 
 /**
  * Army queries and orders (spec 12.4, 12.6, 15). An order stores one straight
@@ -37,15 +44,21 @@ import { loadArmies, toArmy, withUnits } from './records';
 /** Shorter journeys than this (in tiles) are not worth an order. */
 const MIN_DISTANCE = 0.01;
 
-/** Every army in the world. Composition is included for the player's own only. */
+/** Every army in the world. Composition and supplies are included for the player's own only. */
 export async function listArmies(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
 ): Promise<Army[]> {
   const records = await loadArmies(ctx.db, eq(armies.worldId, world.id));
-  return (await withUnits(ctx.db, records)).map(({ army, units }) =>
-    toArmy(army, units, army.ownerPlayerId === playerId),
+  const research = await loadResearch(ctx.definitions, ctx.db, world.id, [playerId]);
+  const view = {
+    definitions: ctx.definitions,
+    research: knownCompletions(research.get(playerId)),
+    now: await getGameTime(ctx, ctx.db, world.id),
+  };
+  return (await withHoldings(ctx.definitions, ctx.db, records)).map(({ army, ...holdings }) =>
+    toArmy(army, holdings, army.ownerPlayerId === playerId ? view : null),
   );
 }
 
@@ -149,7 +162,8 @@ export async function attackBuilding(
     if (building.ownerId === playerId) {
       throw new AppError(409, 'OWN_BUILDING', 'Choose a building of another player.');
     }
-    if (strikeDamage(ctx.definitions, army.units) === 0) {
+    const fortified = ctx.definitions.buildings.get(building.type)?.fortified === true;
+    if (strikeDamage(ctx.definitions, army.units, fortified) === 0) {
       throw new AppError(
         409,
         'ARMY_TOO_WEAK',
@@ -169,13 +183,78 @@ export async function stopArmy(
 ): Promise<Army> {
   return giveOrder(ctx, world, playerId, armyId, (military, army) => {
     const { simulation, state, now } = military;
-    if (!isMoving(army.leg, now) && !army.target) {
+    if (!isMoving(army.leg, now) && !army.target && !army.bombard) {
       throw new AppError(409, 'ARMY_NOT_MOVING', `${nameOf(military, army)} has nothing to stop.`);
     }
     changeCourse(simulation, state, army, now, {
       leg: standingAt(positionAt(army.leg, now), now),
     });
   });
+}
+
+/** Changes how an army behaves in battle. It takes effect from the next round. */
+export async function setStance(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  stance: ArmyStance,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    army.stance = stance;
+    military.state.changedArmies.add(army.id);
+  });
+}
+
+/** Orders an army's guns to fire at something from a distance (spec 14.10). */
+export async function bombardArmy(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  target: BombardmentTarget,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    const { simulation, state, now } = military;
+    refuseInBattle(military, army);
+    if (gunReach(simulation, state, army, now) === null) {
+      throw new AppError(409, 'NO_ARTILLERY', `${nameOf(military, army)} has no artillery.`);
+    }
+    requireTarget(military, army, target);
+    orderBombardment(simulation, state, army, target, now);
+  });
+}
+
+/** Whether there is something there that the army may fire at. */
+function requireTarget(military: Military, army: ArmyState, target: BombardmentTarget): void {
+  const { state } = military;
+  if (target.kind === 'building') {
+    const building = state.buildings.get(target.id);
+    if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'That building is gone.');
+    if (building.ownerId === army.ownerId) {
+      throw new AppError(409, 'OWN_BUILDING', 'Choose a building of another player.');
+    }
+    return;
+  }
+  if (target.kind === 'army') {
+    const enemy = state.armies.get(target.id);
+    if (!enemy) throw new AppError(404, 'TARGET_NOT_FOUND', 'That army no longer exists.');
+    if (enemy.ownerId === army.ownerId) {
+      throw new AppError(409, 'OWN_ARMY', 'Choose an army of another player.');
+    }
+    if (wonBeside(state, army, enemy.ownerId)) {
+      throw new AppError(409, 'ALLIED_ARMY', 'You have just fought on the same side.');
+    }
+    return;
+  }
+  const battle = state.battles.get(target.id);
+  if (!battle || battle.completedAt !== null) throw battleNotFound();
+  const present = battle.participants.filter(
+    (p) => p.side === target.side && (p.status === 'fighting' || p.status === 'retreating'),
+  );
+  if (present.some((p) => p.ownerId === army.ownerId)) {
+    throw new AppError(409, 'OTHER_SIDE', 'Your own army is on that side.');
+  }
 }
 
 /** Sends an army after another player's army. It follows until they meet. */
@@ -275,9 +354,15 @@ export function nameOf({ records }: Military, army: ArmyState): string {
 }
 
 /** The army as its owner sees it after a command. */
-export function ownView({ state, records }: Military, armyId: string): Army {
+export function ownView({ state, records, simulation, now }: Military, armyId: string): Army {
   const army = state.armies.get(armyId);
   const record = records.get(armyId);
   if (!army || !record) throw new Error(`Army ${armyId} could not be read back`);
-  return toArmy(record, army.units, true);
+  const view = {
+    definitions: simulation.registry,
+    research: state.research.get(army.ownerId) ?? [],
+    now,
+  };
+  const holdings = { units: army.units, supplies: army.supplies };
+  return toArmy(record, holdings, view);
 }

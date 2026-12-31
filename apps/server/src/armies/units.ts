@@ -11,6 +11,7 @@ import {
   removeArmy,
   standingAt,
   subtractUnits,
+  SUPPLY_RESOURCES,
   tileCentre,
   transferEntries,
   unitTotal,
@@ -196,8 +197,13 @@ async function insertArmy(
     // Splitting off changes nothing about a truce.
     engageableFrom: new Date(source.army?.engageableFrom ?? military.now),
     victoryBattleId: source.army?.victoryBattleId ?? null,
+    stance: source.army?.stance ?? 'standard',
   });
-  const army = toArmyState(record, {});
+  const army = toArmyState({
+    army: record,
+    units: {},
+    supplies: { ammunition: 0, fuel: 0, shells: 0 },
+  });
   military.state.armies.set(army.id, army);
   return army;
 }
@@ -276,7 +282,14 @@ async function moveUnits(
     gameTime: now,
     entries: transferEntries(from.accountId, to.accountId, units),
   });
-  if (from.army) from.army.units = subtractUnits(from.army.units, units);
+  if (from.army) {
+    moveSupplies(military, playerId, from.army, to.army, unitTotal(units));
+    from.army.units = subtractUnits(from.army.units, units);
+    // Those who leave do so unhurt, and take no wounds with them.
+    for (const id of Object.keys(from.army.wounds)) {
+      if (!from.army.units[id]) delete from.army.wounds[id];
+    }
+  }
   if (to.army) to.army.units = addUnits(to.army.units, units);
   for (const holder of [from, to]) {
     if (holder.army) {
@@ -295,4 +308,31 @@ async function moveUnits(
       });
     }
   }
+}
+
+/**
+ * Units that leave an army take their share of its supplies with them; the last
+ * ones take everything. What goes into a building goes back to the inventory.
+ * Only the state changes here: the ledger follows when the command ends.
+ */
+function moveSupplies(
+  military: Military,
+  playerId: string,
+  from: ArmyState,
+  to: ArmyState | undefined,
+  leaving: number,
+): void {
+  const size = unitTotal(from.units);
+  const into = to ? to.supplies : military.state.stores.get(playerId);
+  if (!into) return;
+  const gained = { ...into };
+  const kept = { ...from.supplies };
+  for (const resource of SUPPLY_RESOURCES) {
+    const share = Math.floor((from.supplies[resource] * leaving) / size);
+    kept[resource] -= share;
+    gained[resource] += share;
+  }
+  from.supplies = kept;
+  if (to) to.supplies = gained;
+  else military.state.stores.set(playerId, gained);
 }
