@@ -94,6 +94,7 @@ The MVP must include:
 - A persistent asset transaction ledger.
 - Farms, houses, food and builders' huts (added to Milestone 8 by the owner).
 - Unit counters, stances, supplies, defensive fire and bombardment (added to Milestone 8 by the owner).
+- Warehouses, convoys that can be raided, open trade listings and a commodities market (added after Milestone 8 by the owner).
 - An administrative interface.
 - Persistent world state and offline progression.
 
@@ -105,16 +106,14 @@ The following should not be implemented initially:
 - Individual soldier positioning or pathfinding.
 - Tactical real-time combat controls.
 - Complex diplomacy or alliance systems.
-- Roads, supply routes and transport networks.
-- Resource transportation between settlements.
+- Roads, railways and transport networks beyond convoys (8.10).
 - Population management beyond housing and food (7.5).
 - Military upkeep beyond the supplies used in battle (14.9).
 - Weather and seasons.
 - NPC factions or computer-controlled players.
-- Public auctions or automated exchanges.
+- Public auctions, order books, and exchanges between players other than open listings (10.1).
 - Shares, derivatives and lending mechanics.
 - Capturing buildings, and partial effects of damage.
-- Automated market makers.
 - Player elimination.
 - Victory conditions or global scoring.
 
@@ -815,10 +814,10 @@ To let another building house guards, give its definition `garrison: { defensive
 
 | Building | Terrain | Cost | Build time | Purpose | Health |
 |---|---|---|---|---|---|
-| Farm | grassland, hills | 40 wood, 10 iron (first free) | 1 h | 20 food per hour (7.5) | 100 |
+| Farm | grassland, hills | 40 wood, 10 iron (first free) | 1 h | 20 of the chosen crop per hour (8.7) | 100 |
 | Houses | grassland, forest, hills, desert | 60 wood, 10 iron | 30 min | Homes for 50 people; needs a finished farm | 100 |
 | Builders' Hut | grassland, forest, hills, desert | 80 wood, 20 iron | 30 min | One more builder; needs 100 people of its own | 100 |
-| Bank | grassland, forest, hills, desert | 100 wood, 60 iron, 30 copper, 10 gold | 2 h | Trading (10) | 150 |
+| Bank | grassland, forest, hills, desert | 100 wood, 60 iron, 30 copper, 10 gold | 2 h | The commodities market (10.6) | 150 |
 | Watchtower | grassland, forest, hills, desert | 100 wood, 30 iron | 1 h | Shoots at soldiers (16.8); research | 150 |
 | Bunker | the same, and mountains | 100 wood, 200 iron, 50 copper | 4 h | Fortified, gives cover, shoots, houses guards; research | 600 |
 
@@ -828,10 +827,30 @@ To let another building house guards, give its definition `garrison: { defensive
 | `peopleRequired` | Each one needs this many housed people of its own | Builders' hut: 100 |
 | `construction.requiresBuilding` | Can only be built by an owner who has a finished one of these | Houses: farm |
 | `construction.requiresResearch` | Can only be built after this research | Watchtower, bunker |
-| `trading` | Its owner can trade while it stands whole (10.3) | Bank |
+| `trading` | Its owner can trade while it stands whole (10.3) | Trading post (the bank in Milestone 8) |
 | `cover` | Own armies within 1 tile take this percent less damage (14.11) | Barracks and outpost 15, bunker 40 |
 | `fortified` | Weak siege weapons do a quarter of their damage to it (16.2) | Capital, bunker |
 | `guns` | Fires at enemies who come close (16.8) | Watchtower, bunker |
+
+### Definitions added by the logistics overhaul (2026-12-31)
+
+| Building | Terrain | Cost | Build time | Purpose | Health |
+|---|---|---|---|---|---|
+| Warehouse | grassland, forest, hills, desert | 120 wood, 40 iron | 1 h 30 min | Stores 100,000 goods (8.9) | 200 |
+| Trading post | grassland, forest, hills, desert | 120 wood, 40 iron | 1 h 30 min | Trading with players (10) | 150 |
+| Chicken farm | grassland, hills | 60 wood, 10 iron | 1 h | Eggs, chicks and chicken (8.7); needs a farm | 100 |
+| Cow farm | grassland, hills | 80 wood, 20 iron | 1 h 30 min | Steak (8.7); needs a farm | 100 |
+| Fishery | water | 80 wood, 10 iron | 1 h 30 min | 15 fish per hour | 100 |
+
+| Field | Meaning | Who has it |
+|---|---|---|
+| `storage.capacity`, `storage.radius` | Stores goods, and can collect from and supply what is around it (8.9) | Warehouse: 100,000 and 3 tiles |
+| `market` | Its owner can use the commodities market while it stands whole (10.6) | Bank |
+| `production.baseRatePerHour` with several entries and no deposit | The owner chooses one of them (8.7) | Farm |
+| `production.seasonal` | A harvest on top, every so many months (8.7) | Farm: 200 sunflowers, 3 months |
+| `recipeMode` | `batch`, `continuous`, or `either` for the owner to choose (11.2) | Factory: either |
+
+To turn another building into a store, a market or a trading post, give its definition the field. No code changes.
 
 ### University
 
@@ -845,9 +864,9 @@ Research unlocks additional building capabilities, production improvements and m
 
 ### Bank
 
-Enables formal player-to-player trading and gold-based economic activity.
+Gives access to the commodities market (10.6).
 
-For the MVP, require each player participating in a formal trade to own at least one operational bank.
+In Milestone 8 it was needed for trading with other players. The owner moved that to the trading post on 2026-12-31.
 
 The bank does not initially need sophisticated financial features.
 
@@ -934,15 +953,15 @@ A project is the construction or the repair of one building. Every project in pr
 The owner asked for farms, for housing that needs food, and for a new builders' hut for every 100 people housed.
 
 - **A house holds up to 50 people** and there is no other housing. Its people are stored on the house itself, so they are lost with it and go with it when it is traded.
-- **Once per game hour**, at the same tick as the automatic collection, each house eats 1 food for every 10 people it tries to hold. It takes food from the central inventory first, then from the stores of the owner's farms, so a player who grows enough need not be there to collect.
+- **Once per game hour**, at the same tick as the automatic collection, each house eats 1 food for every 10 people it tries to hold. It eats whatever has the tag `food` (9.7): first from warehouses that supply it (8.9), then from the central inventory, then from the stores of the owner's farms and fisheries, so a player who grows enough need not be there to collect.
 - **A fed house gains 10 people** an hour until it is full: five hours from empty to full. **A starving one loses 10** an hour, but never more than the food it did get can feed.
 - **The oldest houses eat first.** A shortage empties the newest ones and leaves the others alone, so it shows clearly and recovers predictably.
 - **A damaged house takes no newcomers**, but those who live there stay and eat.
 - **A builders' hut gives one builder** while the owner has 100 housed people for it: huts in use = `min(huts, floor(people / 100))`, on top of the 5 builders everybody has (7.4). A hut costs a builder to build, like anything else, and can only be ordered when there are people enough for one more.
 - **If people leave**, a hut falls idle. Projects already running continue; new ones wait in the queue until a builder is free again.
-- A farm produces like a mine (8.2) but needs no deposit. Food is a resource, so it can be traded.
+- A farm produces like a mine (8.2) but needs no deposit. What it grows is described in 8.7.
 
-The numbers are in `GAME_CONFIG.population` (`growthPerHour` 10, `declinePerHour` 10, `peoplePerFood` 10) and the building definitions. Two houses therefore need half of one farm's output, and give the first builders' hut after about five hours. The rules are in `packages/game-engine/src/economy/population.ts`; the food eaten leaves the game through the ledger (`CONSUMPTION`, to the system account `consumption`).
+The numbers are in `GAME_CONFIG.population` (`eats` `#food`, `growthPerHour` 10, `declinePerHour` 10, `peoplePerFood` 10) and the building definitions. Two houses therefore need half of the output of one farm with potatoes, and give the first builders' hut after about five hours. The rules are in `packages/game-engine/src/economy/population.ts`; the food eaten leaves the game through the ledger (`CONSUMPTION`, to the system account `consumption`).
 
 # 8. Production, inventory and resource collection
 
@@ -954,10 +973,13 @@ Use separate asset accounts for:
 - Each building.
 - Each army.
 - Trade escrow.
+- Each convoy (8.10), and the market of each world (10.6).
 
 A building's inventory is independent of the player's central inventory.
 
 The player's central inventory represents their accessible assets, rather than a physical warehouse at a particular coordinate.
+
+**Since the logistics overhaul** it is called the *main inventory* in the game, and is reached through any of the player's capitals. Warehouses (8.9) hold goods at a place, beside it.
 
 ## 8.2 Storage capacity
 
@@ -997,6 +1019,7 @@ The worker should check eligible buildings periodically.
 - **It stops 12 game hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31). A last collection takes place exactly then, by the event `OFFLINE_COLLECTION`. After that buildings fill up, so a player who is away finds at most 24 hours of goods: 12 collected and 12 in store. It resumes with the first hourly run after they return.
 - **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the game time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
 - **Income (8.6) is not affected,** because it is not collected from anywhere.
+- **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
 
 ## 8.4 Manual collection
@@ -1062,6 +1085,82 @@ A building definition can have an `incomePerDay`: assets that a finished buildin
 - **Paid by the hourly collection run** (8.3), as one ledger transaction of type `INCOME` per player, from the `production` system account.
 - **Whole units, nothing lost.** `incomeBetween` in the engine takes the difference between what is due since the building was finished and what was due at the last payment (`last_production_at`). The total is therefore the same however often, or late, it is paid.
 - **Damage does not stop it** (16.5): a player with nothing left must be able to pay for repairs.
+
+## 8.7 Crops, animals and fish (2026-12-31)
+
+**A farm grows one crop at a time**, chosen by its owner and changed at any time: potatoes (the first choice of every farm), wheat or corn, 20 an hour. What it had grown before stays in its store.
+
+- The choices are the entries of `production.baseRatePerHour`. A building with a deposit takes what the deposit has; one without lets the owner choose, if there is more than one.
+- **Every three calendar months** after it was finished, a farm also yields 200 sunflowers, whatever it grows. They do not count towards the 12 hours of storage, so they are never lost to a full store.
+- A farm that is damaged at the time of a harvest misses it.
+
+**Animals are recipes** (11.2) that repeat until they are stopped. `#animal_feed` is anything with that tag (9.7): wheat or corn.
+
+| Recipe | Made at | Inputs | Output | Time |
+|---|---|---|---|---|
+| Eggs | Chicken farm | 10 animal feed | 20 eggs | 1 h |
+| Baby chickens | Chicken farm | 5 eggs, 2 animal feed | 5 chicks | 1 h |
+| Chicken | Chicken farm | 5 chicks, 10 animal feed | 50 chicken | 2 h |
+| Steak | Cow farm | 20 animal feed | 50 steak | 2 h |
+
+Feed becomes at least twice as much food, which is what makes the detour worth it. Baby chickens are not food.
+
+**Fisheries** stand on water and catch 15 fish an hour. They are the first building that needs water.
+
+**Rations** are the old resource `food`, which farms grew before they had crops. Nothing makes them any more. The id stays, because the ledger's history refers to it; existing stocks are eaten first.
+
+## 8.8 Where goods are taken from (2026-12-31)
+
+| Who needs something | Takes it from |
+|---|---|
+| Construction, repairs, research | The main inventory, then every warehouse, the oldest first |
+| Jobs, houses, guns, armies beside a building | Warehouses around the building that are set to supply, the nearest first, then the main inventory |
+| Trade offers and the market | The one store the player chooses |
+
+`drawFrom` in `economy/needs.ts` is the one place that decides this. A need can be met from several stores, and by several goods if it names a tag (9.7): the goods are used in the order in which they are defined, not the cheapest or the most plentiful.
+
+Without the first row, a warehouse beside a capital would lock the player's own wood away, because it collects before the capital does.
+
+## 8.9 Warehouses (2026-12-31)
+
+A warehouse holds up to **100,000 things**: resources, items and trophies, each counting as one. Units are not goods and stay in garrisons (12.2). The owner can give it a name.
+
+Two switches, both off at first:
+
+- **Collect.** At the hourly collection (8.3) it takes what is in the owner's buildings within 3 tiles, before any capital does. The 12 hours after the player has left apply to it as well.
+- **Supply.** Buildings within 3 tiles use what is in it: food for houses, inputs for recipes, shells for bunkers. Armies load their supplies from it too, if they or the garrison they stand beside are within 3 tiles (14.9).
+
+**Supplying is drawing, not pushing.** Goods stay in the warehouse until the moment they are used. Nothing has to be stocked twice, and nothing gets stuck in a building. What a building needs follows from its definition, so new buildings are supplied without new code.
+
+- **Moving goods by hand** between the main inventory and a warehouse is instant, but only within the collection radius of a capital. Anywhere else it takes a convoy; otherwise the main inventory would be a free convoy to everywhere.
+- **Room is reserved** for convoys on their way to it. Goods that come back, such as from a cancelled offer, are let in even without room: nothing is lost to a full warehouse.
+- **Damage** stops both switches until it is repaired. Its goods can still be used and moved.
+- **Destroying it** works like any building (16.7): half of the goods go to the destroyer and the rest is lost. This is the risk of keeping everything in one place.
+- When it is traded, its contents go with it and both switches are turned off.
+- The circle on the map is shown only while the warehouse is selected (owner's decision).
+
+Rules: `economy/storage.ts`; server: `apps/server/src/logistics/`.
+
+## 8.10 Convoys (2026-12-31)
+
+Goods travel between **stores**: warehouses, and capitals, which stand for the main inventory. Nobody builds or owns a convoy as a unit. One appears when goods are sent, by a player or by a trade (10.5), and disappears when it arrives.
+
+- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. A player can have 10 of their own on the way at a time; deliveries of trades and plunder do not count.
+- **It cannot be recalled or redirected** by its owner. If its store is destroyed or changes hands, it turns to the owner's nearest other store. Without any, the goods reach the main inventory at once.
+- **Everybody sees convoys** and how much each carries. What it carries and what it is for is known to its owner only.
+
+**Raids.** An army can be sent after one convoy, and cuts it off where their ways meet. Or it can be told to raid every foreign convoy that comes within 1 tile, which turns an army at a crossroads into a toll gate.
+
+- It takes **20 goods per unit** from the convoy. The rest travels on, and nobody can raid that convoy for the next 30 minutes.
+- **The plunder becomes a convoy** to the raider's nearest store, and can be raided in turn after the same pause. A raider without any store gets the goods in the main inventory at once.
+- **Trophies cannot be plundered.**
+- **An escort is an army nearby.** An army of the owner that comes within 2 tiles of the raider fights it by the ordinary rules (13), and armies in battle do not raid.
+- Raiding gives up a truce (15.1), like attacking a building does.
+- The other party of a trade leaves its delivery alone (10.5).
+
+**Convoys are part of the military simulation** (`military/convoys.ts`, 13.2), because raids, arrivals and battles must happen in the right order, however late the worker is. The goods are in an asset account of the convoy, so the ledger always says where they are.
+
+All numbers are in `GAME_CONFIG.convoy`.
 
 # 9. Asset and ownership system
 
@@ -1138,6 +1237,8 @@ PLAYER
 BUILDING
 ARMY
 ESCROW
+CONVOY
+MARKET
 SYSTEM
 ```
 
@@ -1203,7 +1304,7 @@ If an administrative correction is necessary, record a new adjustment transactio
 - **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
-- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16); since then `REPAIR_CANCELLED` and `PRODUCTION` (what a building had made before it was damaged, written down when it is repaired).
+- **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16); since then `REPAIR_CANCELLED` and `PRODUCTION` (what a building had made before it was damaged, written down when it is repaired); since the logistics overhaul `STOCK_MOVED`, `CONVOY_SENT`, `CONVOY_ARRIVED`, `CONVOY_RAIDED`, `MARKET_SALE` and `MARKET_PURCHASE`, with the system account `mint`, where coins come from and go to (10.6).
 - **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. It also checks that destroyed buildings hold nothing. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
@@ -1232,6 +1333,22 @@ However, avoid hardcoding assumptions such as:
 - Every asset must have a simple quantity.
 
 The MVP only needs fungible and non-fungible asset handling. More sophisticated instrument-specific rules should be separate future modules.
+
+## 9.7 Tags (2026-12-31)
+
+A tag is a category of goods, so that several can satisfy the same need. Tags are listed in `definitions/tags.ts`, and a resource or item names those it has.
+
+| Tag | Goods |
+|---|---|
+| `food` | Rations, potatoes, fish, eggs, chicken, steak |
+| `animal_feed` | Wheat, corn |
+
+- **Wherever goods are asked for**, a tag can be written instead of an asset id, with a `#` in front: `{ '#animal_feed': 10 }`. That covers the inputs of recipes and what people eat. Only needs can be tags; what is made, moved or traded is always a definite asset.
+- **Any mixture will do**, taken in the order of 8.8. Needs for a definite asset are met before tags, so that `#food` does not take eggs that the same recipe asks for by name.
+- **Checked at start-up:** unknown tags, tags that nothing has, and recipes that make a tag are refused.
+- To add a kind of food, give it `tags: ['food']`. People eat it, houses are supplied with it, and the menus list it.
+
+Rules: `economy/needs.ts`.
 
 # 10. Trading and economic interaction
 
@@ -1283,8 +1400,8 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 
 **Implementation (Milestone 8).** `apps/server/src/trade/`; the rules are in `packages/game-engine/src/trade/rules.ts`. The decisions are D6 to D9 of the [Milestone 8 plan](milestone-8-plan.md).
 
-- **An offer goes to one named player**, who can accept or decline it. The seller can cancel it. It lasts 24 game hours unless the seller chooses otherwise, at most 168, and a seller can have 20 open at once (`GAME_CONFIG.trade`).
-- **What can be offered:** goods from the central inventory, units from own finished buildings, buildings and trophies. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
+- **An offer goes to one named player**, who can accept or decline it, or to everyone (since the logistics overhaul). An open listing is visible to every player, and the first to accept has it. The seller can cancel it. It lasts 24 game hours unless the seller chooses otherwise, at most 168, and a seller can have 20 open at once (`GAME_CONFIG.trade`).
+- **What can be offered:** goods and trophies from one store, the main inventory or a warehouse, units from own finished buildings, and buildings. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
 - **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
 - **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
 - **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
@@ -1296,16 +1413,16 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 
 For the MVP:
 
-- Each participating player must own an operational bank.
-- No public order book.
+- Each participating player must own an operational trading post.
+- No order book: a listing is accepted as a whole or not at all.
 - No anonymous market trading.
-- No automated pricing.
+- No automated pricing between players. The market (10.6) is separate.
 - No currency creation through trading.
 - No credit or loans.
 
 Asset creation and destruction should only occur through valid game mechanics or administrative adjustments.
 
-**Implementation (Milestone 8).** An operational bank is one that is finished and undamaged. The seller needs one to make an offer, and both sides need one when it is accepted. Damaging a rival's bank is therefore a way to interrupt their trade. Declining and cancelling need no bank.
+**Implementation (Milestone 8; trading posts since the logistics overhaul).** An operational trading post is one that is finished and undamaged. The seller needs one to make an offer, and both sides need one when it is accepted. Damaging a rival's trading post is therefore a way to interrupt their trade. Declining and cancelling need none. Until 2026-12-31 this was the bank.
 
 ## 10.4 Building transfers
 
@@ -1325,13 +1442,57 @@ A transfer of a capital also transfers its associated protection and automatic c
 - Builders and research are recalculated for both players.
 - A sold capital does not earn the seller another free one (7.2).
 
-## 10.5 Delivering units (Milestone 8)
+## 10.5 Delivery (Milestone 8; goods since the logistics overhaul)
 
-Goods move at once, as they do everywhere else: the central inventory has no location. **Units do not.** They leave each source building as an army of the new owner and march to the garrison chosen for them (the buyer chooses theirs on accepting; the seller names one in the offer). Teleporting troops would have made trade the fastest way to reinforce a front.
+**Goods and trophies travel by convoy** (8.10), one in each direction if both sides give some.
+
+- Each side chooses the store its goods leave from and the store it wants to receive in. The main inventory is wherever the player has a capital, so the closest pair is used.
+- **They belong to the receiver from the moment of acceptance**, who therefore bears the risk of the road. The other party of the trade cannot raid them; anyone else can.
+- A giver without a capital sends from their trading post. A receiver without any store gets the goods at once.
+- The receiving warehouse must have room when the offer is accepted (`PARTNER_WAREHOUSE_FULL`).
+- Goods of an offer that is cancelled, declined or expires go back to the store they came from, or to the main inventory if it is gone.
+
+**Units march.** They leave each source building as an army of the new owner and march to the garrison chosen for them (the buyer chooses theirs on accepting; the seller names one in the offer). Teleporting troops would have made trade the fastest way to reinforce a front.
 
 - The column counts against the army limit; a trade that would exceed it is refused. It carries no supplies.
 - **Safe conduct.** The other party of the trade leaves the column alone: their armies do not engage it, their guards and guns do not target it, their bombardment waits, and neither side joins a battle against the other. Without this, the columns of a two-way exchange of units would meet on the road and fight. **Third parties can attack it.**
 - Safe conduct ends with the new owner's next order to the army.
+
+## 10.6 The commodities market (2026-12-31)
+
+A bank gives access to a market for raw materials. It buys anything at any time, and sells only what players have sold to it. **Goods are therefore zero-sum**, while the money need not be.
+
+**Commodities** are the resources with a `market` entry in their definition: all of them but Rations. Manufactured goods, including animal products, have none.
+
+```text
+price(stock) = base * (floor + (1 - floor) * depth / (depth + stock))
+```
+
+- With nothing in stock the price is `base`. It falls as players sell and rises as they buy. At a stock of `depth` it is a little over half, and it never falls below `floor`, 10%.
+- **An order pays the area under this curve,** as if it were made one piece at a time. Selling 1,000 at once brings the same as ten sales of 100, except for rounding, so there is nothing to gain from splitting.
+- **Buying costs 5% more** than selling pays (`spread`), and rounding favours the market. Nobody can earn anything by buying and selling the same goods against themselves.
+- **The price moves only with trade.** It does not recover over time.
+
+| Commodity | Base | Depth |
+|---|---|---|
+| Iron | 10 | 5,000 |
+| Copper | 12 | 5,000 |
+| Gold | 100 | 500 |
+| Wood | 6 | 5,000 |
+| Crude oil | 15 | 4,000 |
+| Potatoes | 4 | 8,000 |
+| Fish | 5 | 8,000 |
+| Wheat, corn | 3 | 8,000 |
+| Sunflowers | 30 | 1,000 |
+
+**Coins** are the money, a new item. The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, store them and lose them to raids like any item.
+
+- **An order is carried out at once,** from or into any store of the player at any distance. The market has no place on the map, so there is no road for a convoy to take.
+- Coins are always paid into and out of the main inventory.
+- The client sends the total it showed as a `limit`. If somebody else traded in between and the price is now worse, the order is refused (`PRICE_CHANGED`).
+- Every world has one market, shared by all players. Its stock is the balance of an asset account, so the ledger guarantees that it cannot sell what it does not have.
+
+Rules: `economy/market.ts`; server: `apps/server/src/market/`.
 
 # 11. Research and manufacturing
 
@@ -1442,14 +1603,17 @@ Military equipment produced in factories must be transferred to a barracks or ou
 | Field artillery | Factory | 60 iron, 25 wood, 15 copper | 1 | 3 h | Ballistics |
 | Siege howitzer | Factory | 130 iron, 30 wood, 40 copper | 1 | 6 h | Siege Artillery |
 
+The recipes of chicken and cow farms are in 8.7.
+
 **Equipment is used up when a unit is made** (firearms, engines). It is not a per-unit loadout, which would need a separate asset for every combination. It makes a chain between buildings, and something to trade.
 
 - **Batches, not queues.** In most buildings a job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
-- **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. So far only the refinery works like this.
+- **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. The refinery and the animal farms work like this.
   - Each unit is an ordinary job with a quantity of 1: paid for when it starts, delivered when it is finished. The next begins at the exact moment the last one ended, also when the worker is late.
   - If an input runs out the building waits, and the owner is told once. It goes on by itself as soon as the central inventory holds enough again.
   - Stopping or changing the recipe lets the unit in progress finish. Damage pauses it like any job.
-- **Inputs come from the player's central inventory**, at any distance. Outputs go to the building's own inventory.
+- **Factories can do both** (`recipeMode: 'either'`; owner's decision, 2026-12-31). The owner switches continuous production on by choosing a recipe for it. A batch in progress is finished first, and no new batch can be started until it is switched off.
+- **Inputs come from warehouses that supply the building, then the player's central inventory** (8.8), at any distance. Outputs go to the building's own inventory.
 - **A job keeps the outputs it was started with**, so editing a recipe does not change jobs already running.
 - **Late workers do not matter.** A due job counts as finished as soon as anyone looks at it. Commands first make everything that is due permanent (`settleBuildings`), and the worker's `MANUFACTURING_COMPLETE` event does the same if no command got there first.
 - **Damage pauses a job (Milestone 7).** After the repair it continues with the time that was left. If the building is destroyed the job is `lost`, and so are its inputs.
@@ -2048,7 +2212,7 @@ War has a running cost. Armies carry ammunition, fuel and shells, which are ordi
 Each is rounded up for the army as a whole.
 
 - **An army carries 24 rounds' worth** (two hours of fighting; twice that with Field Supply).
-- **It loads itself from the central inventory** whenever it is next to an own garrison or within the protection radius of an own capital. There is nothing to click. Fighting near home is therefore cheaper than fighting far away.
+- **It loads itself** whenever it is next to an own garrison or within the protection radius of an own capital: from warehouses that supply (8.9), and then from the central inventory. A warehouse that supplies also fills armies within its own radius, far from any garrison, which makes it a forward depot. There is nothing to click. Fighting near home is therefore cheaper than fighting far away.
 - **Without ammunition** a unit deals 40%. **Without shells** artillery does not fire. **Without fuel** vehicles deal 50% and move at half speed. A part-filled army gets the matching part.
 - Retreating armies use nothing.
 - **Capture:** when an army is destroyed, the largest army of the enemy in that battle takes half of what it carried. An army that goes into a building returns its supplies to the inventory; splitting and merging divide them by the number of units.
@@ -2429,14 +2593,15 @@ The actual outcome remains server-determined.
 Final art has not been chosen. These conventions keep the placeholder art swappable without code changes:
 
 - **Tile size: 32 × 32 px.** Resource icons: 16 × 16 px.
-- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `builders/builders.png`, `battles/battles.png`, `trophies/trophies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
+- **Spritesheets, not individual images.** One sheet per category (`tiles/terrain.png`, `icons/resources.png`, `icons/items.png`, `icons/units.png`, `buildings/buildings.png`, `armies/armies.png`, `convoys/convoys.png`, `builders/builders.png`, `battles/battles.png`, `trophies/trophies.png`) under `apps/client/public/assets/`. Frames are laid out left to right, top to bottom.
 - **Asset manifest** (`apps/client/public/assets/manifest.json`) maps definition ids to frame numbers, per sheet, together with the frame size. The client loads the manifest first, validates it with Zod, then loads the sheets it lists.
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
 - **Armies** (Milestone 5) are 32 × 32 px with one frame per size tier: `army_team`, `army_squad` and so on (12.3). The front row stands on the army's position, at the middle of the bottom edge. The picture shows the size, not what is in it, because composition is private. A missing frame falls back to the first one.
 - **Builders** are 16 × 16 px and face right, with their feet at the bottom edge. Three poses: `builder_stand`, `builder_walk` and `builder_work`.
-- **Colours of armies and builders are ignored:** the client turns both sheets grey and tints them in the colour of the player (17.3). Use light tones for what should take the colour and dark ones for outlines.
+- **Convoys** are 32 × 32 px with one frame, `convoy`, facing right. They all look the same, because what is inside is a secret.
+- **Colours of armies, convoys and builders are ignored:** the client turns these sheets grey and tints them in the colour of the player (17.3). Use light tones for what should take the colour and dark ones for outlines.
 - **Battles** (Milestone 6) have one 32 × 32 px frame, `battle`, centred on the place of the battle.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. It only writes files that do not exist yet, so real art is safe. Delete a file to have it generated again.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
@@ -2549,6 +2714,16 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - A house shows its people and whether they are fed; the build menu says what a building needs and what cover or fire it gives.
 - The army panel has the stance, supplies and wounds of an army, and a bombard order for artillery. The battle panel lists the conditions of the last round.
 - Enemy compositions, supplies and stances are not sent to the client.
+
+## 17.16 Logistics and the market (2026-12-31)
+
+- **Logistics panel** in the side navigation: every warehouse with what is in it, and own convoys with their load and time left.
+- **Warehouse panel:** contents, room, name, the two switches, and forms to send goods out or bring them in. Each destination says whether it takes a convoy and how long.
+- **The warehouse's circle** is drawn only while it is selected.
+- **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army panel has the switch for raiding whatever comes close.
+- **Market panel:** prices, stock and holdings, and an order form that lists every store with what it has. The client works out the total with the same rules as the server.
+- **Trade panel:** open listings of other players, "Anyone" as the recipient, and the store on each side.
+- **Tags in recipes** show as the picture of their first member with the name of the tag; the tooltip lists what counts.
 
 # 18. Database design
 
@@ -2803,6 +2978,8 @@ This should support future building bonuses without hardcoding every interaction
 
 **Implementation (Milestone 8).** `buildings` has `population` (7.5) and `next_fire_at` (16.8).
 
+**Logistics overhaul.** Migration `0023_farming` adds `crop`, and `0024_warehouses` adds `auto_collect` and `auto_supply`. What a warehouse holds is the balance of its inventory account.
+
 ## 18.5 Military tables
 
 ### unit_definitions
@@ -2863,6 +3040,8 @@ The unit quantities are maintained using the asset account balances.
 **Implementation notes (Milestone 7, migration `0010_sieges`).** `armies` gains `target_building_id` with `target_order` (`station` or `attack`, 12.6), and `next_strike_at` while it attacks.
 
 **Implementation (Milestone 8).** `armies` has `stance`, `wounds` and `wounded_at` (14.3), `bombard` and `next_bombard_at` (14.10) and `safe_conduct_player_id` (10.5). Supplies are balances of the army's asset account.
+
+**Logistics overhaul (migration `0025_convoys`).** `armies` has `target_convoy_id` and `raiding` (8.10).
 
 ## 18.6 Battle tables
 
@@ -3023,6 +3202,8 @@ REQUEST
 
 **Implementation (Milestone 8).** `packages/db/src/schema/trade.ts`. `trade_offers` also holds the world, the recipient, the escrow account (there is no `trade_escrow` table), the garrison that receives units asked for, and why it was closed. A line holds its asset and quantity, the unique instance for a building or trophy, and the building concerned: the one traded, or the one that offered units came from and go back to.
 
+**Logistics overhaul (migration `0026_trading_posts`).** The recipient can be null, which makes an open listing. `goods_from_building_id` and `goods_to_building_id` are the seller's stores; null means the main inventory.
+
 ## 18.9 Scheduled events
 
 ### scheduled_events
@@ -3079,6 +3260,14 @@ created_at
 ```
 
 All manual changes should create an auditable record.
+
+## 18.11 Convoys and the market (2026-12-31)
+
+`convoys` (migration `0025_convoys`) holds one row per convoy: world, owner, `kind` (`transfer`, `trade`, `plunder`), `status` (`travelling`, `arrived`, `plundered`), its asset account, start, destination and times, the building it goes to, `raidable_from`, and the player who leaves it alone. Rows are kept after arrival as a record.
+
+The market has no table. Its stock is the balances of one account of type `MARKET` per world, opened by the first sale, and prices are calculated from it.
+
+`pnpm ledger:verify` also checks that travelling convoys carry something and others are empty.
 
 # 19. Background processing and event scheduler
 
@@ -3296,6 +3485,14 @@ Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
 
 **Added 2026-12-31.** `POST /api/buildings/:id/recipe` with `{ recipeId }`, or `null` to stop, sets what a continuous building makes (11.2). It is refused with `WORKS_IN_BATCHES` for other buildings, and the jobs route is refused with `WORKS_CONTINUOUSLY` for continuous ones. Everyone sees `repairStartedAt` and `repairCompletesAt`.
 
+**Logistics overhaul.** The owner also sees `autoCollect`, `autoSupply` and `freeSpace`. The name route takes warehouses too, and the recipe route factories.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/buildings/:id/crop` | `{ cropId }`: what a farm grows (8.7) |
+| `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply? }`: the switches of a warehouse (8.9). Refusal: `NOT_A_WAREHOUSE` |
+| `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS` |
+
 ## 20.4 Assets
 
 ```text
@@ -3322,10 +3519,10 @@ POST   /api/trades/:id/cancel
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/players` | The other players, and whether each has a bank |
-| `GET /api/trades` | Own open offers, sent and received, and the last 30 closed |
-| `POST /api/trades` | Make an offer |
-| `POST /api/trades/:id/accept` | Accept, saying where units come from and go to |
+| `GET /api/players` | The other players, and whether each can trade (`canTrade`) |
+| `GET /api/trades` | Own open offers, sent and received, open listings of everyone, and the last 30 closed |
+| `POST /api/trades` | Make an offer; without `toPlayerId` it is open to all. `goodsFrom` and `goodsTo` are own stores (main inventory if left out) |
+| `POST /api/trades/:id/accept` | Accept, saying where units and goods come from and go to |
 | `POST /api/trades/:id/decline` | Turn down (recipient) |
 | `POST /api/trades/:id/cancel` | Withdraw (seller) |
 
@@ -3433,6 +3630,26 @@ Every administrative write operation must record the administrator and reason.
 
 Clock changes are written to the server log with the administrator's id, but not yet to an audit table.
 
+## 20.10 Convoys (2026-12-31)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/convoys` | All convoys on their way. `kind`, `toBuildingId`, `goods` and `trophies` are null for other players' |
+| `POST /api/convoys` | `{ fromBuildingId, toBuildingId, goods, trophyIds }` → 201. A capital stands for the main inventory |
+| `POST /api/armies/:id/raid` | `{ convoyId }`: sends an army after a convoy |
+| `POST /api/armies/:id/raiding` | `{ raiding }`: raid whatever comes close |
+
+Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`, `INSUFFICIENT_ASSETS`; for raids `CONVOY_NOT_FOUND`, `OWN_CONVOY` and `TRADE_CONVOY`.
+
+## 20.11 Market (2026-12-31)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/market` | Every commodity with its stock and prices |
+| `POST /api/market/orders` | `{ side: 'sell' or 'buy', assetId, quantity, warehouseId?, limit? }` → the coins paid, the new listing and the main inventory |
+
+Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`.
+
 # 21. Real-time communication
 
 Socket.IO will be used for events that players should receive without refreshing the application.
@@ -3503,6 +3720,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Implementation (Milestone 7).** `world.building.removed` tells everyone that a building was destroyed, and `world.building.changed` also reports damage and repair. Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
 
 **Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
+
+**Logistics overhaul.** World events `world.convoy.changed` (the public view of a convoy) and `world.convoy.removed`, `world.trade.changed` (an open listing appeared or closed), and `world.market.changed` (a commodity's new stock and prices). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
 
 # 22. Administration and debugging
 
@@ -3971,6 +4190,10 @@ Players can securely trade resources, military assets and buildings without losi
 
 **Added by the owner and built with it:** farms, houses, food and builders' huts (7.5), and the battle depth proposal (14.3 to 14.12, 16.8). See the [Milestone 8 plan](milestone-8-plan.md). Complete 2026-12-31.
 
+## Between Milestones 8 and 9: Logistics and commerce
+
+The owner's scope of 2026-12-31: warehouses (8.9), convoys (8.10), trading posts and listings (10), a commodities market (10.6), continuous factories (11.2), crops and animals (8.7), and tags (9.7). See the [plan](logistics-plan.md). Complete 2026-12-31.
+
 ## Milestone 9: Administration and alpha polish
 
 Implement:
@@ -4035,12 +4258,11 @@ Future additions could include:
 
 - Roads.
 - Railways.
-- Trade caravans.
 - Transport capacity.
 - Shipping.
 - Supply networks.
-- Warehouses.
-- Inter-settlement resource transfers.
+
+Warehouses, convoys and transfers between settlements exist since 2026-12-31 (8.9, 8.10).
 
 This should be introduced as a distinct logistics subsystem.
 
@@ -4120,6 +4342,13 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-31 | After M8 | 8.7, 7.2, 7.5, 9.7, 11.2 | Crops, sunflowers, chicken and cow farms, fisheries; tags, so that several goods meet one need (owner's scope). |
+| 2026-12-31 | After M8 | 8.1, 8.3, 8.8, 8.9, 14.9 | Warehouses: storage, collecting before capitals, supplying buildings and armies, paying from them (owner's scope). |
+| 2026-12-31 | After M8 | 8.10, 2.2, 18.5, 18.11, 20.10, 27.3 | Convoys between stores, and raids on them (owner's scope). |
+| 2026-12-31 | After M8 | 7.2, 10.1 to 10.5, 18.8, 20.5 | Trading posts in place of banks, open listings, delivery of goods by convoy (owner's scope). |
+| 2026-12-31 | After M8 | 10.6, 9.5, 18.11, 20.11 | Commodities market at the bank, and coins (owner's scope). |
+| 2026-12-31 | After M8 | 11.2 | Factories can work continuously (owner's decision). |
+| 2026-12-31 | After M8 | 2, 9.3, 17.6, 17.16, 18.4, 20.3, 21, 26, 30.1 | Client, schema, routes and events of the above; new questions. |
 | 2026-12-31 | 8 | 2, 7.2, 7.5, 18.4, 18.9 | Farms, houses that eat food, people, and builders' huts (owner's scope). |
 | 2026-12-31 | 8 | 2, 11.1, 11.2, 12.1, 12.5, 14.3, 14.8 to 14.12, 15.1, 16.2, 16.7, 16.8, 18.5, 18.6, 20.6 | Battle depth (owner's scope): unit kinds and counters, new units, items and research, surroundings, stances, supplies, lasting wounds, defensive fire and bombardment. |
 | 2026-12-31 | 8 | 10, 17.15, 18.8, 20.5, 21, 26 | Trading: banks, offers, escrow, building handover, delivery of units with safe conduct. |
@@ -4208,9 +4437,13 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
 - **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.
 - **Income while away (8.3).** Collection stops after 12 hours, but the capital's daily income goes on. Should it stop too?
-- **Trade rules chosen without review (10).** Claude decided these: offers go to one player; a building on offer still works for its seller; trophies cannot be asked for; units march with safe conduct against the other party only.
+- **"The convoy is not needed" (8.10).** The owner's brief says this about convoys. Claude read it as: a player does not have to build or own a convoy to send goods. If it meant that trades should also work without the journey, delivery can be made instant in `trade/delivery.ts`.
+- **Logistics rules chosen without review (8.7 to 8.10).** Claude decided these: goods move by hand only near a capital; costs are paid from warehouses anywhere; a raid takes part of a convoy rather than all of it; convoys cannot be recalled.
+- **Market rules chosen without review (10.6).** Claude decided these: coins as a new currency; orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
+- **Trading posts of existing players (10.3).** Players who had a bank for trading now need a trading post as well. Should they be given one?
+- **Trade rules chosen without review (10).** Claude decided these: a building on offer still works for its seller; trophies cannot be asked for; units march with safe conduct against the other party only.
 - **Ammunition at the start (14.9).** The starting grant has none, so early battles are fought at 40% strength and take much longer. Should new players be given some?
-- **Food and people (7.5).** Claude chose that the oldest houses eat first and that only builders' huts need people. Should other buildings need workers later?
+- **Food and people (7.5).** All food is equal: a steak feeds as many as a potato. Should better food do more? Claude also chose that the oldest houses eat first and that only builders' huts need people. Should other buildings need workers later?
 - **Storage of continuous buildings (11.2).** Manufactured goods have no storage limit, so a refinery that nobody collects from keeps going until the crude oil is used up. Should it stop at some amount, as mines do after 12 hours?
 - **Names of armies (12.3).** Claude chose that losses in battle do not rename an army, and that names given by players also follow the size if they contain a tier word.
 - **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.

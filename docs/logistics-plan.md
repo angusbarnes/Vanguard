@@ -2,6 +2,8 @@
 
 Scope as asked for by the owner on 2026-12-31, between Milestones 8 and 9. This file records the decisions and the order of work. The rules themselves live in the [specification](specification.md); where the two differ, the specification is right.
 
+**Status:** complete, 2026-12-31.
+
 ## 1. Words
 
 | Word               | Meaning                                                                                                                                  |
