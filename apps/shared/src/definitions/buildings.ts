@@ -172,7 +172,7 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'factory',
     name: 'Factory',
-    description: 'Turns resources into goods and military equipment.',
+    description: 'Turns resources into goods and military equipment, in batches or continuously.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 150, iron: 100, copper: 40 },
@@ -180,6 +180,7 @@ export const BUILDING_DEFINITIONS = [
       freeFirst: false,
     },
     production: null,
+    recipeMode: 'either',
     effects: null,
     health: 200,
   },

@@ -239,13 +239,33 @@ describe('a building that works continuously', () => {
 
   it('takes no batches, and others take no fixed recipe', async () => {
     const refinery = await place('refinery', 5, 5);
-    const factory = await place('factory', 6, 5);
+    const barracks = await place('barracks', 6, 5);
     t.clock.advanceHours(4);
     expect(code(await make(refinery, 'fuel_efficient', 3))).toBe('WORKS_CONTINUOUSLY');
-    expect(code(await set(factory, 'fuel'))).toBe('WORKS_IN_BATCHES');
+    expect(code(await set(barracks, 'infantry'))).toBe('WORKS_IN_BATCHES');
     expect(code(await set(refinery, 'fuel'))).toBe('RECIPE_NOT_AVAILABLE');
     expect(code(await set(refinery, 'gunpowder'))).toBe('UNKNOWN_RECIPE');
     expect(code(await set(refinery, 'fuel_efficient', admin))).toBe('BUILDING_NOT_FOUND');
+  });
+
+  it('can be a factory, which goes on after its batch, and takes batches again when stopped', async () => {
+    const factory = await place('factory', 5, 5);
+    t.clock.advanceHours(4);
+    await make(factory, 'fuel', 2);
+    expect((await set(factory, 'fuel')).statusCode).toBe(200);
+    expect(await view(factory)).toMatchObject({
+      continuousRecipeId: 'fuel',
+      job: { quantity: 2 },
+    });
+    // The batch takes an hour, and each one after that half of it.
+    t.clock.advanceHours(2);
+    await work();
+    expect(await view(factory)).toMatchObject({ contents: { fuel: 40 }, job: { quantity: 1 } });
+    expect(code(await make(factory, 'fuel'))).toBe('WORKS_CONTINUOUSLY');
+    await set(factory, null);
+    t.clock.advanceHours(0.5);
+    expect((await make(factory, 'fuel', 3)).statusCode).toBe(201);
+    expect(await view(factory)).toMatchObject({ contents: { fuel: 50 }, job: { quantity: 3 } });
   });
 });
 

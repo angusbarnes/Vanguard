@@ -55,8 +55,15 @@ export async function startJob(
   }
   return changeProduction(ctx, world, playerId, buildingId, async (tx, building, now) => {
     const name = buildingName(ctx, building);
-    if (isContinuous(ctx, building)) {
+    if (modeOf(ctx, building) === 'continuous') {
       throw new AppError(409, 'WORKS_CONTINUOUSLY', `A ${name.toLowerCase()} makes no batches.`);
+    }
+    if (building.continuousRecipeId) {
+      throw new AppError(
+        409,
+        'WORKS_CONTINUOUSLY',
+        `This ${name.toLowerCase()} works continuously. Stop that first.`,
+      );
     }
     if (building.damagedAt) {
       throw new AppError(
@@ -74,8 +81,8 @@ export async function startJob(
 }
 
 /**
- * Sets what a continuous building makes, or stops it. A unit in progress is
- * finished in either case, because it has been paid for.
+ * Sets what a building makes continuously, or stops it. A unit or batch in
+ * progress is finished in either case, because it has been paid for.
  */
 export async function setRecipe(
   ctx: GameContext,
@@ -86,7 +93,7 @@ export async function setRecipe(
 ): Promise<BuildingCommandResponse> {
   const recipe = recipeId === null ? null : requireRecipe(ctx, recipeId);
   return changeProduction(ctx, world, playerId, buildingId, async (tx, building, now) => {
-    if (!isContinuous(ctx, building)) {
+    if (modeOf(ctx, building) === 'batch') {
       const name = buildingName(ctx, building).toLowerCase();
       throw new AppError(409, 'WORKS_IN_BATCHES', `A ${name} does not work continuously.`);
     }
@@ -132,8 +139,8 @@ async function changeProduction(
   });
 }
 
-const isContinuous = (ctx: GameContext, b: BuildingRecord) =>
-  ctx.definitions.buildings.get(b.buildingType)?.recipeMode === 'continuous';
+const modeOf = (ctx: GameContext, b: BuildingRecord) =>
+  ctx.definitions.buildings.get(b.buildingType)?.recipeMode ?? 'batch';
 
 function requireRecipe(ctx: GameContext, recipeId: string): RecipeDefinition {
   const recipe = ctx.definitions.recipes.get(recipeId);

@@ -147,9 +147,10 @@ export const buildingDefinitionSchema = z.object({
    * How it carries out recipes (spec 11.2). In a `batch`, the default, the player
    * orders a quantity, pays for all of it and gets all of it at the end. A
    * `continuous` building is set to a recipe and repeats it one at a time, for as
-   * long as its owner has the inputs.
+   * long as its owner has the inputs. With `either`, the player switches between
+   * the two: it takes batches unless it is set to a recipe.
    */
-  recipeMode: z.enum(['batch', 'continuous']).optional(),
+  recipeMode: z.enum(['batch', 'continuous', 'either']).optional(),
   /** Area effects while the building is active, in tiles from its centre. */
   effects: z
     .object({
