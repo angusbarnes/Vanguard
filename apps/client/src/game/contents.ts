@@ -45,10 +45,16 @@ export function estimateStored(building: OwnedBuilding, now: number): number {
   );
 }
 
-/** The moment its storage is full and production stops; null if it does not produce. */
+/**
+ * The moment its storage is full and production stops; null if it does not
+ * produce. A building that is full already has been since always: for those the
+ * server moves `lastProductionAt` to the moment it answered, which is in the
+ * future for a browser whose clock is a little behind.
+ */
 export function fullAt(building: OwnedBuilding): number | null {
   const p = building.production;
   if (!p?.lastProductionAt) return null;
+  if (p.stored >= p.capacity) return -Infinity;
   const full = storageFullAt({ ...p, lastProductionAt: Date.parse(p.lastProductionAt) });
   return full !== null && full <= workedAt(building, full) ? full : null;
 }

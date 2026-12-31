@@ -2780,7 +2780,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Orders** are described in 17.18. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
 - **Army card:** name, status, orders, units, speed and time left. One dialog deploys, splits, merges and stations. Other players' armies show owner, size and route.
 - **Resource bar:** three resources that the player pins in Stores, starting with wood, iron and copper. Clicking one opens it there. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
-- **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed.
+- **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed. The mark stays until the storage is emptied: once the server reports a full storage, the clock of the browser no longer matters.
 
 ## 17.11 Battles and capital names (Milestone 6)
 
@@ -4540,6 +4540,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 17.10 | The mark of a full storage stays; it disappeared after updates when the browser's clock was behind the server's. |
 | 2027-01-01 | After M8 | 17.18 | Stores show only goods that the player has (owner's decision). |
 | 2027-01-01 | After M8 | 17.1, 17.7 to 17.17, 17.18 (new), 3.3 | New interface: six sections, cards and sheets, slots with dragging, orders and placement on an uncovered map, and a layout for phones (owner's request, design by Claude). Client only. |
 | 2026-12-31 | After M8 | 7.2, 7.6, 7.7, 9.7, 11.1, 18.12 | Ten new buildings and nine research projects; auras, upkeep, limits and tags on buildings (owner's request, design by Claude). |
