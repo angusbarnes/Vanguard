@@ -148,6 +148,20 @@
       "when": 1798682009840,
       "tag": "0020_battle_wounds_on_armies",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798682858973,
+      "tag": "0021_trading",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798683155442,
+      "tag": "0022_safe_conduct",
+      "breakpoints": true
     }
   ]
 }

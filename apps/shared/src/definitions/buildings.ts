@@ -152,6 +152,21 @@ export const BUILDING_DEFINITIONS = [
     health: 200,
   },
   {
+    id: 'bank',
+    name: 'Bank',
+    description: 'Lets you make and accept trade offers while it stands whole.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 100, iron: 60, copper: 30, gold: 10 },
+      durationMinutes: 120,
+      freeFirst: false,
+    },
+    production: null,
+    effects: null,
+    trading: true,
+    health: 150,
+  },
+  {
     id: 'barracks',
     name: 'Barracks',
     description: 'Recruits soldiers and houses your units.',

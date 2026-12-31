@@ -39,6 +39,11 @@ export interface WorldBattleChangedPayload {
   battleId: string;
 }
 
+/** Tells both sides of an offer to reload their trades. */
+export interface PlayerTradeChangedPayload {
+  tradeId: string;
+}
+
 export interface PlayerAssetsChangedPayload {
   balances: AssetBalances;
 }
@@ -62,6 +67,8 @@ export interface ServerToClientEvents {
   'player.building.changed': (payload: PlayerBuildingChangedPayload) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
+  /** Private: an offer to or from the player was made or closed. */
+  'player.trade.changed': (payload: PlayerTradeChangedPayload) => void;
   /** Private: the player won a battle. */
   'player.trophy.awarded': (payload: PlayerTrophyAwardedPayload) => void;
   /** Private: the player changed their preferences, perhaps on another device. */

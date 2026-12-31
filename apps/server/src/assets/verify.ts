@@ -48,7 +48,16 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
       from buildings b
       join asset_instances i on i.id = b.asset_instance_id
       join asset_accounts a on a.id = i.account_id
-      where b.status <> 'destroyed' and a.owner_player_id is distinct from b.owner_player_id`,
+      left join trade_offers o on o.escrow_account_id = a.id and o.status = 'open'
+      where b.status <> 'destroyed'
+        and coalesce(a.owner_player_id, o.seller_player_id) is distinct from b.owner_player_id`,
+    sql`
+      select 'trade offer ' || o.id || ' is ' || o.status || ' but still holds something' as problem
+      from trade_offers o
+      where o.status <> 'open'
+        and (exists (select 1 from asset_balances v
+                     where v.account_id = o.escrow_account_id and v.quantity > 0)
+             or exists (select 1 from asset_instances i where i.account_id = o.escrow_account_id))`,
     sql`
       select 'destroyed building ' || b.id || ' still holds something or is still owned' as problem
       from buildings b

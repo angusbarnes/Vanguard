@@ -113,6 +113,7 @@ function privateView(army: ArmyRecord, holdings: Holdings, view: OwnerView) {
       capacity,
     },
     bombarding: army.bombard,
+    safeConductFrom: army.safeConductPlayerId,
     dugInAt: army.battleId
       ? null
       : new Date(army.arrivalAt.getTime() + digInMinutes * 60_000).toISOString(),
@@ -129,6 +130,7 @@ const HIDDEN = {
   supplies: null,
   bombarding: null,
   dugInAt: null,
+  safeConductFrom: null,
 };
 
 /** An army as its owner sees it, or as everyone does: without its composition. */

@@ -91,6 +91,11 @@ export interface ArmyState {
   bombard: Bombardment | null;
   /** When it fires next. Null until it has fired once. */
   nextBombardAt: number | null;
+  /**
+   * Set while it delivers traded units (spec 10.5): the other party of the
+   * trade, whose armies and buildings leave it alone. The next order ends it.
+   */
+  safeConduct: string | null;
 }
 
 /** An army as it is when it comes into being: standing, unhurt, with empty wagons. */
@@ -110,6 +115,7 @@ export const newArmy = (
   supplies: { ammunition: 0, fuel: 0, shells: 0 },
   bombard: null,
   nextBombardAt: null,
+  safeConduct: null,
   ...army,
 });
 
@@ -314,6 +320,7 @@ export function changeCourse(
   army.nextStrikeAt = null;
   army.bombard = order.bombard ?? null;
   army.nextBombardAt = null;
+  army.safeConduct = null;
   state.changedArmies.add(army.id);
   adjustPursuers(ctx, state, army, now);
 }
@@ -582,7 +589,12 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
         (at, log) => leaveBattle(ctx, state, battle, p, army, at, log),
       );
     }
+    const fighting = battle.participants.flatMap(
+      (p) => (isInBattle(p) && state.armies.get(p.armyId)) || [],
+    );
     for (const army of free) {
+      // Nobody is drawn into a fight against a party it has a safe conduct with.
+      if (fighting.some((other) => haveSafeConduct(army, other))) continue;
       const from = Math.max(army.leg.departureAt, army.engageableFrom, battle.startedAt);
       consider(
         firstContact(
@@ -643,8 +655,13 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
   return next;
 }
 
+/** Whether one of the two is delivering traded units to or from the other's owner. */
+export const haveSafeConduct = (a: ArmyState, b: ArmyState): boolean =>
+  a.safeConduct === b.ownerId || b.safeConduct === a.ownerId;
+
 const areHostile = (a: ArmyState, b: ArmyState): boolean =>
   a.ownerId !== b.ownerId &&
+  !haveSafeConduct(a, b) &&
   (a.victoryBattleId === null || a.victoryBattleId !== b.victoryBattleId);
 
 // --- What it does ---
@@ -1130,6 +1147,7 @@ export const isTargetFor = (
   army: ArmyState,
 ): boolean =>
   army.ownerId !== building.ownerId &&
+  army.safeConduct !== building.ownerId &&
   !isRetreating(state, army) &&
   !wonBeside(state, army, building.ownerId);
 

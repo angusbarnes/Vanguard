@@ -9,12 +9,14 @@ export type ScheduledEventType =
   | 'MANUFACTURING_COMPLETE'
   | 'RESEARCH_COMPLETE'
   | 'ARMY_ARRIVAL'
-  | 'MILITARY_UPDATE';
+  | 'MILITARY_UPDATE'
+  | 'TRADE_EXPIRY';
 
 export interface NewScheduledEvent {
   worldId: string;
   type: ScheduledEventType;
-  entityType: 'building' | 'world' | 'production_job' | 'player_research' | 'army' | 'player';
+  entityType:
+    'building' | 'world' | 'production_job' | 'player_research' | 'army' | 'player' | 'trade_offer';
   entityId: string;
   /** Game time, ms. */
   dueGameTime: number;

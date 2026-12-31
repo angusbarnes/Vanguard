@@ -484,6 +484,15 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 3, 22, 26, 7, hex('#2b2620'));
     for (let x = 4; x < 28; x += 4) c.fillRect(ox + x, 21, 3, 7, hex('#8b5a2b'));
   },
+  bank: (c, ox) => {
+    // A front with columns and a coin in the gable.
+    c.fillTriangle(ox + 2, 12, ox + 16, 3, ox + 30, 12, hex('#2b2620'));
+    c.fillRect(ox + 3, 12, 26, 17, hex('#2b2620'));
+    c.fillRect(ox + 4, 13, 24, 3, hex('#d8d2c0'));
+    for (const x of [5, 11, 18, 24]) c.fillRect(ox + x, 16, 3, 10, hex('#e8e2d0'));
+    c.fillRect(ox + 4, 26, 24, 2, hex('#d8d2c0'));
+    c.fillCircle(ox + 16, 9, 2.5, hex('#f2c94c'));
+  },
   watchtower: (c, ox) => {
     // A tall stone tower with a slit to shoot from.
     c.fillRect(ox + 10, 9, 12, 20, hex('#2b2620'));

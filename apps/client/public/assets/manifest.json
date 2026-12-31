@@ -76,7 +76,8 @@
       "house": 11,
       "builders_hut": 12,
       "watchtower": 13,
-      "bunker": 14
+      "bunker": 14,
+      "bank": 15
     }
   },
   "armies": {

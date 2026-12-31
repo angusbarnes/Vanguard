@@ -42,6 +42,9 @@ export type TransactionType =
   | 'BATTLE_LOSSES'
   | 'SUPPLY'
   | 'TROPHY'
+  | 'TRADE_OFFER'
+  | 'TRADE_ACCEPT'
+  | 'TRADE_RETURN'
   | 'INCOME'
   | 'ADMIN_ADJUSTMENT';
 

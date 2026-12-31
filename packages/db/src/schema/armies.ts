@@ -85,6 +85,8 @@ export const armies = pgTable(
       .default(sql`'epoch'`),
     bombard: jsonb('bombard').$type<BombardmentColumn>(),
     nextBombardAt: timestamp('next_bombard_at', { withTimezone: true }),
+    /** While delivering traded units: the other party, whose forces leave it alone. */
+    safeConductPlayerId: uuid('safe_conduct_player_id').references(() => players.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

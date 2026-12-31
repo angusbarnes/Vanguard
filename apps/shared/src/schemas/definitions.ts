@@ -153,6 +153,8 @@ export const buildingDefinitionSchema = z.object({
    * this many housed people of its own.
    */
   peopleRequired: z.number().int().positive().optional(),
+  /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
+  trading: z.boolean().optional(),
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
   housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
@@ -392,6 +394,14 @@ export const gameConfigSchema = z.object({
     speedWithoutFuel: z.number().positive().max(1),
     /** Part of a destroyed army's supplies that its destroyer takes. */
     capturedShare: z.number().min(0).max(1),
+  }),
+  /** Trade offers (spec 10). */
+  trade: z.object({
+    /** Open offers that one player can have at once. */
+    maxOpenOffers: z.number().int().positive(),
+    /** Game hours an offer stays open, unless its maker says otherwise, and at most. */
+    defaultHours: z.number().int().positive(),
+    maxHours: z.number().int().positive(),
   }),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({

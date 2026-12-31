@@ -73,6 +73,11 @@ export const armySchema = z.object({
   bombarding: bombardmentTargetSchema.nullable(),
   /** When it has stood long enough to be dug in. Null while it is in a battle. */
   dugInAt: z.string().nullable(),
+  /**
+   * Set while it delivers traded units: the player whose forces leave it alone,
+   * until it arrives or is given another order (spec 10.5).
+   */
+  safeConductFrom: z.string().uuid().nullable(),
 });
 
 export const armyListResponseSchema = z.object({ armies: z.array(armySchema) });

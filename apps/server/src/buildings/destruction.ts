@@ -11,6 +11,8 @@ import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { voidOffersFor } from '../trade/escrow';
+import { buildingName } from './construction';
 import { cancelRepair, changingWork } from './damage';
 import { reassignBuilders } from './projects';
 import { loadBuildingStates, productionAt, type BuildingRecord } from './records';
@@ -37,6 +39,9 @@ export async function destroyBuilding(
     description: string;
   },
 ): Promise<AssetBalances> {
+  // Listing something for trade protects nothing: it comes back first (spec 10.2).
+  const name = `${buildingName(ctx, fallen)} at (${fallen.tileX}, ${fallen.tileY})`;
+  await voidOffersFor(ctx, tx, fallen.id, `The ${name} was destroyed.`, by.at);
   const building = await cancelRepair(ctx, tx, fallen, by.at);
   const { worldId, inventoryAccountId, ownerPlayerId } = building;
   const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);

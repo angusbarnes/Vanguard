@@ -52,6 +52,7 @@ export const GAME_CONFIG = {
     speedWithoutFuel: 0.5,
     capturedShare: 0.5,
   },
+  trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },
   repairCostPercent: 80,

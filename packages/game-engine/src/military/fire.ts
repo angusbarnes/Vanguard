@@ -11,6 +11,7 @@ import {
   endIfDecided,
   garrisonOf,
   hasDugIn,
+  haveSafeConduct,
   healArmy,
   isTargetFor,
   linesOf,
@@ -181,8 +182,13 @@ function volley(
   }
   // Nobody is shot at under the protection of a truce. It waits until that is over.
   const enemy = target.kind === 'army' ? state.armies.get(target.id) : undefined;
-  if (enemy && enemy.battleId === null && enemy.engageableFrom > at) {
-    army.nextBombardAt = enemy.engageableFrom;
+  if (
+    enemy &&
+    enemy.battleId === null &&
+    (enemy.engageableFrom > at || haveSafeConduct(army, enemy))
+  ) {
+    // A delivery is left alone until it has arrived, or been given another order.
+    army.nextBombardAt = haveSafeConduct(army, enemy) ? enemy.leg.arrivalAt : enemy.engageableFrom;
     state.changedArmies.add(army.id);
     return;
   }

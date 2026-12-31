@@ -1,0 +1,2 @@
+ALTER TABLE "armies" ADD COLUMN "safe_conduct_player_id" uuid;--> statement-breakpoint
+ALTER TABLE "armies" ADD CONSTRAINT "armies_safe_conduct_player_id_players_id_fk" FOREIGN KEY ("safe_conduct_player_id") REFERENCES "public"."players"("id") ON DELETE no action ON UPDATE no action;
