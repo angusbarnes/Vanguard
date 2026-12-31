@@ -69,7 +69,9 @@ export function LogisticsPanel({
               <ConvoyIcon convoy={c} size={24} />
               {convoyTitle(c)}
             </button>
-            <ConvoyLoad convoy={c} />
+            <div>
+              <ConvoyLoad convoy={c} />
+            </div>
             <p className="muted">
               <ConvoyStatus convoy={c} game={game} clock={clock} />
             </p>

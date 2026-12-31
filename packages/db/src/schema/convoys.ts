@@ -6,7 +6,7 @@ import { tradeOffers } from './trade';
 import { worlds } from './world';
 
 /**
- * Convoys: goods on their way between stores (spec 8.10, 18.9). Positions are in
+ * Convoys: goods on their way between stores (spec 8.10, 18.11). Positions are in
  * tiles, with decimals; timestamps are game time, except `created_at`. Those that
  * have arrived are kept, because the ledger's history refers to them.
  */

@@ -10,7 +10,7 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { listConvoys, sendConvoy } from './convoys';
 
-/** Convoy routes (spec 20.8). What concerns one warehouse is with the buildings. */
+/** Convoy routes (spec 20.10). What concerns one warehouse is with the buildings. */
 export async function logisticsRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const currentWorld = () => getWorldByKey(ctx.db, ctx.config.WORLD_KEY);
 

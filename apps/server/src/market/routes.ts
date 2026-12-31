@@ -10,7 +10,7 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { listMarket, placeOrder } from './service';
 
-/** Commodities market routes (spec 20.9). Anyone can look; an order takes a bank. */
+/** Commodities market routes (spec 20.11). Anyone can look; an order takes a bank. */
 export async function marketRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const currentWorld = () => getWorldByKey(ctx.db, ctx.config.WORLD_KEY);
 

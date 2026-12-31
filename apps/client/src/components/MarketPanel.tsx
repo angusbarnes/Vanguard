@@ -142,7 +142,7 @@ function OrderForm({
         <AssetIcon id={assetId} />
         {resourceName(assetId)}
       </h3>
-      <div className="build-footer" role="group" aria-label="Sell or buy">
+      <div className="choice" role="group" aria-label="Sell or buy">
         <button type="button" aria-pressed={side === 'sell'} onClick={() => choose('sell')}>
           Sell
         </button>
@@ -175,7 +175,7 @@ function OrderForm({
           type="number"
           min={1}
           max={Math.max(1, most)}
-          placeholder="Quantity"
+          placeholder="0"
           aria-label={`Quantity of ${name}`}
           value={text}
           onChange={(e) => {

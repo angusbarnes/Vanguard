@@ -5,7 +5,7 @@ import { playerColourSchema } from './auth';
 import { cargoSchema } from './buildings';
 
 /**
- * Convoy API contracts (spec 8.10, 20.8). Positions are in tiles, with
+ * Convoy API contracts (spec 8.10, 20.10). Positions are in tiles, with
  * decimals. All timestamps are game time (ISO 8601).
  */
 

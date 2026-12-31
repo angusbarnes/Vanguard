@@ -3,7 +3,7 @@ import { assetBalancesSchema } from './assets';
 import { definitionIdSchema } from './definitions';
 
 /**
- * Commodities market API contracts (spec 10.6, 20.9). Prices follow from the
+ * Commodities market API contracts (spec 10.6, 20.11). Prices follow from the
  * stock and the definitions, so the client works them out with the same rules.
  */
 

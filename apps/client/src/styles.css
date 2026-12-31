@@ -769,6 +769,12 @@ progress {
     padding: 4px 8px;
     border-right: none;
     border-bottom: 1px solid var(--panel-border);
+    overflow-x: auto;
+  }
+  .nav-item {
+    flex-shrink: 0;
+    padding: 8px;
+    white-space: nowrap;
   }
   .world-view {
     min-height: 0;
@@ -814,6 +820,13 @@ form .inline-form {
 }
 .inspector details[open] > summary {
   margin-bottom: 8px;
+}
+.choice {
+  display: flex;
+  gap: 8px;
+}
+.side-panel form .inline-form input {
+  width: 96px;
 }
 .store-choice {
   margin: 0;

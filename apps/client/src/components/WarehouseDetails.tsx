@@ -30,7 +30,8 @@ export function WarehouseDetails({ building, game }: { building: OwnedBuilding; 
   return (
     <>
       <p>
-        Room for {free.toLocaleString()} of {storage.capacity.toLocaleString()} more
+        {(storage.capacity - free).toLocaleString()} / {storage.capacity.toLocaleString()} goods,
+        with those on their way here
       </p>
       <progress max={storage.capacity} value={storage.capacity - free} />
       {Object.keys(goods).length + trophies.length === 0 ? (
