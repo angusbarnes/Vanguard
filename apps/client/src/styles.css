@@ -404,6 +404,11 @@ input[aria-invalid='true'] {
   font-size: 13px;
   color: var(--accent);
 }
+.ability-list {
+  margin: 0;
+  padding-left: 1.1em;
+}
+
 .deposit-list {
   list-style: none;
   margin: 0;

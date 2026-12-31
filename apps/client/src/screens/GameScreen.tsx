@@ -16,6 +16,7 @@ import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { TradePanel } from '../components/TradePanel';
+import { reachOf } from '../game/abilities';
 import { legOf } from '../game/armies';
 import { forceOf, sideColour } from '../game/battles';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
@@ -250,8 +251,7 @@ function WorldView(props: WorldViewProps) {
           (b.status === 'active' &&
             buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||
           null,
-        storeRadius:
-          (b.status === 'active' && buildingDefinition(b.buildingType)?.storage?.radius) || null,
+        reach: b.status === 'active' ? reachOf(buildingDefinition(b.buildingType)) : null,
         health: healthOf(b),
         ...privateView(b.id),
       })),

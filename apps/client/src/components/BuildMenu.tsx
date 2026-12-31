@@ -6,6 +6,7 @@ import {
   workableDeposits,
 } from '@vanguard/game-engine';
 import type { BuildingDefinition, DepositRef, PositionedDeposit } from '@vanguard/shared';
+import { abilitiesOf } from '../game/abilities';
 import type { TileCoordinate } from '../game/bridge';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
@@ -32,10 +33,13 @@ export function BuildMenu(props: BuildMenuProps) {
       population: b.population,
     })),
   };
+  const { worldBuildings } = props.game;
   const plans = [...definitions.buildings.values()].map((definition) => {
+    const inWorld = worldBuildings.filter((b) => b.buildingType === definition.id).length;
     const placement = planPlacement(definition, props);
     // Where it cannot stand at all, that is the more useful thing to say.
-    const unmet = placement.result.ok && unmetRequirement(definitions, definition, standing);
+    const unmet =
+      placement.result.ok && unmetRequirement(definitions, definition, { ...standing, inWorld });
     return {
       definition,
       deposits: placement.deposits,
@@ -154,32 +158,11 @@ function BuildOption({
           {profile.capacity}
         </p>
       )}
-      {definition.housesBuilders && (
-        <p className="note">
-          Houses {definition.housesBuilders} more{' '}
-          {definition.housesBuilders === 1 ? 'builder' : 'builders'}
-          {definition.peopleRequired && `, once ${definition.peopleRequired} people run it`}
+      {abilitiesOf(definition).map((line) => (
+        <p key={line} className="note">
+          {line}
         </p>
-      )}
-      {definition.storage && (
-        <p className="note">
-          Stores {definition.storage.capacity.toLocaleString()} goods, and can collect from and
-          supply buildings within {definition.storage.radius} tiles
-        </p>
-      )}
-      {definition.trading && <p className="note">Opens trade with other players</p>}
-      {definition.market && <p className="note">Opens the commodities market</p>}
-      {definition.housing && <p className="note">Room for {definition.housing.capacity} people</p>}
-      {definition.cover && (
-        <p className="note">Your armies beside it take {definition.cover}% less damage</p>
-      )}
-      {definition.guns && (
-        <p className="note">
-          Fires {definition.guns.range} tiles, every {definition.guns.everyMinutes} minutes
-          {definition.guns.needsGarrison && ', with soldiers in or beside it'}
-          {definition.guns.shells > 0 && `, ${definition.guns.shells} shell a volley`}
-        </p>
-      )}
+      ))}
       <div className="build-footer">
         {free ? (
           <span className="grade-rich">Your first is free</span>

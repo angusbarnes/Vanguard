@@ -1,3 +1,4 @@
+import type { GameClock } from '@vanguard/game-engine';
 import type { OwnedBuilding } from '@vanguard/shared';
 import { buildingDefinition } from '../game/definitions';
 import { formatDuration } from '../game/format';
@@ -11,11 +12,21 @@ import {
 } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
+import { useGameTime } from '../state/useGameTime';
 import { AmountList } from './Assets';
 import { CargoForm, type Destination } from './CargoForm';
 
 /** What is in a warehouse, what it does by itself, and moving things in and out. */
-export function WarehouseDetails({ building, game }: { building: OwnedBuilding; game: GameState }) {
+export function WarehouseDetails({
+  building,
+  game,
+  clock,
+}: {
+  building: OwnedBuilding;
+  game: GameState;
+  clock: GameClock;
+}) {
+  const now = useGameTime(clock);
   const { busy, error, run } = useCommand();
   const storage = buildingDefinition(building.buildingType)?.storage;
   if (!storage) return null;
@@ -67,7 +78,7 @@ export function WarehouseDetails({ building, game }: { building: OwnedBuilding; 
         <CargoForm
           goods={goods}
           trophies={trophies}
-          destinations={destinationsFrom(building, game)}
+          destinations={destinationsFrom(building, game, now)}
         />
       </details>
       {served && (
@@ -85,8 +96,16 @@ export function WarehouseDetails({ building, game }: { building: OwnedBuilding; 
 }
 
 /** Sends goods from the main inventory, by way of a capital. */
-export function CapitalConvoys({ capital, game }: { capital: OwnedBuilding; game: GameState }) {
-  const destinations = destinationsFrom(capital, game);
+export function CapitalConvoys({
+  capital,
+  game,
+  clock,
+}: {
+  capital: OwnedBuilding;
+  game: GameState;
+  clock: GameClock;
+}) {
+  const destinations = destinationsFrom(capital, game, useGameTime(clock));
   if (destinations.length === 0) return null;
   return (
     <details>
@@ -113,18 +132,19 @@ const intoWarehouse = (
 });
 
 /** Every store that goods can go to from a warehouse or capital, the nearest first. */
-function destinationsFrom(from: OwnedBuilding, game: GameState): Destination[] {
+function destinationsFrom(from: OwnedBuilding, game: GameState, now: number): Destination[] {
+  const time = (to: OwnedBuilding) => convoyTime(game, from, to, now);
   const capitals = capitalsOf(game.ownBuildings);
   const fromCapital = capitals.some((c) => c.id === from.id);
   const byConvoy = (to: OwnedBuilding, name: string): Destination => ({
     key: to.id,
-    label: `${name}, ${formatDuration(convoyTime(from, to))} by convoy`,
+    label: `${name}, ${formatDuration(time(to))} by convoy`,
     freeSpace: to.freeSpace,
     verb: 'Send a convoy',
     send: (cargo) => game.sendConvoy({ fromBuildingId: from.id, toBuildingId: to.id, ...cargo }),
   });
   const nearestFirst = (all: OwnedBuilding[]) =>
-    all.filter((b) => b.id !== from.id).sort((a, b) => convoyTime(from, a) - convoyTime(from, b));
+    all.filter((b) => b.id !== from.id).sort((a, b) => time(a) - time(b));
 
   const warehouses = nearestFirst(warehousesOf(game.ownBuildings)).map((w) =>
     fromCapital && capitals.some((c) => isServedBy(c, w))

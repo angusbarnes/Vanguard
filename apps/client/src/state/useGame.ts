@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import type {
   AcceptTradeRequest,
@@ -15,6 +15,7 @@ import type {
   Convoy,
   CreateArmyRequest,
   CreateTradeRequest,
+  IntelligenceResponse,
   JoinBattleRequest,
   MarketListing,
   MarketOrderRequest,
@@ -37,6 +38,7 @@ import * as gameApi from '../api/game';
 import * as logisticsApi from '../api/logistics';
 import * as tradeApi from '../api/trades';
 import { fetchTimeline, fetchWorldBuildings } from '../api/world';
+import { buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
@@ -69,6 +71,8 @@ export interface GameState {
   armies: readonly Army[];
   /** Every convoy on its way; what it carries is known for the player's own only. */
   convoys: readonly Convoy[];
+  /** What the player's radio towers know about others. */
+  intelligence: IntelligenceResponse;
   /** What the market trades in. */
   market: readonly MarketListing[];
   /** Battles in progress, then finished ones of anyone, newest first. */
@@ -124,6 +128,9 @@ export interface GameState {
 }
 
 const TOAST_MS = 5_000;
+/** Armies and convoys come and go within reach of a radio tower without any event. */
+const LISTEN_EVERY_MS = 10_000;
+const NOTHING_HEARD: IntelligenceResponse = { armies: {}, garrisons: {}, convoys: {} };
 
 const withPrivateOf = (army: Army, known: Army | undefined): Army =>
   known?.units
@@ -188,6 +195,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
   const [armies, setArmies] = useState<readonly Army[]>([]);
   const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
+  const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
   const [market, setMarket] = useState<readonly MarketListing[]>([]);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
@@ -203,6 +211,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestResearch = useLatest();
   const latestArmies = useLatest();
   const latestConvoys = useLatest();
+  const latestHeard = useLatest();
   const latestMarket = useLatest();
   const latestBattles = useLatest();
   const latestTrophies = useLatest();
@@ -273,6 +282,19 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     () => latestTrades(tradeApi.fetchTrades, (r) => setTrades(r.trades)).catch(console.warn),
     [latestTrades],
   );
+
+  const listens = own.buildings.some(
+    (b) => b.status === 'active' && buildingDefinition(b.buildingType)?.reveals,
+  );
+  useEffect(() => {
+    if (!listens) return;
+    const listen = () =>
+      void latestHeard(logisticsApi.fetchIntelligence, setHeard).catch(console.warn);
+    listen();
+    const timer = setInterval(listen, LISTEN_EVERY_MS);
+    return () => clearInterval(timer);
+    // Whenever something changes on the map, there may be news.
+  }, [listens, armies, convoys, worldBuildings, latestHeard]);
 
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
@@ -368,6 +390,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'player.grave.honored':
         setHonored((all) => new Set(all).add(payload.battleId));
         return;
+      case 'world.announcement':
       case 'player.notification':
         notify(payload.message);
     }
@@ -541,6 +564,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     research,
     armies,
     convoys,
+    intelligence: listens ? heard : NOTHING_HEARD,
     market,
     battles,
     trophies,

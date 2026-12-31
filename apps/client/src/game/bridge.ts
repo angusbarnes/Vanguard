@@ -37,8 +37,8 @@ export interface MapBuilding extends TileCoordinate {
   radius: number | null;
   /** How far its units attack, in tiles. Shown while the building is selected. */
   defensiveRadius: number | null;
-  /** How far a warehouse reaches, in tiles. Shown while the building is selected. */
-  storeRadius: number | null;
+  /** How far its other abilities reach, in tiles. Shown while the building is selected. */
+  reach: number | null;
   /** When its storage is full and production stops (game time, ms); own producers only. */
   fullAt: number | null;
 }

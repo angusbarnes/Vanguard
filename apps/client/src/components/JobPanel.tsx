@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { jobTotals, recipesFor, timesAffordable, type GameClock } from '@vanguard/game-engine';
 import type { AssetBalances, OwnedBuilding, RecipeDefinition } from '@vanguard/shared';
+import { boostOf } from '../game/abilities';
 import { isStopped } from '../game/contents';
 import { buildingDefinition, definitions, researchName } from '../game/definitions';
-import { formatAmounts, formatDuration, minutesToMs } from '../game/format';
+import { formatAmounts, formatDuration } from '../game/format';
 import { suppliesAt } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
@@ -88,6 +89,7 @@ function BatchPanel({ building, game, clock }: Props) {
           key={recipe.id}
           recipe={recipe}
           buildingId={building.id}
+          speedPercent={boostOf(building, 'work_speed')}
           supplies={suppliesAt(game.balances, game.ownBuildings, building)}
           verb={recruits ? 'Recruit' : 'Make'}
           game={game}
@@ -105,6 +107,7 @@ function ContinuousPanel({ building, game, clock }: Props) {
   const chosen = definitions.recipes.get(continuousRecipeId ?? '');
   const making = job && (definitions.recipes.get(job.recipeId)?.name ?? job.recipeId);
   const stopped = isStopped(building);
+  const speed = boostOf(building, 'work_speed');
   return (
     <>
       {job && (
@@ -131,7 +134,7 @@ function ContinuousPanel({ building, game, clock }: Props) {
             <li key={recipe.id} className={locked ? 'build-option unavailable' : 'build-option'}>
               <RecipeHeading
                 recipe={recipe}
-                duration={`${formatDuration(minutesToMs(recipe.durationMinutes))} each`}
+                duration={`${formatDuration(jobTotals(recipe, 1, speed).durationMs)} each`}
               />
               {locked && requiresResearch ? (
                 <p className="muted">Requires research: {researchName(requiresResearch)}</p>
@@ -186,12 +189,15 @@ function RecipeHeading({ recipe, duration }: { recipe: RecipeDefinition; duratio
 function RecipeOption({
   recipe,
   buildingId,
+  speedPercent,
   supplies,
   verb,
   game,
 }: {
   recipe: RecipeDefinition;
   buildingId: string;
+  /** How much faster the building works, thanks to those around it. */
+  speedPercent: number;
   /** What the building can use. */
   supplies: AssetBalances;
   verb: string;
@@ -202,7 +208,7 @@ function RecipeOption({
   const max = definitions.config.maxJobQuantity;
   const quantity = /^\d+$/.test(text) ? Number(text) : 0;
   const valid = quantity >= 1 && quantity <= max;
-  const { inputs, outputs, durationMs } = jobTotals(recipe, valid ? quantity : 1);
+  const { inputs, outputs, durationMs } = jobTotals(recipe, valid ? quantity : 1, speedPercent);
 
   const { requiresResearch } = recipe;
   const locked = !isUnlocked(recipe, game);

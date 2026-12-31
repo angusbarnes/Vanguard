@@ -44,7 +44,7 @@ const DEPTH = {
 
 const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
-const STORE_COLOUR = 0xf2d58a;
+const REACH_COLOUR = 0xf2d58a;
 const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c, repair: 0x9fc4e8 } as const;
 const MIN_FLAG_PIXELS = 9;
 const MIN_ALERT_PIXELS = 11;
@@ -302,8 +302,8 @@ export class WorldScene extends Phaser.Scene {
       if (b.defensiveRadius !== null && sameTile(b, this.selected)) {
         circle(b, b.defensiveRadius, DEFENCE_COLOUR);
       }
-      if (b.storeRadius !== null && sameTile(b, this.selected)) {
-        circle(b, b.storeRadius, STORE_COLOUR);
+      if (b.reach !== null && sameTile(b, this.selected)) {
+        circle(b, b.reach, REACH_COLOUR);
       }
     }
   }

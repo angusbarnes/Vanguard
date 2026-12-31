@@ -29,10 +29,12 @@ import { useGameTime } from '../state/useGameTime';
 import { AmountList, AssetIcon } from './Assets';
 import { AttackBuilding, BuildingHealth } from './BuildingHealth';
 import { Garrison } from './Garrison';
+import { Exhibition, Influences } from './Influences';
 import { JobPanel } from './JobPanel';
 import { NameForm } from './NameForm';
 import { OwnedBy } from './PlayerName';
 import { ProjectLine } from './Projects';
+import { UnitList } from './UnitList';
 import { UnitTransfer } from './UnitTransfer';
 import { CapitalConvoys, WarehouseDetails } from './WarehouseDetails';
 
@@ -52,6 +54,7 @@ export function BuildingDetails({
 }) {
   const { clock } = game;
   const own = building.ownerId === playerId;
+  const overheard = own ? undefined : game.intelligence.garrisons[building.id];
   return (
     <>
       <p className="terrain-name amount">
@@ -73,6 +76,12 @@ export function BuildingDetails({
       )}
       {owned?.status === 'active' && clock && (
         <ActiveBuilding building={owned} game={game} clock={clock} onShowArmy={onShowArmy} />
+      )}
+      {overheard && (
+        <>
+          <h3>Inside, as your radio tower hears it</h3>
+          <UnitList units={overheard} />
+        </>
       )}
       {!own && <AttackBuilding building={building} game={game} />}
     </>
@@ -97,14 +106,16 @@ function ActiveBuilding({
   const { units } = contentsNow(building, 0);
   return (
     <>
+      <Influences building={building} clock={clock} />
       {building.production && (
         <>
           <CropChoice building={building} game={game} />
           <Storage building={building} clock={clock} collect={collect} />
         </>
       )}
-      {definition?.storage && <WarehouseDetails building={building} game={game} />}
-      {(definition?.effects || definition?.storage) && (
+      {definition?.storage && <WarehouseDetails building={building} game={game} clock={clock} />}
+      <Exhibition building={building} game={game} />
+      {(definition?.effects || definition?.storage || definition?.exhibits) && (
         <>
           <NameForm
             key={building.name}
@@ -118,7 +129,7 @@ function ActiveBuilding({
       {definition?.effects && (
         <>
           <CapitalRegion capital={building} game={game} />
-          <CapitalConvoys capital={building} game={game} />
+          <CapitalConvoys capital={building} game={game} clock={clock} />
         </>
       )}
       {definition?.housesBuilders && !isStopped(building) && (
@@ -156,7 +167,7 @@ function ActiveBuilding({
       ) : (
         totalOf(units) > 0 && (
           <>
-            <h3>Finished units</h3>
+            <h3>{definition?.recovers ? 'Recovered' : 'Finished units'}</h3>
             <UnitTransfer building={building} units={units} game={game} />
           </>
         )

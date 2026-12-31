@@ -194,6 +194,9 @@ function effectText(definition: ResearchDefinition): string {
       `Armies carry ${definition.supplyCapacityPercent}% more supplies`,
     definition.digInMinutes &&
       `Dig in after ${definition.digInMinutes} minutes, not ${digInNormally}`,
+    definition.convoySpeedPercent && `+${definition.convoySpeedPercent}% convoy speed`,
+    definition.recoveryPercent &&
+      `Hospitals save ${definition.recoveryPercent}% more of your lost soldiers`,
     unlocks.length > 0 && `Unlocks: ${unlocks.join(', ')}`,
   ]
     .filter(Boolean)

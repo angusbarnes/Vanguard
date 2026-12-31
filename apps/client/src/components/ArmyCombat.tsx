@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isMoving, SUPPLY_RESOURCES } from '@vanguard/game-engine';
+import { isMoving, plunderCapacity, SUPPLY_RESOURCES } from '@vanguard/game-engine';
 import type { Army, ArmyStance, AssetBalances } from '@vanguard/shared';
 import { legOf } from '../game/armies';
 import { assetName, definitions } from '../game/definitions';
@@ -65,7 +65,8 @@ export function Stance({ army, game }: Pick<Props, 'army' | 'game'>) {
 /** Whether it raids convoys that pass by. */
 export function Raiding({ army, game }: Pick<Props, 'army' | 'game'>) {
   const { busy, error, run } = useCommand();
-  const { raidRange, plunderPerUnit } = definitions.config.convoy;
+  const { raidRange } = definitions.config.convoy;
+  const capacity = plunderCapacity({ registry: definitions }, { units: army.units ?? {} });
   return (
     <>
       <label className="check-line">
@@ -82,8 +83,8 @@ export function Raiding({ army, game }: Pick<Props, 'army' | 'game'>) {
       </label>
       {army.raiding && (
         <p className="muted">
-          It takes up to {(army.size * plunderPerUnit).toLocaleString()} goods from each, and sends
-          them to your nearest store.
+          It takes up to {capacity.toLocaleString()} goods from each, and sends them to your nearest
+          store.
         </p>
       )}
       {error && <p className="form-error">{error}</p>}

@@ -149,6 +149,15 @@ const foodPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillTriangle(ox + 3, 7, ox + 8, 14, ox + 7, 12, hex('#93c26b'));
     c.fillTriangle(ox + 13, 7, ox + 8, 14, ox + 9, 12, hex('#93c26b'));
   },
+  honey: (c, ox) => {
+    // A jar with a label.
+    c.fillRect(ox + 3, 4, 10, 11, hex('#1b1a12'));
+    c.fillRect(ox + 4, 5, 8, 9, hex('#e89a1c'));
+    c.fillRect(ox + 5, 6, 2, 7, hex('#ffcf5a'));
+    c.fillRect(ox + 4, 1, 8, 3, hex('#1b1a12'));
+    c.fillRect(ox + 5, 2, 6, 2, hex('#c4513c'));
+    c.fillRect(ox + 6, 8, 5, 4, hex('#f1ecdc'));
+  },
   sunflowers: (c, ox) => {
     c.fillCircle(ox + 8, 8, 6, hex('#4f7f45'));
     for (const [x, y] of [
@@ -442,6 +451,20 @@ const unitPainters: Record<string, IconPainter> = {
     c.fillRect(ox + 11, 3, 2, 10, hex('#4a2f1a'));
     c.set(ox + 8, 6, INK);
   },
+  inflatable_tank: (c, ox) => {
+    // Rounder than it should be, with a valve and patches.
+    c.fillRect(ox, 9, 16, 6, INK);
+    c.fillCircle(ox + 4, 12, 3, hex('#a9bd84'));
+    c.fillCircle(ox + 8, 12, 3, hex('#a9bd84'));
+    c.fillCircle(ox + 12, 12, 3, hex('#a9bd84'));
+    c.fillCircle(ox + 7, 6, 5, INK);
+    c.fillCircle(ox + 7, 6, 4, hex('#bccf98'));
+    c.fillRect(ox + 11, 5, 5, 3, INK);
+    c.fillRect(ox + 11, 6, 4, 1, hex('#bccf98'));
+    c.fillCircle(ox + 6, 5, 1.5, hex('#e4efca'));
+    c.fillRect(ox + 8, 7, 2, 2, hex('#e8842c'));
+    c.fillRect(ox + 1, 8, 2, 2, hex('#c4513c'));
+  },
   tank: (c, ox) => {
     c.fillRect(ox, 9, 16, 6, INK);
     c.fillRect(ox + 1, 10, 14, 2, hex('#6d7a56'));
@@ -607,6 +630,172 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 19, 23, 11, 3, hex('#c8955a'));
     c.fillRect(ox + 24, 12, 1, 11, hex('#2b2620'));
     c.fillTriangle(ox + 25, 13, ox + 30, 20, ox + 25, 21, hex('#f1ecdc'));
+  },
+  apiary: (c, ox) => {
+    // Three hives between flowers, and bees.
+    c.fillRect(ox + 1, 20, 30, 10, hex('#7fae5b'));
+    for (const [x, y] of [
+      [3, 14],
+      [12, 11],
+      [21, 14],
+    ] as const) {
+      c.fillRect(ox + x, y, 9, 13, hex('#2b2620'));
+      c.fillRect(ox + x + 1, y + 1, 7, 5, hex('#f2d98a'));
+      c.fillRect(ox + x + 1, y + 7, 7, 5, hex('#e0b45a'));
+      c.fillRect(ox + x - 1, y - 2, 11, 3, hex('#8a97a0'));
+      c.fillRect(ox + x + 3, y + 10, 3, 1, hex('#2b2620'));
+    }
+    for (const [x, y] of [
+      [6, 6],
+      [17, 3],
+      [26, 8],
+      [22, 5],
+    ] as const) {
+      c.fillRect(ox + x, y, 3, 2, hex('#ffd23c'));
+      c.set(ox + x + 1, y, hex('#1b1a12'));
+      c.set(ox + x + 1, y - 1, hex('#eeeeee'));
+    }
+    for (const [x, colour] of [
+      [4, '#c4513c'],
+      [11, '#f4f0e6'],
+      [19, '#b86ac9'],
+      [27, '#c4513c'],
+    ] as const) {
+      c.fillRect(ox + x, 28, 2, 2, hex(colour));
+    }
+  },
+  power_station: (c, ox) => {
+    // A hall with two chimneys and a flash.
+    for (const x of [18, 25]) {
+      c.fillRect(ox + x, 5, 5, 20, hex('#2b2620'));
+      c.fillRect(ox + x + 1, 6, 3, 19, hex('#a35240'));
+      c.fillRect(ox + x + 1, 8, 3, 2, hex('#f1ecdc'));
+      c.fillCircle(ox + x + 3, 2, 2.5, hex('#d8d8d8', 190));
+    }
+    c.fillRect(ox + 1, 14, 30, 15, hex('#2b2620'));
+    c.fillRect(ox + 2, 15, 28, 13, hex('#7a8085'));
+    c.fillRect(ox + 2, 15, 28, 2, hex('#a4abb0'));
+    for (const x of [18, 22, 26]) c.fillRect(ox + x, 20, 2, 5, hex('#f7c331'));
+    c.fillTriangle(ox + 11, 17, ox + 5, 23, ox + 10, 23, hex('#ffd23c'));
+    c.fillTriangle(ox + 8, 27, ox + 14, 21, ox + 9, 21, hex('#ffd23c'));
+  },
+  railway_station: (c, ox) => {
+    // A station with a clock behind its track.
+    c.fillRect(ox + 3, 11, 26, 12, hex('#2b2620'));
+    c.fillRect(ox + 4, 12, 24, 10, hex('#c98a5c'));
+    c.fillTriangle(ox + 1, 12, ox + 16, 5, ox + 31, 12, hex('#46523a'));
+    c.fillCircle(ox + 16, 9, 4, hex('#2b2620'));
+    c.fillCircle(ox + 16, 9, 3, hex('#f1ecdc'));
+    c.fillRect(ox + 16, 7, 1, 3, hex('#2b2620'));
+    c.fillRect(ox + 16, 9, 2, 1, hex('#2b2620'));
+    c.fillRect(ox + 13, 15, 6, 7, hex('#4a2f1a'));
+    for (const x of [6, 23]) c.fillRect(ox + x, 15, 4, 4, hex('#5b86a8'));
+    for (let x = 1; x < 31; x += 4) c.fillRect(ox + x, 24, 2, 6, hex('#5a3620'));
+    for (const y of [25, 28]) c.fillRect(ox, y, 32, 1, hex('#b9c0c6'));
+  },
+  customs_house: (c, ox) => {
+    // An office with a barrier across the road.
+    c.fillRect(ox + 2, 9, 16, 16, hex('#2b2620'));
+    c.fillRect(ox + 3, 10, 14, 14, hex('#e0cfa6'));
+    c.fillTriangle(ox, 10, ox + 10, 3, ox + 20, 10, hex('#3d5a80'));
+    c.fillRect(ox + 5, 13, 4, 4, hex('#5b86a8'));
+    c.fillRect(ox + 11, 14, 4, 10, hex('#4a2f1a'));
+    c.fillRect(ox, 25, 32, 5, hex('#8a8580'));
+    c.fillRect(ox + 19, 18, 3, 10, hex('#2b2620'));
+    for (let i = 0; i < 6; i++) {
+      c.fillRect(ox + 20 + i * 2, 17 - i, 2, 3, hex(i % 2 === 0 ? '#c4513c' : '#f1ecdc'));
+    }
+  },
+  museum: (c, ox) => {
+    // A dome between two wings, with banners.
+    c.fillCircle(ox + 16, 11, 8, hex('#2b2620'));
+    c.fillCircle(ox + 16, 11, 7, hex('#6fa08c'));
+    c.fillRect(ox + 15, 1, 2, 4, hex('#d9b45a'));
+    c.fillRect(ox + 1, 13, 30, 16, hex('#2b2620'));
+    c.fillRect(ox + 2, 14, 28, 14, hex('#e8e2d0'));
+    c.fillRect(ox + 2, 14, 28, 2, hex('#c9bfa8'));
+    for (const x of [11, 15, 19]) c.fillRect(ox + x, 17, 2, 9, hex('#a89f88'));
+    for (const x of [4, 24]) {
+      c.fillRect(ox + x, 17, 4, 7, hex('#c4513c'));
+      c.fillRect(ox + x + 1, 19, 2, 2, hex('#f2c94c'));
+    }
+    c.fillRect(ox + 9, 26, 14, 2, hex('#a89f88'));
+  },
+  field_hospital: (c, ox) => {
+    // A white tent with a red cross.
+    c.fillTriangle(ox, 28, ox + 16, 4, ox + 32, 28, hex('#2b2620'));
+    c.fillTriangle(ox + 2, 27, ox + 16, 6, ox + 30, 27, hex('#f4f0e6'));
+    c.fillTriangle(ox + 16, 6, ox + 30, 27, ox + 20, 27, hex('#d5d0c2'));
+    c.fillRect(ox + 1, 27, 30, 2, hex('#2b2620'));
+    c.fillRect(ox + 14, 12, 4, 10, hex('#c4302b'));
+    c.fillRect(ox + 11, 15, 10, 4, hex('#c4302b'));
+    c.fillTriangle(ox + 13, 27, ox + 16, 23, ox + 19, 27, hex('#4a3424'));
+  },
+  scrapyard: (c, ox) => {
+    // A heap of metal under a crane, behind a fence.
+    c.fillCircle(ox + 11, 21, 9, hex('#2b2620'));
+    c.fillCircle(ox + 11, 21, 8, hex('#7a7570'));
+    for (const [x, y, colour] of [
+      [5, 21, '#a35240'],
+      [10, 18, '#9aa3ad'],
+      [14, 22, '#d97a3a'],
+      [8, 24, '#4a4f55'],
+    ] as const) {
+      c.fillRect(ox + x, y, 4, 3, hex(colour));
+    }
+    c.fillRect(ox + 25, 4, 3, 25, hex('#2b2620'));
+    c.fillRect(ox + 11, 4, 17, 3, hex('#d9a441'));
+    c.fillRect(ox + 12, 7, 1, 6, hex('#2b2620'));
+    c.fillRect(ox + 10, 12, 5, 3, hex('#c4302b'));
+    c.fillRect(ox + 23, 21, 7, 8, hex('#d9a441'));
+    c.fillRect(ox + 24, 22, 3, 3, hex('#5b86a8'));
+    c.fillRect(ox + 1, 28, 30, 2, hex('#5a3620'));
+  },
+  radio_tower: (c, ox) => {
+    // A mast with waves, and a hut at its foot.
+    for (let y = 6; y < 28; y++) {
+      const half = Math.floor((y - 4) / 4);
+      c.fillRect(ox + 14 - half, y, 2, 1, hex('#2b2620'));
+      c.fillRect(ox + 15 + half, y, 2, 1, hex('#2b2620'));
+      if (y % 5 === 0) c.fillRect(ox + 14 - half, y, 2 * half + 3, 1, hex('#c4513c'));
+    }
+    c.fillCircle(ox + 15.5, 5, 2, hex('#c4302b'));
+    for (const [d, h] of [
+      [5, 4],
+      [9, 8],
+    ] as const) {
+      c.fillRect(ox + 15 - d, 5 - h / 2, 1, h, hex('#f1ecdc'));
+      c.fillRect(ox + 15 + d, 5 - h / 2, 1, h, hex('#f1ecdc'));
+    }
+    c.fillRect(ox + 19, 21, 11, 8, hex('#2b2620'));
+    c.fillRect(ox + 20, 22, 9, 6, hex('#8a97a0'));
+    c.fillRect(ox + 23, 24, 3, 4, hex('#4a3424'));
+  },
+  film_studio: (c, ox) => {
+    // A round hall with a clapperboard on it.
+    c.fillCircle(ox + 16, 16, 14, hex('#2b2620'));
+    c.fillCircle(ox + 16, 16, 13, hex('#b9a58a'));
+    c.fillRect(ox + 2, 16, 28, 14, hex('#2b2620'));
+    c.fillRect(ox + 3, 16, 26, 13, hex('#b9a58a'));
+    c.fillRect(ox + 8, 14, 16, 12, hex('#1b1a12'));
+    for (let i = 0; i < 4; i++) c.fillRect(ox + 8 + i * 4, 11, 2, 3, hex('#1b1a12'));
+    for (let i = 0; i < 4; i++) c.fillRect(ox + 10 + i * 4, 11, 2, 3, hex('#f1ecdc'));
+    c.fillTriangle(ox + 13, 16, ox + 13, 24, ox + 20, 20, hex('#f2c94c'));
+  },
+  clock_tower: (c, ox) => {
+    // As tall as the tile, with a golden face.
+    c.fillRect(ox + 9, 8, 14, 23, hex('#2b2620'));
+    c.fillRect(ox + 10, 9, 12, 21, hex('#d8c9a0'));
+    c.fillTriangle(ox + 8, 8, ox + 16, 0, ox + 24, 8, hex('#3d5a80'));
+    c.fillCircle(ox + 16, 14, 5.5, hex('#2b2620'));
+    c.fillCircle(ox + 16, 14, 4.5, hex('#f7e7b0'));
+    c.fillRect(ox + 16, 11, 1, 4, hex('#2b2620'));
+    c.fillRect(ox + 16, 14, 3, 1, hex('#2b2620'));
+    for (const y of [21, 25]) {
+      for (const x of [12, 18]) c.fillRect(ox + x, y, 2, 3, hex('#4a3424'));
+    }
+    c.fillRect(ox + 6, 28, 20, 3, hex('#2b2620'));
+    c.fillRect(ox + 7, 29, 18, 1, hex('#a89f88'));
   },
   warehouse: (c, ox) => {
     // A wide hall with a rolling door, and crates in front of it.

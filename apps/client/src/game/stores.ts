@@ -1,11 +1,20 @@
 import {
+  convoySpeed,
   distanceBetween,
   isWithinRadius,
+  researchEffects,
   splitContents,
+  tileCentre,
   travelTime,
   warehousesAround,
 } from '@vanguard/game-engine';
-import type { AssetAmounts, AssetBalances, OwnedBuilding } from '@vanguard/shared';
+import type {
+  AssetAmounts,
+  AssetBalances,
+  OwnedBuilding,
+  ResearchResponse,
+} from '@vanguard/shared';
+import { auraSiteOf } from './abilities';
 import { buildingName, definitions } from './definitions';
 
 /** Where the player keeps goods: the main inventory, and every warehouse (spec 8.9). */
@@ -86,6 +95,26 @@ export const isServedBy = (capital: OwnedBuilding, place: { x: number; y: number
     definitions.buildings.get(capital.buildingType)?.effects?.collectionRadius ?? 0,
   );
 
-/** How long a convoy takes from one building to another, in game time (ms). */
-export const convoyTime = (from: { x: number; y: number }, to: { x: number; y: number }): number =>
-  travelTime(distanceBetween(from, to), definitions.config.convoy.speed);
+/** How long a convoy takes from one own building to another if it leaves now, in game time (ms). */
+export function convoyTime(
+  {
+    ownBuildings,
+    research,
+  }: { ownBuildings: readonly OwnedBuilding[]; research: ResearchResponse | null },
+  from: OwnedBuilding,
+  to: OwnedBuilding,
+  now: number,
+): number {
+  const completed = (research?.completed ?? []).map((c) => ({
+    researchId: c.researchId,
+    completedAt: Date.parse(c.completedAt),
+  }));
+  const speed = convoySpeed(
+    definitions,
+    ownBuildings.map(auraSiteOf),
+    [tileCentre(from), tileCentre(to)],
+    researchEffects(definitions, completed, now).convoySpeedPercent,
+    now,
+  );
+  return travelTime(distanceBetween(from, to), speed);
+}

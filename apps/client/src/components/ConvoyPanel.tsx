@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GameClock } from '@vanguard/game-engine';
+import { plunderCapacity, type GameClock } from '@vanguard/game-engine';
 import type { Convoy } from '@vanguard/shared';
 import { ownArmies } from '../game/armies';
 import { definitions } from '../game/definitions';
@@ -25,6 +25,7 @@ export function ConvoyPanel({
   onClose: () => void;
 }) {
   const own = convoy.ownerId === playerId;
+  const overheard = own ? undefined : game.intelligence.convoys[convoy.id];
   const safeFor = Date.parse(convoy.raidableFrom) - useGameTime(clock);
   return (
     <aside className="inspector" aria-label="Selected convoy">
@@ -44,8 +45,9 @@ export function ConvoyPanel({
         <ConvoyStatus convoy={convoy} game={game} clock={clock} />
       </p>
       <p>
-        Carries <ConvoyLoad convoy={convoy} />
+        Carries <ConvoyLoad convoy={overheard ? { ...convoy, goods: overheard } : convoy} />
       </p>
+      {overheard && <p className="muted">Your radio tower has overheard what it carries.</p>}
       {safeFor > 0 && (
         <p className="muted">Cannot be raided for {formatDuration(safeFor)}, after the last raid</p>
       )}
@@ -69,7 +71,8 @@ function Raid({ convoy, game }: { convoy: Convoy; game: GameState }) {
   const chosen = (free.find(({ army }) => army.id === chosenId) ?? free[0])?.army;
   if (!chosen) return <p className="muted">You need an army to raid it.</p>;
   const ordered = chosen.raidingConvoyId === convoy.id;
-  const { plunderPerUnit, speed } = definitions.config.convoy;
+  const { speed } = definitions.config.convoy;
+  const capacity = plunderCapacity({ registry: definitions }, { units: chosen.units ?? {} });
   return (
     <>
       <h3>Raid</h3>
@@ -93,8 +96,8 @@ function Raid({ convoy, game }: { convoy: Convoy; game: GameState }) {
         </button>
       </div>
       <p className="muted">
-        It can carry off {(chosen.size * plunderPerUnit).toLocaleString()} goods, which then travel
-        to your nearest store. Convoys go {speed} tiles an hour.
+        It can carry off {capacity.toLocaleString()} goods, which then travel to your nearest store.
+        Convoys go {speed} tiles an hour.
       </p>
       {error && <p className="form-error">{error}</p>}
     </>

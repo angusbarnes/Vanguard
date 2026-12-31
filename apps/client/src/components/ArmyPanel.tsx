@@ -48,6 +48,7 @@ export function ArmyPanel(props: ArmyPanelProps) {
   const { army, game, clock, playerId, onShowBattle, onClose } = props;
   const { battleId } = army;
   const own = army.ownerId === playerId;
+  const overheard = own ? undefined : game.intelligence.armies[army.id];
   return (
     <aside className="inspector" aria-label="Selected army">
       <header className="panel-header">
@@ -71,6 +72,12 @@ export function ArmyPanel(props: ArmyPanelProps) {
         <button type="button" onClick={() => onShowBattle(battleId)}>
           Show the battle
         </button>
+      )}
+      {overheard && (
+        <>
+          <h3>As your radio tower hears it</h3>
+          <UnitList units={overheard} />
+        </>
       )}
       {army.units ? (
         <OwnArmy {...props} units={army.units} />

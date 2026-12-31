@@ -2,6 +2,7 @@ import type {
   BuildingCommandResponse,
   ConvoyListResponse,
   ConvoyResponse,
+  IntelligenceResponse,
   MarketOrderRequest,
   MarketOrderResponse,
   MarketResponse,
@@ -24,6 +25,9 @@ export const moveStock = (warehouseId: string, request: MoveStockRequest) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${warehouseId}/stock`, request);
 
 export const fetchConvoys = () => apiRequest<ConvoyListResponse>('GET', '/api/convoys');
+
+/** What the player's radio towers know about others right now. */
+export const fetchIntelligence = () => apiRequest<IntelligenceResponse>('GET', '/api/intelligence');
 
 export const sendConvoy = (request: SendConvoyRequest) =>
   apiRequest<ConvoyResponse>('POST', '/api/convoys', request);

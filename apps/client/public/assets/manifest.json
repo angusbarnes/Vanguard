@@ -30,7 +30,8 @@
       "fish": 7,
       "wheat": 8,
       "corn": 9,
-      "sunflowers": 10
+      "sunflowers": 10,
+      "honey": 11
     }
   },
   "items": {
@@ -64,7 +65,8 @@
       "engineers": 5,
       "armoured_car": 6,
       "field_artillery": 7,
-      "siege_howitzer": 8
+      "siege_howitzer": 8,
+      "inflatable_tank": 9
     }
   },
   "buildings": {
@@ -92,7 +94,17 @@
       "cow_farm": 17,
       "fishery": 18,
       "warehouse": 19,
-      "trading_post": 20
+      "trading_post": 20,
+      "apiary": 21,
+      "power_station": 22,
+      "railway_station": 23,
+      "customs_house": 24,
+      "museum": 25,
+      "field_hospital": 26,
+      "scrapyard": 27,
+      "radio_tower": 28,
+      "film_studio": 29,
+      "clock_tower": 30
     }
   },
   "armies": {
