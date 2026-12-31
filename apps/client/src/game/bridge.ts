@@ -25,6 +25,7 @@ export interface MapBuilding extends TileCoordinate {
   buildingType: string;
   name: string | null;
   ownerId: string;
+  own: boolean;
   /** Of its owner, as 0xRRGGBB. */
   colour: number;
   underConstruction: boolean;
@@ -78,6 +79,49 @@ export interface MapGrave {
   location: MapPoint;
 }
 
+/** A place on the map that an order is for, and what of other players is there. */
+export interface MapTarget extends MapPoint {
+  armyId?: string;
+  convoyId?: string;
+  battleId?: string;
+}
+
+/**
+ * How the player pointed at a target. A mouse shows what a click will do before
+ * it happens, so `click` gives the order. A finger does not, so after `touch`
+ * the order waits for a confirmation, and so it does after dragging an army.
+ */
+export type Pointing = 'click' | 'touch' | 'drag';
+
+/** What the next click on the map is for. Null for selecting things. */
+export type MapMode =
+  | {
+      kind: 'order';
+      armyId: string;
+      /** Chosen, but not confirmed yet. */
+      target: MapTarget | null;
+    }
+  | {
+      kind: 'place';
+      buildingType: string;
+      /** One entry per tile, row by row: 1 where the building can stand. */
+      allowed: Uint8Array;
+      /** The deposits it could work; they are shown whatever the overlay setting is. */
+      resources: readonly string[];
+      /** How far it will reach, in tiles. */
+      reach: number | null;
+      tile: TileCoordinate | null;
+    }
+  | null;
+
+/** How much of the map is covered on each side, in screen pixels. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface BridgeEvents {
   /** Phaser -> React */
   'tile.hovered': TileCoordinate | null;
@@ -86,10 +130,12 @@ export interface BridgeEvents {
   'convoy.selected': string;
   /** A battle in progress, or the grave of one that is over. */
   'battle.selected': string;
-  /** While choosing a destination: where the pointer is, in tiles. */
-  'army.aimed': MapPoint | null;
-  /** The player chose a destination for the selected army. */
-  'army.targeted': MapPoint;
+  /** While giving an order: what the pointer is on. */
+  'order.aimed': MapTarget | null;
+  /** The player chose a target for an army, in order mode, by right-click or by dragging it. */
+  'order.targeted': { armyId: string; target: MapTarget; how: Pointing };
+  /** While placing a building: the player chose a tile. */
+  'place.chosen': TileCoordinate;
   'camera.zoomed': number;
   /** React -> Phaser */
   'view.showResources': boolean;
@@ -99,8 +145,11 @@ export interface BridgeEvents {
   'view.convoys': readonly MapConvoy[];
   'view.battles': readonly MapBattle[];
   'view.graves': readonly MapGrave[];
-  /** Whether the next click chooses a destination for the selected army. */
-  'view.targeting': boolean;
+  'view.mode': MapMode;
+  /** What panels cover, so that things are centred in what is left. */
+  'view.insets': Insets;
+  /** Moves to a tile, and at least this close. */
+  'view.focus': { tile: TileCoordinate; minZoom: number };
   'view.zoomStep': 1 | -1;
   'view.reset': undefined;
   'view.select': TileCoordinate | null;
@@ -127,7 +176,8 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.convoys',
   'view.battles',
   'view.graves',
-  'view.targeting',
+  'view.mode',
+  'view.insets',
 ]);
 
 export class GameBridge {

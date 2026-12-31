@@ -1,0 +1,300 @@
+import { useState, type ReactNode } from 'react';
+import { AssetIcon, GOODS_IDS } from '../components/Assets';
+import { totalOf } from '../game/contents';
+import { assetName, definitions } from '../game/definitions';
+import { formatDuration } from '../game/format';
+import { refusalOf } from '../game/placement';
+import { routeBetween, shipAlong } from '../game/shipping';
+import { storesOf, type Store } from '../game/stores';
+import { useNow, usePlay } from '../state/play';
+import { useUi } from '../state/ui';
+import { useCommand } from '../state/useCommand';
+import { Empty, Failure } from '../ui/controls';
+import { useDropTarget } from '../ui/dnd';
+import { Icon } from '../ui/Icon';
+import { Quantity } from '../ui/Quantity';
+import { Slot } from '../ui/Slot';
+
+const THERE = 'cargo';
+
+/**
+ * Sends goods from one store to another. The player only says what goes where;
+ * whether it is carried at once or needs a convoy follows from the places.
+ */
+export function ShipTab() {
+  const { game } = usePlay();
+  const { shipment, setShipment, startPlacing } = useUi();
+  const now = useNow();
+  const { busy, error, run } = useCommand();
+  const [active, setActive] = useState<string | null>(Object.keys(shipment.goods)[0] ?? null);
+  const stores = storesOf(game.balances, game.ownBuildings);
+  const from = stores.find((s) => s.id === shipment.from) ?? stores[0]!;
+  const others = stores.filter((s) => s.id !== from.id);
+  const to = others.find((s) => s.id === shipment.to) ?? others[0];
+  if (!to) {
+    const warehouse = [...definitions.buildings.values()].find((d) => d.storage);
+    const refusal = warehouse && refusalOf(warehouse, game);
+    return (
+      <Empty icon="stores">
+        You have one store, so there is nowhere to send goods. A warehouse keeps goods away from
+        your capital, collects from the buildings around it and supplies them.
+        {refusal && ` ${refusal}.`}
+        {warehouse && !refusal && (
+          <button type="button" className="btn primary" onClick={() => startPlacing(warehouse.id)}>
+            Build a {warehouse.name.toLowerCase()}
+          </button>
+        )}
+      </Empty>
+    );
+  }
+
+  const trophies = game.trophies.filter((t) => (t.buildingId ?? '') === from.id);
+  const chosenTrophies = trophies.filter((t) => shipment.trophyIds.includes(t.instanceId));
+  /** Never more than there still is. */
+  const goods = Object.fromEntries(
+    Object.entries(shipment.goods)
+      .map(([id, n]) => [id, Math.min(n, from.goods[id] ?? 0)] as const)
+      .filter(([, n]) => n > 0),
+  );
+  const size = totalOf(goods) + chosenTrophies.length;
+  const room = to.freeSpace ?? Infinity;
+  const route = routeBetween(game, from.id, to.id, now);
+  const set = (id: string, n: number) => {
+    const next = { ...goods, [id]: n };
+    if (n === 0) delete next[id];
+    setShipment({ goods: next });
+  };
+  /** As much as fits. */
+  const load = (id: string) => {
+    const others = size - (goods[id] ?? 0);
+    set(id, Math.max(0, Math.min(from.goods[id] ?? 0, room - others)));
+    setActive(id);
+  };
+  const toggleTrophy = (id: string) =>
+    setShipment({
+      trophyIds: shipment.trophyIds.includes(id)
+        ? shipment.trophyIds.filter((t) => t !== id)
+        : [...shipment.trophyIds, id],
+    });
+  const held = GOODS_IDS.filter((id) => (from.goods[id] ?? 0) > 0);
+  const activeId = active !== null && held.includes(active) ? active : null;
+
+  const send = () =>
+    run(async () => {
+      if (!route) return;
+      await shipAlong(game, route, { goods, trophyIds: chosenTrophies.map((t) => t.instanceId) });
+      setShipment({ goods: {}, trophyIds: [] });
+      setActive(null);
+      game.notify(
+        route.by === 'hand'
+          ? `Moved ${size.toLocaleString()} to ${to.name}.`
+          : `A convoy is on its way to ${to.name}.`,
+      );
+    });
+
+  return (
+    <div className="ship">
+      <div className="sides">
+        <StoreChoice
+          label="From"
+          stores={stores}
+          value={from}
+          onChange={(id) =>
+            setShipment({
+              from: id,
+              to: id === to.id ? from.id : to.id,
+              goods: {},
+              trophyIds: [],
+            })
+          }
+        />
+        <button
+          type="button"
+          className="icon-btn"
+          title="The other way round"
+          aria-label="The other way round"
+          onClick={() => setShipment({ from: to.id, to: from.id, goods: {}, trophyIds: [] })}
+        >
+          <Icon name="swap" />
+        </button>
+        <StoreChoice
+          label="To"
+          stores={others}
+          value={to}
+          onChange={(id) => setShipment({ from: from.id, to: id })}
+        />
+      </div>
+      <div className="holds">
+        <Hold
+          title="In store"
+          side={from.id}
+          onDrop={(id) => {
+            if (goods[id]) set(id, 0);
+            else if (shipment.trophyIds.includes(id)) toggleTrophy(id);
+          }}
+        >
+          {held.map((id) => {
+            const left = (from.goods[id] ?? 0) - (goods[id] ?? 0);
+            return (
+              <Slot
+                key={id}
+                id={id}
+                name={assetName(id)}
+                count={left}
+                empty={left === 0}
+                selected={id === activeId}
+                hint="Press to choose how many, or drag to take all"
+                drag={{ kind: 'goods', source: from.id }}
+                onClick={() => {
+                  if (!goods[id]) set(id, Math.min(1, room - size));
+                  setActive(id);
+                }}
+                onDoubleClick={() => load(id)}
+              />
+            );
+          })}
+          {trophies
+            .filter((t) => !chosenTrophies.includes(t))
+            .map((t) => (
+              <Slot
+                key={t.instanceId}
+                id={t.assetId}
+                name={t.battleName}
+                hint={t.summary}
+                drag={{ kind: 'trophy', source: from.id, id: t.instanceId }}
+                onClick={() => toggleTrophy(t.instanceId)}
+              />
+            ))}
+          {held.length + trophies.length === 0 && <p className="muted">There is nothing here.</p>}
+        </Hold>
+        <Hold
+          title="To send"
+          side={THERE}
+          onDrop={(id) => (from.goods[id] ? load(id) : toggleTrophy(id))}
+        >
+          {GOODS_IDS.filter((id) => goods[id]).map((id) => (
+            <Slot
+              key={id}
+              id={id}
+              name={assetName(id)}
+              count={goods[id] ?? 0}
+              selected={id === activeId}
+              drag={{ kind: 'goods', source: THERE }}
+              onClick={() => setActive(id)}
+            />
+          ))}
+          {chosenTrophies.map((t) => (
+            <Slot
+              key={t.instanceId}
+              id={t.assetId}
+              name={t.battleName}
+              hint={t.summary}
+              drag={{ kind: 'trophy', source: THERE, id: t.instanceId }}
+              onClick={() => toggleTrophy(t.instanceId)}
+            />
+          ))}
+          {size === 0 && (
+            <p className="muted">Press goods to choose how many, or drag them here.</p>
+          )}
+        </Hold>
+      </div>
+      <footer className="window-footer">
+        {activeId && (
+          <div className="amount-editor">
+            <AssetIcon id={activeId} size={32} />
+            <div>
+              <strong>{assetName(activeId)}</strong>
+              <Quantity
+                key={activeId}
+                label={assetName(activeId)}
+                value={goods[activeId] ?? 0}
+                max={from.goods[activeId] ?? 0}
+                onChange={(n) => set(activeId, n)}
+              />
+            </div>
+          </div>
+        )}
+        <div className="dialog-summary">
+          <Failure message={error} />
+          <span className="with-icon">
+            <Icon name={route?.by === 'hand' ? 'collect' : 'convoy'} size={18} />
+            {!route
+              ? 'There is no way between these stores.'
+              : route.by === 'hand'
+                ? 'Carried over at once'
+                : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
+          </span>
+          {size > room ? (
+            <span className="warn">There is only room for {room.toLocaleString()}.</span>
+          ) : (
+            to.freeSpace !== null && (
+              <span className="muted">
+                {size.toLocaleString()} of the {room.toLocaleString()} that fit
+              </span>
+            )
+          )}
+        </div>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || !route || size === 0 || size > room}
+          onClick={send}
+        >
+          {route?.by === 'hand' ? 'Move' : 'Send'} {size > 0 && size.toLocaleString()}
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+function StoreChoice({
+  label,
+  stores,
+  value,
+  onChange,
+}: {
+  label: string;
+  stores: readonly Store[];
+  value: Store;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <label className="side">
+      <small>{label}</small>
+      <select value={value.id} onChange={(e) => onChange(e.target.value)}>
+        {stores.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      <span className="muted">
+        {value.freeSpace === null ? 'No limit' : `Room for ${value.freeSpace.toLocaleString()}`}
+      </span>
+    </label>
+  );
+}
+
+function Hold({
+  title,
+  side,
+  onDrop,
+  children,
+}: {
+  title: string;
+  /** The source of what is in it. */
+  side: string;
+  onDrop: (id: string) => void;
+  children: ReactNode;
+}) {
+  const drop = useDropTarget({
+    accepts: (item) => item.kind !== 'unit' && item.source !== side,
+    onDrop: (item) => onDrop(item.id),
+  });
+  return (
+    <section className={`hold ${drop.state}`} aria-label={title} {...drop.props}>
+      <h3>{title}</h3>
+      <div className="slot-grid roomy">{children}</div>
+    </section>
+  );
+}

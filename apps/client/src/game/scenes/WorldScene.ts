@@ -7,8 +7,16 @@ import {
   type MapPoint,
 } from '@vanguard/game-engine';
 import { CONSTRUCTION_FRAME, MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
-import type { GameBridge, MapBuilding, Period, TileCoordinate } from '../bridge';
-import { CameraController } from '../camera/CameraController';
+import type {
+  GameBridge,
+  MapBuilding,
+  MapMode,
+  MapTarget,
+  Period,
+  Pointing,
+  TileCoordinate,
+} from '../bridge';
+import { CameraController, type Grab } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
 import { BattleLayer } from '../rendering/BattleLayer';
@@ -16,15 +24,22 @@ import { ConvoyLayer } from '../rendering/ConvoyLayer';
 import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
 import { NamePlates } from '../rendering/NamePlates';
+import { PlacementLayer } from '../rendering/PlacementLayer';
 
 export const REGISTRY_WORLD = 'world-map-data';
 export const REGISTRY_BRIDGE = 'game-bridge';
 
 /** Below this zoom the map is simplified: resource icons are hidden (spec 17.2). */
 const RESOURCE_ICON_MIN_ZOOM = 0.5;
+/** While placing a mine, its deposits are shown from further away. */
+const PLACING_ICON_MIN_ZOOM = 0.25;
+const BACKGROUND = '#0b1016';
+const SELECTION_COLOUR = 0xf0c052;
 
 const DEPTH = {
   terrain: 0,
+  /** Below the deposits, which show where a mine can stand. */
+  shade: 5,
   resources: 10,
   regions: 12,
   buildings: 15,
@@ -40,6 +55,7 @@ const DEPTH = {
   convoys: 37,
   armies: 40,
   battles: 50,
+  placing: 60,
 } as const;
 
 const PROGRESS_REDRAW_MS = 500;
@@ -81,9 +97,13 @@ export class WorldScene extends Phaser.Scene {
   private selectedConvoy: string | null = null;
   /** To be shown as soon as the map hears about it: it may be brand new. */
   private awaitedArmy: string | null = null;
-  private targeting = false;
-  private aim: MapPoint | null = null;
-  private showResources = true;
+  private placement!: PlacementLayer;
+  private mode: MapMode = null;
+  /** What the pointer is on, while it gives an order or drags an army. */
+  private aim: MapTarget | null = null;
+  private showResources = false;
+  /** The only deposits that are visible, while placing a building that needs one. */
+  private iconFilter = '';
   private buildings: readonly MapBuilding[] = [];
   private clock: GameClock | null = null;
   private sinceProgressDrawn = 0;
@@ -114,29 +134,37 @@ export class WorldScene extends Phaser.Scene {
     this.builderLayer = new BuilderLayer(this, manifest, DEPTH.builders);
     this.graveLayer = new GraveLayer(this, manifest, DEPTH.graves);
     this.namePlates = new NamePlates(this, this.tileSize, DEPTH.names);
+    this.placement = new PlacementLayer(this, manifest, this.world, {
+      shade: DEPTH.shade,
+      ghost: DEPTH.placing,
+    });
 
     const worldWidth = this.world.width * this.tileSize;
     const worldHeight = this.world.height * this.tileSize;
-    this.cameras.main.setBackgroundColor('#0f1511').setRoundPixels(true);
+    this.cameras.main.setBackgroundColor(BACKGROUND).setRoundPixels(true);
     this.cameraController = new CameraController(this, {
       worldWidth,
       worldHeight,
-      onClick: (p) => this.onClick(p),
+      onClick: (p, pointer) => this.onClick(p, pointer.wasTouch),
+      grab: (p, pointer) => this.grabArmy(p, pointer.wasTouch),
       onZoomChanged: (zoom) => this.onZoomChanged(zoom),
     });
     this.cameraController.reset();
     this.onZoomChanged(this.cameras.main.zoom);
 
     this.input.on(Phaser.Input.Events.POINTER_MOVE, (pointer: Phaser.Input.Pointer) => {
+      if (pointer.wasTouch) return; // A finger does not hover.
       const p = this.cameraController.pointerToWorld(pointer);
       this.setHovered(this.tileAt(p.x, p.y));
-      if (this.targeting) this.setAim(this.destinationAt(p));
+      if (this.mode?.kind === 'order' && !this.mode.target) this.setAim(this.targetAt(p));
     });
     this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
       // Right-click sends the selected army, without pressing Move first.
-      if (!pointer.rightButtonDown() || !this.armyLayer.get(this.selectedArmy)?.own) return;
-      const target = this.destinationAt(this.cameraController.pointerToWorld(pointer));
-      if (target) this.bridge.emit('army.targeted', target);
+      if (!pointer.rightButtonDown() || this.mode?.kind === 'place') return;
+      const army = this.armyLayer.get(this.selectedArmy);
+      if (army?.own) {
+        this.order(army.id, this.cameraController.pointerToWorld(pointer), 'click');
+      }
     });
     this.input.on(Phaser.Input.Events.GAME_OUT, () => this.setHovered(null));
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
@@ -167,11 +195,17 @@ export class WorldScene extends Phaser.Scene {
       }),
       this.bridge.on('view.battles', (battles) => this.battleLayer.setBattles(battles)),
       this.bridge.on('view.graves', (graves) => this.graveLayer.setGraves(graves)),
-      this.bridge.on('view.targeting', (targeting) => {
-        this.targeting = targeting;
-        this.setAim(null);
-        this.input.setDefaultCursor(targeting ? 'crosshair' : 'default');
+      this.bridge.on('view.mode', (mode) => this.setMode(mode)),
+      this.bridge.on('view.insets', (insets) => {
+        this.cameraController.setInsets(insets);
+        this.keepSelectionInView();
       }),
+      this.bridge.on('view.focus', ({ tile, minZoom }) =>
+        this.cameraController.centreOn(
+          this.tileCentre(tile),
+          Math.max(minZoom, this.cameras.main.zoom),
+        ),
+      ),
       this.bridge.on('view.selectArmy', (id) => this.showArmy(id)),
       this.bridge.on('view.selectConvoy', (id) => {
         const convoy = this.convoyLayer.get(id);
@@ -181,16 +215,13 @@ export class WorldScene extends Phaser.Scene {
       }),
       this.bridge.on('view.selectBattle', ({ id, location }) => {
         this.selectBattle(id, false);
-        this.cameraController.centreOn({
-          x: location.x * this.tileSize,
-          y: location.y * this.tileSize,
-        });
+        this.reveal(location);
       }),
       this.bridge.on('view.zoomStep', (direction) => this.cameraController.zoomStep(direction)),
       this.bridge.on('view.reset', () => this.cameraController.reset()),
       this.bridge.on('view.select', (tile) => {
         this.select(tile, false);
-        if (tile) this.cameraController.centreOn(this.tileCentre(tile));
+        if (tile) this.cameraController.reveal(this.tileCentre(tile));
       }),
     );
 
@@ -205,7 +236,11 @@ export class WorldScene extends Phaser.Scene {
     this.cameraController.update(delta);
     if (this.clock) {
       this.convoyLayer.draw(this.now(), this.selectedConvoy);
-      this.armyLayer.draw(this.now(), this.selectedArmy, this.aim);
+      this.armyLayer.draw(
+        this.now(),
+        this.selectedArmy,
+        this.aim && { ...this.aim, hostile: this.isHostile(this.aim) },
+      );
       this.builderLayer.draw(this.now(), this.clock.paused);
     }
     this.sinceProgressDrawn += delta;
@@ -249,6 +284,7 @@ export class WorldScene extends Phaser.Scene {
         const ox = single ? t / 2 : t / 4 + (i % 2) * (t / 2);
         const oy = single ? t / 2 : t / 4 + Math.floor(i / 2) * (t / 2);
         const icon = this.add.image(x * t + ox, y * t + oy, TEXTURES.resources, frame);
+        icon.setData('resource', deposit.resourceId);
         if (!single) icon.setScale(0.8);
         this.resourceLayer.add(icon);
       });
@@ -376,6 +412,7 @@ export class WorldScene extends Phaser.Scene {
   private setHovered(tile: TileCoordinate | null): void {
     if (sameTile(tile, this.hovered)) return;
     this.hovered = tile;
+    this.placement.setHovered(tile);
     this.drawBox(this.hoverBox, tile, 0xffffff, 0.6, 1);
     this.bridge.emit('tile.hovered', tile);
   }
@@ -389,10 +426,14 @@ export class WorldScene extends Phaser.Scene {
    * place, on top of a building, so clicking there again goes on to the next
    * one and finally to the tile.
    */
-  private onClick(p: MapPoint): void {
-    if (this.targeting) {
-      const target = this.destinationAt(p);
-      if (target) this.bridge.emit('army.targeted', target);
+  private onClick(p: MapPoint, touch: boolean): void {
+    if (this.mode?.kind === 'order') {
+      this.order(this.mode.armyId, p, touch ? 'touch' : 'click');
+      return;
+    }
+    if (this.mode?.kind === 'place') {
+      const tile = this.tileAt(p.x, p.y);
+      if (tile) this.bridge.emit('place.chosen', tile);
       return;
     }
     const battle = this.battleLayer.at(p);
@@ -412,6 +453,66 @@ export class WorldScene extends Phaser.Scene {
     else this.select(this.tileAt(p.x, p.y));
   }
 
+  private setMode(mode: MapMode): void {
+    this.mode = mode;
+    const placing = mode?.kind === 'place' ? mode : null;
+    this.setAim(mode?.kind === 'order' ? mode.target : null);
+    if (mode?.kind === 'order') this.selectArmy(mode.armyId, false);
+    this.placement.setPlacing(placing);
+    this.updateResourceVisibility();
+    this.input.setDefaultCursor(mode ? 'crosshair' : 'default');
+  }
+
+  private order(armyId: string, p: MapPoint, how: Pointing): void {
+    const target = this.targetAt(p);
+    if (target) this.bridge.emit('order.targeted', { armyId, target, how });
+  }
+
+  /**
+   * An own army can be dragged to where it should go. With a finger only once
+   * it is selected, so that moving the map does not send armies away.
+   */
+  private grabArmy(p: MapPoint, touch: boolean): Grab | null {
+    if (this.mode) return null;
+    const army = this.armyLayer.at(p, this.now()).find((a) => a.own);
+    if (!army || (touch && army.id !== this.selectedArmy)) return null;
+    return {
+      move: (to) => {
+        if (this.selectedArmy !== army.id) this.selectArmy(army.id);
+        this.aim = this.targetAt(to);
+      },
+      drop: (to) => {
+        this.aim = null;
+        this.order(army.id, to, 'drag');
+      },
+      cancel: () => (this.aim = null),
+    };
+  }
+
+  /** The place under a point, and what of other players is there. */
+  private targetAt(p: MapPoint): MapTarget | null {
+    const at = this.destinationAt(p);
+    if (!at) return null;
+    const now = this.now();
+    const battleId = this.battleLayer.at(p)?.id;
+    const armyId = this.armyLayer.at(p, now).find((a) => !a.own)?.id;
+    const convoyId = this.convoyLayer.at(p, now).find((c) => !c.own)?.id;
+    return {
+      ...at,
+      ...(battleId && { battleId }),
+      ...(armyId && { armyId }),
+      ...(convoyId && { convoyId }),
+    };
+  }
+
+  private isHostile(target: MapTarget): boolean {
+    const tile = this.tileAt(target.x * this.tileSize, target.y * this.tileSize);
+    return (
+      !!(target.battleId ?? target.armyId ?? target.convoyId) ||
+      this.buildings.some((b) => !b.own && sameTile(b, tile))
+    );
+  }
+
   /** In tiles. A tile with a building means its centre, so that armies can go inside. */
   private destinationAt(p: MapPoint): MapPoint | null {
     const tile = this.tileAt(p.x, p.y);
@@ -421,9 +522,9 @@ export class WorldScene extends Phaser.Scene {
     return { x: round(p.x), y: round(p.y) };
   }
 
-  private setAim(aim: MapPoint | null): void {
+  private setAim(aim: MapTarget | null): void {
     this.aim = aim;
-    this.bridge.emit('army.aimed', aim);
+    this.bridge.emit('order.aimed', aim);
   }
 
   private showArmy(id: string): void {
@@ -434,10 +535,21 @@ export class WorldScene extends Phaser.Scene {
     this.reveal(positionAt(army.leg, this.now()));
   }
 
-  /** Moves the camera only if the place is out of sight. */
+  /** Moves the camera only if the place is out of sight, or behind a panel. */
   private reveal({ x, y }: MapPoint): void {
-    const at = { x: x * this.tileSize, y: y * this.tileSize };
-    if (!this.cameras.main.worldView.contains(at.x, at.y)) this.cameraController.centreOn(at);
+    this.cameraController.reveal({ x: x * this.tileSize, y: y * this.tileSize });
+  }
+
+  /** A panel that opens must not hide what it is about. */
+  private keepSelectionInView(): void {
+    if (this.mode) return;
+    const now = this.now();
+    const moving =
+      this.armyLayer.get(this.selectedArmy) ?? this.convoyLayer.get(this.selectedConvoy);
+    const battle = this.battleLayer.get(this.selectedBattle);
+    if (moving) this.reveal(positionAt(moving.leg, now));
+    else if (battle) this.reveal(battle.location);
+    else if (this.selected) this.reveal(tileCentre(this.selected));
   }
 
   private selectArmy(id: string, notify = true): void {
@@ -471,7 +583,7 @@ export class WorldScene extends Phaser.Scene {
     this.graveLayer.select(null);
     if (sameTile(tile, this.selected) && !hadOther) return;
     this.selected = tile;
-    this.drawBox(this.selectionBox, tile, 0xd9b45a, 1, 2);
+    this.drawBox(this.selectionBox, tile, SELECTION_COLOUR, 1, 3);
     this.drawRegions();
     if (notify) this.bridge.emit('tile.selected', tile);
   }
@@ -498,7 +610,7 @@ export class WorldScene extends Phaser.Scene {
 
   private onZoomChanged(zoom: number): void {
     this.drawBox(this.hoverBox, this.hovered, 0xffffff, 0.6, 1);
-    this.drawBox(this.selectionBox, this.selected, 0xd9b45a, 1, 2);
+    this.drawBox(this.selectionBox, this.selected, SELECTION_COLOUR, 1, 3);
     this.updateResourceVisibility();
     this.drawRegions();
     this.drawFlags();
@@ -506,12 +618,22 @@ export class WorldScene extends Phaser.Scene {
     this.battleLayer.redraw();
     this.graveLayer.redraw();
     this.namePlates.onZoomChanged();
+    this.placement.redraw();
     this.bridge.emit('camera.zoomed', zoom);
   }
 
   private updateResourceVisibility(): void {
+    const { zoom } = this.cameras.main;
+    const wanted = this.mode?.kind === 'place' ? this.mode.resources : [];
+    const filter = wanted.join();
+    if (filter !== this.iconFilter) {
+      this.iconFilter = filter;
+      this.resourceLayer.iterate((icon: Phaser.GameObjects.Image) =>
+        icon.setVisible(!filter || wanted.includes(icon.getData('resource') as string)),
+      );
+    }
     this.resourceLayer.setVisible(
-      this.showResources && this.cameras.main.zoom >= RESOURCE_ICON_MIN_ZOOM,
+      filter ? zoom >= PLACING_ICON_MIN_ZOOM : this.showResources && zoom >= RESOURCE_ICON_MIN_ZOOM,
     );
   }
 

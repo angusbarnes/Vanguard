@@ -12,7 +12,7 @@ export function App() {
       return (
         <div className="splash">
           <p>Cannot reach the server.</p>
-          <button type="button" onClick={retry}>
+          <button type="button" className="btn" onClick={retry}>
             Try again
           </button>
         </div>

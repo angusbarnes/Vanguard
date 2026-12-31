@@ -25,10 +25,10 @@ export function PhaserGame({ world, bridge }: PhaserGameProps) {
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent,
-      backgroundColor: '#0f1511',
+      backgroundColor: '#0b1016',
       pixelArt: true,
       scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },
-      // Right-click on the map is reserved for future map commands (e.g. move orders).
+      // Right-click on the map sends the selected army.
       disableContextMenu: true,
       scene: [BootScene, WorldScene],
       callbacks: {

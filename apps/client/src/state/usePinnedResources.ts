@@ -12,7 +12,7 @@ export interface PinnedResources {
  * The resources a player keeps in the top bar. The server stores them, so that
  * every device shows the same; `apply` takes what it says.
  */
-export function usePinnedResources(notify: (message: string) => void) {
+export function usePinnedResources(notify: (message: string, kind: 'error') => void) {
   const [pins, setPins] = useState(DEFAULT_PINNED_RESOURCES);
   const refresh = useCallback(
     () =>
@@ -28,7 +28,7 @@ export function usePinnedResources(notify: (message: string) => void) {
         : [...pins, id].slice(-MAX_PINNED_RESOURCES); // One too many pushes out the oldest.
       setPins(next);
       savePreferences({ pinnedResources: next }).catch((e: unknown) => {
-        notify(e instanceof Error ? e.message : 'The pin was not saved.');
+        notify(e instanceof Error ? e.message : 'The pin was not saved.', 'error');
         void refresh();
       });
     },

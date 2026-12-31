@@ -5,22 +5,32 @@ export function StoreSelect({
   label,
   stores,
   value,
+  amountOf,
   onChange,
 }: {
   label: string;
   stores: readonly Store[];
   value: string;
+  /** Goods to tell the amount of, for each store. */
+  amountOf?: string;
   onChange: (id: string) => void;
 }) {
   if (stores.length < 2) return null;
+  const facts = (s: Store) =>
+    [
+      amountOf && `has ${(s.goods[amountOf] ?? 0).toLocaleString()}`,
+      s.freeSpace !== null && `room for ${s.freeSpace.toLocaleString()}`,
+    ]
+      .filter(Boolean)
+      .join(', ');
   return (
-    <label>
+    <label className="field">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {stores.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
-            {s.freeSpace !== null && `: room for ${s.freeSpace.toLocaleString()}`}
+            {facts(s) && `: ${facts(s)}`}
           </option>
         ))}
       </select>

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centreIn,
   clampToWorld,
   fitZoom,
+  freeArea,
+  isInArea,
   pinch,
   screenToWorld,
   stepZoom,
@@ -69,5 +72,21 @@ describe('camera maths', () => {
     expect(stepZoom(0.7, -1, levels)).toBe(0.5);
     expect(stepZoom(2, 1, levels)).toBe(2);
     expect(stepZoom(0.25, -1, levels)).toBe(0.25);
+  });
+
+  it('centres a point in what the panels leave free', () => {
+    const area = freeArea(cam, { top: 40, right: 300, bottom: 0, left: 100 });
+    const centred = centreIn({ ...cam, zoom: 2 }, { x: 10, y: 20 }, area);
+    const middle = { x: (100 + 500) / 2, y: (40 + 600) / 2 };
+    const found = screenToWorld(centred, middle);
+    expect(found.x).toBeCloseTo(10);
+    expect(found.y).toBeCloseTo(20);
+    expect(isInArea(centred, { x: 10, y: 20 }, area, 100)).toBe(true);
+    expect(isInArea(centred, screenToWorld(centred, { x: 600, y: 300 }), area)).toBe(false);
+  });
+
+  it('ignores panels that cover everything', () => {
+    const area = freeArea(cam, { top: 40, right: 0, bottom: 0, left: 790 });
+    expect(area).toEqual({ left: 0, right: 800, top: 40, bottom: 600 });
   });
 });

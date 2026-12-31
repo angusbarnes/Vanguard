@@ -47,4 +47,18 @@ export const formatAmounts = (amounts: Readonly<Record<string, number>>) =>
     .map(([id, n]) => `${n.toLocaleString()} ${needName(definitions, id).toLowerCase()}`)
     .join(', ');
 
+const compactFormat = new Intl.NumberFormat('en', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+  roundingMode: 'floor',
+});
+
+/** For small places: "950", "12.3K". Up to four digits are written out. Never more than there is. */
+export const formatCompact = (n: number): string =>
+  n < 10_000 ? String(Math.floor(n)) : compactFormat.format(n);
+
+/** "+12.5", "−3" */
+export const formatRate = (n: number): string =>
+  `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 1 })}`;
+
 export const minutesToMs = (minutes: number) => minutes * MINUTE_MS;

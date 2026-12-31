@@ -61,37 +61,9 @@ export function AssetIcon({
   );
 }
 
-const ASSET_ORDER = [...RESOURCE_IDS, ...ITEM_IDS];
-
-/** The player's pinned resources, in the top bar. The inventory has the full list. */
-export function ResourceBar({
-  balances,
-  pins,
-  onViewAll,
-}: {
-  balances: AssetBalances;
-  pins: readonly string[];
-  onViewAll: () => void;
-}) {
-  // A fixed order, so that the bar does not reshuffle when pins change.
-  const ids = ASSET_ORDER.filter((id) => pins.includes(id));
-  return (
-    <ul className="resource-bar" aria-label="Pinned resources">
-      {ids.map((id) => (
-        <li key={id} title={assetName(id)}>
-          <AssetIcon id={id} />
-          <span className="visually-hidden">{assetName(id)}</span>
-          {(balances[id] ?? 0).toLocaleString()}
-        </li>
-      ))}
-      <li>
-        <button type="button" className="small" onClick={onViewAll}>
-          View all
-        </button>
-      </li>
-    </ul>
-  );
-}
+/** Goods in the order they are always listed in. */
+export const GOODS_IDS: readonly string[] = [...RESOURCE_IDS, ...ITEM_IDS];
+export const UNIT_IDS: readonly string[] = [...definitions.units.keys()];
 
 /**
  * Amounts with icons. With `balances`, those the player cannot afford are

@@ -57,13 +57,13 @@ export function AuthScreen() {
     <main className="auth-screen">
       <div className="auth-card">
         <h1 className="brand">Vanguard</h1>
-        <p className="tagline">A persistent world of industry, trade and war.</p>
+        <p className="muted">A persistent world of industry, trade and war.</p>
 
         <div className="tabs" role="tablist">
           <button
             role="tab"
             aria-selected={mode === 'login'}
-            className={mode === 'login' ? 'tab active' : 'tab'}
+            className="tab"
             onClick={() => switchMode('login')}
             type="button"
           >
@@ -72,7 +72,7 @@ export function AuthScreen() {
           <button
             role="tab"
             aria-selected={mode === 'register'}
-            className={mode === 'register' ? 'tab active' : 'tab'}
+            className="tab"
             onClick={() => switchMode('register')}
             type="button"
           >
@@ -112,7 +112,7 @@ export function AuthScreen() {
             </p>
           )}
 
-          <button className="primary" type="submit" disabled={submitting}>
+          <button className="btn primary" type="submit" disabled={submitting}>
             {submitting ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
           </button>
         </form>

@@ -48,7 +48,9 @@ import { usePinnedResources, type PinnedResources } from './usePinnedResources';
 export interface Toast {
   id: number;
   message: string;
+  kind: ToastKind;
 }
+export type ToastKind = 'info' | 'error';
 
 /** Live game state for the logged-in player, plus the commands they can give. */
 export interface GameState {
@@ -89,7 +91,8 @@ export interface GameState {
   isHonored: (battle: Battle) => boolean;
   honorGrave: (battleId: string) => Promise<void>;
   toasts: readonly Toast[];
-  notify: (message: string) => void;
+  notify: (message: string, kind?: ToastKind) => void;
+  dismissToast: (id: number) => void;
   build: (request: ConstructBuildingRequest) => Promise<void>;
   collect: (buildingId: string) => Promise<void>;
   collectAll: (capitalId?: string) => Promise<void>;
@@ -217,11 +220,18 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestTrophies = useLatest();
   const latestTrades = useLatest();
 
-  const notify = useCallback((message: string) => {
-    const id = nextToastId.current++;
-    setToasts((all) => [...all.slice(-3), { id, message }]);
-    setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), TOAST_MS);
-  }, []);
+  const dismissToast = useCallback(
+    (id: number) => setToasts((all) => all.filter((t) => t.id !== id)),
+    [],
+  );
+  const notify = useCallback(
+    (message: string, kind: ToastKind = 'info') => {
+      const id = nextToastId.current++;
+      setToasts((all) => [...all.slice(-2), { id, message, kind }]);
+      setTimeout(() => dismissToast(id), TOAST_MS);
+    },
+    [dismissToast],
+  );
 
   const { pins, toggle, refresh: refreshPins, apply: applyPins } = usePinnedResources(notify);
   const pinned = useMemo(() => ({ pins, toggle }), [pins, toggle]);
@@ -573,6 +583,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     isHonored,
     toasts,
     notify,
+    dismissToast,
     ...commands,
   };
 }

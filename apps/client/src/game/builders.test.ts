@@ -16,6 +16,7 @@ function building(id: string, x: number, change: Partial<MapBuilding> = {}): Map
     buildingType: 'mine',
     name: null,
     ownerId: 'alice',
+    own: true,
     colour: 1,
     underConstruction: false,
     construction: minutes(0, 0),

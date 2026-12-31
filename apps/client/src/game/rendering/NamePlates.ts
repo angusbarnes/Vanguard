@@ -4,9 +4,11 @@ import { cssColour } from '../colours';
 
 /** Distance between the plate and the building, in screen pixels. */
 const GAP = 6;
+/** Below this zoom only capitals keep their plate, so that plates do not pile up. */
+const ALL_NAMES_MIN_ZOOM = 0.5;
 
 /**
- * Name plates above named capitals, in the colour of the owner. They keep the same size on screen at every
+ * Name plates above named buildings, in the colour of the owner. They keep the same size on screen at every
  * zoom level, so they are drawn at the inverse scale of the camera.
  */
 export class NamePlates {
@@ -32,11 +34,12 @@ export class NamePlates {
             fontSize: '13px',
             fontStyle: 'bold',
             color: cssColour(b.colour),
-            backgroundColor: 'rgba(18, 25, 20, 0.88)',
+            backgroundColor: 'rgba(17, 23, 30, 0.88)',
             padding: { x: 7, y: 3 },
           })
           .setOrigin(0.5, 1)
-          .setData('top', b.y * this.tileSize);
+          .setData('top', b.y * this.tileSize)
+          .setData('capital', b.radius !== null);
         // Text is a picture: draw it as finely as the screen can show it.
         plate.setResolution(window.devicePixelRatio);
         return plate;
@@ -46,8 +49,10 @@ export class NamePlates {
   }
 
   onZoomChanged(): void {
-    const scale = 1 / this.scene.cameras.main.zoom;
+    const { zoom } = this.scene.cameras.main;
+    const scale = 1 / zoom;
     for (const plate of this.plates) {
+      plate.setVisible(zoom >= ALL_NAMES_MIN_ZOOM || (plate.getData('capital') as boolean));
       plate.setScale(scale).setY((plate.getData('top') as number) - GAP * scale);
     }
   }

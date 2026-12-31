@@ -23,52 +23,34 @@ const hasWorking = (own: readonly OwnedBuilding[], ability: 'trading' | 'market'
 export const hasTradingPost = (own: readonly OwnedBuilding[]) => hasWorking(own, 'trading');
 export const hasBank = (own: readonly OwnedBuilding[]) => hasWorking(own, 'market');
 
-/** A first choice of where the units asked for could come from: in order, until there are enough. */
-export function suggestSources(
+/**
+ * Where units come from: out of the building the player prefers, and then out of
+ * the others in order, until there are enough.
+ */
+export function sourcesFor(
   wanted: Readonly<AssetAmounts>,
   holders: readonly OwnedBuilding[],
-): Record<string, Record<string, number>> {
+  firstId: string,
+): UnitSource[] {
   const left = { ...wanted };
-  const chosen: Record<string, Record<string, number>> = {};
-  for (const b of holders) {
+  const inOrder = [...holders].sort((a, b) => Number(b.id === firstId) - Number(a.id === firstId));
+  return inOrder.flatMap((b) => {
+    const units: Record<string, number> = {};
     for (const [id, held] of Object.entries(unitsIn(b))) {
       const taken = Math.min(held, left[id] ?? 0);
       if (taken <= 0) continue;
-      (chosen[b.id] ??= {})[id] = taken;
-      left[id]! -= taken;
+      units[id] = taken;
+      left[id] = (left[id] ?? 0) - taken;
     }
-  }
-  return chosen;
+    return Object.keys(units).length > 0 ? [{ buildingId: b.id, units }] : [];
+  });
 }
 
-/** Numbers as typed. Empty counts as none; anything that is not a whole number is invalid. */
-export type Typed = Readonly<Record<string, string>>;
-
-export function amountsOf(typed: Typed): { amounts: AssetAmounts; valid: boolean } {
-  const amounts: Record<string, number> = {};
-  let valid = true;
-  for (const [id, text] of Object.entries(typed)) {
-    if (text === '' || text === '0') continue;
-    if (/^\d+$/.test(text)) amounts[id] = Number(text);
-    else valid = false;
-  }
-  return { amounts, valid };
-}
-
-export function sourcesOf(typed: Readonly<Record<string, Typed>>): {
-  sources: UnitSource[];
-  total: AssetAmounts;
-  valid: boolean;
-} {
-  const sources: UnitSource[] = [];
-  const total: Record<string, number> = {};
-  let valid = true;
-  for (const [buildingId, texts] of Object.entries(typed)) {
-    const read = amountsOf(texts);
-    valid &&= read.valid;
-    if (Object.keys(read.amounts).length === 0) continue;
-    sources.push({ buildingId, units: read.amounts });
-    for (const [id, n] of Object.entries(read.amounts)) total[id] = (total[id] ?? 0) + n;
-  }
-  return { sources, total, valid };
-}
+/** Whether the sources do not have everything that is asked for. */
+export const missingUnits = (
+  wanted: Readonly<AssetAmounts>,
+  sources: readonly UnitSource[],
+): boolean =>
+  Object.entries(wanted).some(
+    ([id, n]) => sources.reduce((sum, s) => sum + (s.units[id] ?? 0), 0) < n,
+  );

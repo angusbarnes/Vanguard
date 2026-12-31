@@ -1,0 +1,79 @@
+import { useMemo } from 'react';
+import { AssetIcon } from '../components/Assets';
+import { formatTile } from '../game/armies';
+import type { TileCoordinate } from '../game/bridge';
+import {
+  CONSTRUCTION_POLICY_LABEL,
+  definitions,
+  terrainDefinition,
+  terrainName,
+} from '../game/definitions';
+import { placementChecker, refusalOf } from '../game/placement';
+import { usePlay } from '../state/play';
+import { useUi } from '../state/ui';
+import { Card } from '../ui/Card';
+import { Action, Group } from '../ui/controls';
+import { Icon } from '../ui/Icon';
+import { Slot } from '../ui/Slot';
+import { ArmiesHere, Deposits } from './SelectionCard';
+
+/** A tile without a building: what is there, and what could be built. */
+export function TileCard({ tile }: { tile: TileCoordinate }) {
+  const { game, world, playerId } = usePlay();
+  const { compact, deselect, open, startPlacing } = useUi();
+  const { worldBuildings, ownBuildings, research } = game;
+  const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
+  const policy = terrainDefinition(terrainId)?.constructionPolicy;
+  const deposits = world.depositsAt(tile.x, tile.y);
+
+  const possible = useMemo(() => {
+    const situation = { world, worldBuildings, ownBuildings, playerId };
+    return [...definitions.buildings.values()].filter(
+      (d) =>
+        refusalOf(d, { worldBuildings, ownBuildings, research }) === null &&
+        placementChecker(d, situation)(tile).refusal === null,
+    );
+  }, [world, worldBuildings, ownBuildings, research, playerId, tile]);
+  const canPay = (id: string) =>
+    game.freeConstructions.includes(id) ||
+    Object.entries(definitions.buildings.get(id)?.construction.cost ?? {}).every(
+      ([good, n]) => (game.purse[good] ?? 0) >= n,
+    );
+
+  return (
+    <Card
+      label="Selected tile"
+      compact={compact}
+      picture={
+        deposits[0] ? <AssetIcon id={deposits[0].resourceId} size={32} /> : <Icon name="target" />
+      }
+      title={`${terrainName(terrainId)} ${formatTile(tile)}`}
+      subtitle={policy && CONSTRUCTION_POLICY_LABEL[policy]}
+      onClose={deselect}
+      actions={
+        policy !== 'none' && (
+          <Action icon="build" label="All buildings" onClick={() => open('build')} />
+        )
+      }
+    >
+      <ArmiesHere tile={tile} />
+      <Deposits tile={tile} />
+      {possible.length > 0 && (
+        <Group title="Build here">
+          <div className="slot-grid">
+            {possible.map((d) => (
+              <Slot
+                key={d.id}
+                id={d.id}
+                name={d.name}
+                empty={!canPay(d.id)}
+                hint={d.description}
+                onClick={() => startPlacing(d.id, tile)}
+              />
+            ))}
+          </div>
+        </Group>
+      )}
+    </Card>
+  );
+}

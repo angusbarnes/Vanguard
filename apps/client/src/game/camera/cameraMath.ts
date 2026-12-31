@@ -88,6 +88,56 @@ export function fitZoom(
   return Math.min(cam.width / worldWidth, cam.height / worldHeight) * margin;
 }
 
+/** The part of the viewport that no panel covers. */
+export interface FreeArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * What is left of the viewport inside the insets. Panels that leave (almost)
+ * nothing are ignored in that direction.
+ */
+export function freeArea(
+  cam: Pick<CameraState, 'width' | 'height'>,
+  insets: { top: number; right: number; bottom: number; left: number },
+  minimum = 80,
+): FreeArea {
+  const wide = cam.width - insets.left - insets.right >= minimum;
+  const high = cam.height - insets.top - insets.bottom >= minimum;
+  return {
+    left: wide ? insets.left : 0,
+    right: cam.width - (wide ? insets.right : 0),
+    top: high ? insets.top : 0,
+    bottom: cam.height - (high ? insets.bottom : 0),
+  };
+}
+
+/** Scrolls so that a world point is in the middle of the free area. */
+export function centreIn(cam: CameraState, world: Point, area: FreeArea): CameraState {
+  const dx = (area.left + area.right - cam.width) / 2 / cam.zoom;
+  const dy = (area.top + area.bottom - cam.height) / 2 / cam.zoom;
+  return {
+    ...cam,
+    scrollX: world.x - dx - cam.width / 2,
+    scrollY: world.y - dy - cam.height / 2,
+  };
+}
+
+/** Whether a world point is on screen, clear of the panels and at least `margin` px from their edge. */
+export function isInArea(cam: CameraState, world: Point, area: FreeArea, margin = 0): boolean {
+  const x = cam.width / 2 + (world.x - cam.scrollX - cam.width / 2) * cam.zoom;
+  const y = cam.height / 2 + (world.y - cam.scrollY - cam.height / 2) * cam.zoom;
+  return (
+    x >= area.left + margin &&
+    x <= area.right - margin &&
+    y >= area.top + margin &&
+    y <= area.bottom - margin
+  );
+}
+
 /** Next zoom level from a fixed ladder (for +/- buttons and keys). */
 export function stepZoom(current: number, direction: 1 | -1, levels: readonly number[]): number {
   if (direction > 0)

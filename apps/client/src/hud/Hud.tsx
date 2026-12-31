@@ -1,0 +1,200 @@
+import { useId, useState } from 'react';
+import type { CurrentPlayer } from '@vanguard/shared';
+import { updateClock } from '../api/game';
+import { AssetIcon, GOODS_IDS } from '../components/Assets';
+import { PlayerMark } from '../components/PlayerName';
+import { contentsNow, totalOf } from '../game/contents';
+import { assetName } from '../game/definitions';
+import { formatCompact, formatDuration, formatGameDay } from '../game/format';
+import { builderStatus } from '../game/projects';
+import { isWarehouse } from '../game/stores';
+import { useAuth } from '../state/auth';
+import { useAct, useNow, usePlay } from '../state/play';
+import { useUi } from '../state/ui';
+import { Icon } from '../ui/Icon';
+
+const SPEEDS = [1, 10, 60, 600, 3600];
+const CONNECTION = { connecting: 'Connecting…', disconnected: 'No connection' } as const;
+
+/** The top of the screen: what the player has, what can be collected, and the time. */
+export function Hud({ player }: { player: CurrentPlayer }) {
+  const { game } = usePlay();
+  const { connection } = game;
+  return (
+    <header className="hud" data-edge="top">
+      <Pinned />
+      <Builders />
+      <span className="spacer" />
+      {connection !== 'connected' && (
+        <span className={`pill ${connection}`} role="status">
+          {CONNECTION[connection]}
+        </span>
+      )}
+      <CollectAll />
+      <GameDay />
+      <PlayerMenu player={player} />
+    </header>
+  );
+}
+
+function Pinned() {
+  const { game } = usePlay();
+  const { showItem } = useUi();
+  // A fixed order, so that the bar does not reshuffle when pins change.
+  const ids = GOODS_IDS.filter((id) => game.pinned.pins.includes(id));
+  return (
+    <div className="hud-goods" aria-label="Pinned goods" role="group">
+      {ids.map((id) => {
+        const main = game.balances[id] ?? 0;
+        const stored = (game.purse[id] ?? 0) - main;
+        return (
+          <button
+            key={id}
+            type="button"
+            className="hud-chip"
+            title={`${assetName(id)}: ${main.toLocaleString()}${stored > 0 ? `, and ${stored.toLocaleString()} in warehouses` : ''}`}
+            onClick={() => showItem(id)}
+          >
+            <AssetIcon id={id} />
+            <span className="visually-hidden">{assetName(id)}</span>
+            {formatCompact(main)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Builders() {
+  const { game } = usePlay();
+  const { open } = useUi();
+  const { builders, busy, waiting } = builderStatus(game.ownBuildings, useNow());
+  return (
+    <button
+      type="button"
+      className={busy < builders ? 'hud-chip idle' : 'hud-chip'}
+      title={`${busy} of ${builders} builders at work${waiting > 0 ? `, ${waiting} projects waiting` : ''}`}
+      onClick={() => open('build')}
+    >
+      <Icon name="build" size={16} />
+      <span className="visually-hidden">Builders at work</span>
+      {busy}/{builders}
+      {waiting > 0 && <small>+{waiting}</small>}
+    </button>
+  );
+}
+
+function CollectAll() {
+  const { game } = usePlay();
+  const now = useNow();
+  const { busy, act } = useAct();
+  const waiting = game.ownBuildings
+    .filter((b) => b.status === 'active' && !isWarehouse(b))
+    .reduce((sum, b) => sum + totalOf(contentsNow(b, now).goods), 0);
+  if (waiting === 0) return null;
+  return (
+    <button
+      type="button"
+      className="hud-chip collect"
+      disabled={busy}
+      title={`Collect ${waiting.toLocaleString()} goods from all your buildings`}
+      onClick={() => act(() => game.collectAll())}
+    >
+      <Icon name="collect" size={18} />
+      <span className="visually-hidden">Collect all</span>
+      {formatCompact(waiting)}
+    </button>
+  );
+}
+
+/** Day and time of the world. */
+function GameDay() {
+  const { game, clock } = usePlay();
+  const now = useNow();
+  const start = game.timeline?.points[0]?.gameTime;
+  return (
+    <span className="hud-day" title="Game time">
+      {start !== undefined && <time>{formatGameDay(start, now)}</time>}
+      {clock.paused ? (
+        <span className="tag warn">Paused</span>
+      ) : (
+        clock.speedMultiplier !== 1 && <span className="tag">{clock.speedMultiplier}×</span>
+      )}
+    </span>
+  );
+}
+
+function PlayerMenu({ player }: { player: CurrentPlayer }) {
+  const id = useId();
+  const { logout } = useAuth();
+  const { game, world } = usePlay();
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <>
+      <button type="button" className="hud-chip player" popoverTarget={id}>
+        <PlayerMark colour={player.colour} />
+        <span className="player-label">{player.displayName}</span>
+        <Icon name="down" size={14} />
+      </button>
+      <div id={id} popover="auto" className="menu">
+        <h2>{player.displayName}</h2>
+        <p className="muted">
+          {world.summary.name}
+          {game.connection === 'connected' && ', connected'}
+        </p>
+        <GameDay />
+        {player.role === 'admin' && <SpeedControls />}
+        <button
+          type="button"
+          className="btn"
+          disabled={leaving}
+          onClick={() => {
+            setLeaving(true);
+            logout().catch((e: unknown) => {
+              setLeaving(false);
+              game.notify(e instanceof Error ? e.message : 'Could not log out.', 'error');
+            });
+          }}
+        >
+          <Icon name="logout" size={18} />
+          Log out
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** For administrators, until Milestone 9 gives them a place of their own. */
+function SpeedControls() {
+  const { clock } = usePlay();
+  const { busy, act } = useAct();
+  const { speedMultiplier: speed, paused } = clock;
+  const speeds = SPEEDS.includes(speed) ? SPEEDS : [speed, ...SPEEDS];
+  return (
+    <fieldset className="speed-controls" disabled={busy}>
+      <legend>Game speed (administrator)</legend>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => act(() => updateClock({ paused: !paused }))}
+      >
+        <Icon name={paused ? 'play' : 'pause'} size={16} />
+        {paused ? 'Resume' : 'Pause'}
+      </button>
+      <select
+        aria-label="Game speed"
+        value={speed}
+        onChange={(e) => {
+          const speedMultiplier = Number(e.target.value);
+          void act(() => updateClock({ speedMultiplier }));
+        }}
+      >
+        {speeds.map((s) => (
+          <option key={s} value={s}>
+            {s}× {s > 1 && `(an hour in ${formatDuration(3_600_000 / s)})`}
+          </option>
+        ))}
+      </select>
+    </fieldset>
+  );
+}

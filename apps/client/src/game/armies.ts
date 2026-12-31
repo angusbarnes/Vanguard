@@ -9,20 +9,18 @@ export const ownArmies = (armies: readonly Army[]) =>
     .flatMap((army) => (army.units ? [{ army, units: army.units }] : []))
     .sort((a, b) => a.army.name.localeCompare(b.army.name, undefined, { numeric: true }));
 
-/** The way of an army, or of a convoy. */
-export const legOf = ({
-  start,
-  destination,
-  departureAt,
-  arrivalAt,
-}: Pick<Army, 'start' | 'destination' | 'departureAt' | 'arrivalAt'>): MovementLeg => ({
+/** An army, or a convoy. */
+type Traveller = Pick<Army, 'start' | 'destination' | 'departureAt' | 'arrivalAt'>;
+
+export const legOf = ({ start, destination, departureAt, arrivalAt }: Traveller): MovementLeg => ({
   start,
   destination,
   departureAt: Date.parse(departureAt),
   arrivalAt: Date.parse(arrivalAt),
 });
 
-export const armyPosition = (army: Army, now: number): MapPoint => positionAt(legOf(army), now);
+export const armyPosition = (army: Traveller, now: number): MapPoint =>
+  positionAt(legOf(army), now);
 
 export const tileOf = (point: MapPoint): TileCoordinate => ({
   x: Math.floor(point.x),

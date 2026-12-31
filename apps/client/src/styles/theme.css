@@ -1,0 +1,203 @@
+/*
+ * The look: ink-blue slate and brass, so that the interface stands apart from
+ * the green and sand of the map. Everything else takes its colours from here.
+ */
+:root {
+  color-scheme: dark;
+
+  --ink: #0b1016;
+  --bg: #10151b;
+  --panel: #1a222b;
+  --raised: #232d38;
+  --raised-hover: #2c3845;
+  --inset: #121920;
+  --line: #33404d;
+  --line-soft: #26313c;
+
+  --text: #ece7da;
+  --muted: #97a3ab;
+  --accent: #e2b04a;
+  --accent-strong: #f2c866;
+  --on-accent: #221704;
+  --danger: #e5634f;
+  --ok: #7ccf7a;
+  --info: #6fb2e8;
+  --warn: #f0a03c;
+
+  --radius: 6px;
+  --shadow: 0 6px 24px rgb(0 0 0 / 45%);
+  /* A light edge at the top and a dark one below: something that can be pressed. */
+  --lip: inset 0 1px 0 rgb(255 255 255 / 9%), 0 2px 0 rgb(0 0 0 / 45%);
+  --pressed: inset 0 2px 4px rgb(0 0 0 / 55%);
+
+  --display:
+    'Bahnschrift', 'DIN Alternate', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow',
+    sans-serif-condensed, sans-serif;
+  /* The least a finger can hit reliably. */
+  --touch: 40px;
+
+  font-family:
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    Roboto,
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+fieldset {
+  border: 0;
+}
+ul {
+  list-style: none;
+}
+
+h2,
+h3,
+h4 {
+  font-family: var(--display);
+  font-weight: 600;
+  line-height: 1.2;
+}
+h2 {
+  font-size: 1.25rem;
+}
+h3 {
+  font-size: 1rem;
+}
+h4 {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
+button {
+  touch-action: manipulation;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+
+/* Text */
+.number {
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.muted,
+.faint {
+  color: var(--muted);
+}
+.gain,
+.good {
+  color: var(--ok);
+}
+.loss,
+.danger-text {
+  color: var(--danger);
+}
+.warn {
+  color: var(--warn);
+}
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+p.with-icon {
+  display: flex;
+}
+.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.spacer {
+  flex: 1;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+}
+.asset-icon {
+  display: inline-block;
+  flex: none;
+  image-rendering: pixelated;
+}
+.player-mark {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

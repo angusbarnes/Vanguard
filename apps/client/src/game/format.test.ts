@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmounts, formatDuration, formatGameDay } from './format';
+import { formatAmounts, formatCompact, formatDuration, formatGameDay } from './format';
 
 describe('formatting', () => {
   it('shows durations with their two largest units', () => {
@@ -19,5 +19,11 @@ describe('formatting', () => {
 
   it('names assets, including unknown ones', () => {
     expect(formatAmounts({ iron: 120, mystery: 1 })).toBe('120 iron, 1 mystery');
+  });
+
+  it('shortens large amounts without promising more than there is', () => {
+    expect(formatCompact(9_999)).toBe('9999');
+    expect(formatCompact(12_390)).toBe('12.3K');
+    expect(formatCompact(1_999_999)).toBe('1.9M');
   });
 });

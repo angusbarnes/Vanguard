@@ -1,13 +1,18 @@
 import * as Phaser from 'phaser';
+import type { Insets } from '../bridge';
 import {
+  centreIn,
   clamp,
   clampToWorld,
   fitZoom,
+  freeArea,
+  isInArea,
   pinch,
   screenToWorld,
   stepZoom,
   zoomAt,
   type CameraState,
+  type FreeArea,
   type Point,
 } from './cameraMath';
 
@@ -19,25 +24,42 @@ const MAX_ZOOM = 3;
 const DRAG_THRESHOLD = 5;
 const WHEEL_ZOOM_FACTOR = 1.0015;
 const KEY_PAN_SPEED = 700; // screen px per second
+/** Dragging something this close to an edge (screen px) moves the map. */
+const EDGE = 48;
+const EDGE_PAN_SPEED = 420; // screen px per second
+const GLIDE_MS = 260;
+
+/** Something on the map that is dragged instead of the map itself. */
+export interface Grab {
+  move: (world: Point) => void;
+  drop: (world: Point) => void;
+  cancel: () => void;
+}
 
 export interface CameraControllerOptions {
   worldWidth: number;
   worldHeight: number;
   /** Called with a world position when the player clicks without dragging. */
-  onClick: (world: Point) => void;
+  onClick: (world: Point, pointer: Phaser.Input.Pointer) => void;
+  /** Called on a press. Returns what is dragged from there, or null to move the map. */
+  grab: (world: Point, pointer: Phaser.Input.Pointer) => Grab | null;
   onZoomChanged: (zoom: number) => void;
 }
 
 /**
  * Map camera controls (spec 17.2): drag to pan, two fingers zoom and pan, mouse
  * wheel zooms towards the cursor, WASD/arrow keys pan, +/- step through zoom levels. The view centre is
- * kept inside the world.
+ * kept inside the world. What the scene lets the player grab is dragged instead of the map.
  */
 export class CameraController {
   private dragStart: Point | null = null;
   private dragging = false;
   /** Where two fingers were when last seen, while both are down. */
   private fingers: [Point, Point] | null = null;
+  private grabbed: Grab | null = null;
+  private pressed: Phaser.Input.Pointer | null = null;
+  private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  private glide: { from: Point; to: Point; elapsed: number } | null = null;
   private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
 
   constructor(
@@ -88,16 +110,35 @@ export class CameraController {
     if (zoomChanged) this.options.onZoomChanged(clamped.zoom);
   }
 
-  /** Centres the view on a world position, optionally at a new zoom. */
+  /** What panels cover. Whatever is centred goes in the middle of the rest. */
+  setInsets(insets: Insets): void {
+    this.insets = insets;
+  }
+
+  private area(): FreeArea {
+    return freeArea(this.state(), this.insets);
+  }
+
+  /** Centres the free part of the view on a world position, optionally at a new zoom. */
   centreOn(world: Point, zoom = this.camera.zoom): void {
-    const c = this.camera;
-    this.apply({
-      zoom,
-      width: c.width,
-      height: c.height,
-      scrollX: world.x - c.width / 2,
-      scrollY: world.y - c.height / 2,
-    });
+    this.glide = null;
+    this.apply(centreIn({ ...this.state(), zoom }, world, this.area()));
+  }
+
+  /** Slides over to a world position, unless it can be seen already. */
+  reveal(world: Point): void {
+    const s = this.state();
+    if (isInArea(s, world, this.area(), 32)) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.centreOn(world);
+      return;
+    }
+    const to = centreIn(s, world, this.area());
+    this.glide = {
+      from: { x: s.scrollX, y: s.scrollY },
+      to: { x: to.scrollX, y: to.scrollY },
+      elapsed: 0,
+    };
   }
 
   /** Shows the whole map. */
@@ -107,7 +148,9 @@ export class CameraController {
   }
 
   private wholeMapZoom(): number {
-    return fitZoom(this.state(), this.options.worldWidth, this.options.worldHeight);
+    const { left, right, top, bottom } = this.area();
+    const free = { ...this.state(), width: right - left, height: bottom - top };
+    return fitZoom(free, this.options.worldWidth, this.options.worldHeight);
   }
 
   private minZoom(): number {
@@ -131,6 +174,8 @@ export class CameraController {
   }
 
   update(deltaMs: number): void {
+    this.stepGlide(deltaMs);
+    this.panAtEdge(deltaMs);
     const k = this.keys;
     const dx = Number(k.D?.isDown || k.RIGHT?.isDown) - Number(k.A?.isDown || k.LEFT?.isDown);
     const dy = Number(k.S?.isDown || k.DOWN?.isDown) - Number(k.W?.isDown || k.UP?.isDown);
@@ -138,9 +183,38 @@ export class CameraController {
     // Ignore keys while the player is typing in a form field.
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    this.glide = null;
     const s = this.state();
     const step = (KEY_PAN_SPEED * deltaMs) / 1000 / s.zoom;
     this.apply({ ...s, scrollX: s.scrollX + dx * step, scrollY: s.scrollY + dy * step });
+  }
+
+  private stepGlide(deltaMs: number): void {
+    if (!this.glide) return;
+    const { from, to } = this.glide;
+    this.glide.elapsed += deltaMs;
+    const t = Math.min(1, this.glide.elapsed / GLIDE_MS);
+    const eased = 1 - (1 - t) ** 3;
+    if (t === 1) this.glide = null;
+    this.apply({
+      ...this.state(),
+      scrollX: from.x + (to.x - from.x) * eased,
+      scrollY: from.y + (to.y - from.y) * eased,
+    });
+  }
+
+  /** Lets the player drag something further than the screen shows. */
+  private panAtEdge(deltaMs: number): void {
+    if (!this.grabbed || !this.dragging || !this.pressed) return;
+    const { x, y } = this.pressed;
+    const { left, right, top, bottom } = this.area();
+    const dx = Number(x > right - EDGE) - Number(x < left + EDGE);
+    const dy = Number(y > bottom - EDGE) - Number(y < top + EDGE);
+    if (dx === 0 && dy === 0) return;
+    const s = this.state();
+    const step = (EDGE_PAN_SPEED * deltaMs) / 1000 / s.zoom;
+    this.apply({ ...s, scrollX: s.scrollX + dx * step, scrollY: s.scrollY + dy * step });
+    this.grabbed.move(this.pointerToWorld(this.pressed));
   }
 
   destroy(): void {
@@ -158,8 +232,13 @@ export class CameraController {
       return;
     }
     if (!pointer.leftButtonDown() && !pointer.middleButtonDown()) return;
+    this.glide = null;
     this.dragStart = { x: pointer.x, y: pointer.y };
     this.dragging = false;
+    this.pressed = pointer;
+    this.grabbed = pointer.leftButtonDown()
+      ? this.options.grab(this.pointerToWorld(pointer), pointer)
+      : null;
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
@@ -177,6 +256,10 @@ export class CameraController {
     )
       return;
     this.dragging = true;
+    if (this.grabbed) {
+      this.grabbed.move(this.pointerToWorld(pointer));
+      return;
+    }
     const s = this.state();
     this.apply({
       ...s,
@@ -200,8 +283,11 @@ export class CameraController {
       return;
     }
     const wasClick = this.dragStart && !this.dragging && pointer.leftButtonReleased();
+    const dropped = this.dragging ? this.grabbed : null;
+    if (dropped) this.grabbed = null; // It is dropped, not cancelled.
     this.cancelDrag();
-    if (wasClick) this.options.onClick(this.pointerToWorld(pointer));
+    dropped?.drop(this.pointerToWorld(pointer));
+    if (wasClick) this.options.onClick(this.pointerToWorld(pointer), pointer);
   }
 
   /** The finger that stays down goes on dragging the map, without becoming a click. */
@@ -215,6 +301,9 @@ export class CameraController {
   }
 
   private cancelDrag(): void {
+    if (this.dragging) this.grabbed?.cancel();
+    this.grabbed = null;
+    this.pressed = null;
     this.dragStart = null;
     this.dragging = false;
   }
@@ -225,6 +314,7 @@ export class CameraController {
   }
 
   private onWheel(pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void {
+    this.glide = null;
     const s = this.state();
     const next = clamp(s.zoom * WHEEL_ZOOM_FACTOR ** -dy, this.minZoom(), MAX_ZOOM);
     this.apply(zoomAt(s, { x: pointer.x, y: pointer.y }, next));
