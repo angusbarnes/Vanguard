@@ -140,6 +140,23 @@ export const UNIT_DEFINITIONS = [
     supply: { per: 5, uses: ['shells'] },
     capturable: true,
   },
+  {
+    id: 'inflatable_tank',
+    name: 'Inflatable Tank',
+    description:
+      'Rubber and canvas. Others count it as a real tank until the shooting starts, and then shoot at it first. It cannot fight.',
+    kind: 'armoured',
+    line: 'front',
+    attack: { soft: 0, armoured: 0 },
+    health: 6,
+    defence: 0,
+    mobility: 1.5,
+    siegePower: 0,
+    supply: { per: 1, uses: [] },
+    capturable: true,
+    appearsAs: 'tank',
+    drawsFire: 8,
+  },
 ] as const satisfies readonly UnitDefinition[];
 
 export type UnitId = (typeof UNIT_DEFINITIONS)[number]['id'];

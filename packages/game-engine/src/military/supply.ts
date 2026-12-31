@@ -62,6 +62,10 @@ export interface ResearchEffects {
   supplyCapacityPercent: number;
   /** Game minutes after which a standing army is dug in. */
   digInMinutes: number;
+  /** How much faster convoys go. */
+  convoySpeedPercent: number;
+  /** Added to the share of soldiers that hospitals save. */
+  recoveryPercent: number;
 }
 
 /** What research completed by `time` changes about fighting. */
@@ -75,6 +79,8 @@ export function researchEffects(
     rangeBonus: 0,
     supplyCapacityPercent: 0,
     digInMinutes: registry.config.battle.dugIn.minutes,
+    convoySpeedPercent: 0,
+    recoveryPercent: 0,
   };
   for (const { researchId, completedAt } of completed) {
     const research = registry.research.get(researchId);
@@ -82,6 +88,8 @@ export function researchEffects(
     effects.defenceBonusPercent += research.defenceBonusPercent ?? 0;
     effects.rangeBonus += research.rangeBonus ?? 0;
     effects.supplyCapacityPercent += research.supplyCapacityPercent ?? 0;
+    effects.convoySpeedPercent += research.convoySpeedPercent ?? 0;
+    effects.recoveryPercent += research.recoveryPercent ?? 0;
     effects.digInMinutes = Math.min(effects.digInMinutes, research.digInMinutes ?? Infinity);
   }
   return effects;

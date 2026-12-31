@@ -205,7 +205,8 @@ function aim(
   const rear = pool.filter(isRear);
   const flank = rear.length > 0 ? fire.flank : 0;
   const spread = (part: number, among: readonly Target[], rearCounts: number) => {
-    const weight = (t: Target) => t.count * t.unit.health * (isRear(t) ? rearCounts : 1);
+    const weight = (t: Target) =>
+      t.count * t.unit.health * (t.unit.drawsFire ?? 1) * (isRear(t) ? rearCounts : 1);
     const total = among.reduce((sum, t) => sum + weight(t), 0);
     return total === 0 ? [] : among.map((t): [Target, number] => [t, (part * weight(t)) / total]);
   };

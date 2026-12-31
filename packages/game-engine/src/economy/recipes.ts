@@ -13,6 +13,8 @@ export function recipesFor(registry: DefinitionRegistry, buildingType: string): 
 export function yieldsGoods(registry: DefinitionRegistry, definition: BuildingDefinition): boolean {
   return (
     definition.production !== null ||
+    definition.toll !== undefined ||
+    definition.recovers?.gives !== undefined ||
     recipesFor(registry, definition.id).some((r) =>
       Object.keys(r.outputs).some((id) => !registry.units.has(id)),
     )
@@ -38,12 +40,19 @@ export interface JobTotals {
 }
 
 /** Cost, result and duration of making `quantity` of a recipe as one batch. */
-export function jobTotals(recipe: RecipeDefinition, quantity: number): JobTotals {
+export function jobTotals(
+  recipe: RecipeDefinition,
+  quantity: number,
+  /** How much faster than usual the building works. */
+  speedPercent = 0,
+): JobTotals {
   const times = (amounts: AssetAmounts): AssetAmounts =>
     Object.fromEntries(Object.entries(amounts).map(([id, n]) => [id, n * quantity]));
   return {
     inputs: times(recipe.inputs),
     outputs: times(recipe.outputs),
-    durationMs: recipe.durationMinutes * MINUTE_MS * quantity,
+    durationMs: Math.ceil(
+      (recipe.durationMinutes * MINUTE_MS * quantity * 100) / (100 + speedPercent),
+    ),
   };
 }

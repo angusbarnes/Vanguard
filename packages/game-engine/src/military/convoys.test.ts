@@ -68,12 +68,13 @@ function convoy(goods: Record<string, number>, more: Partial<ConvoyState> = {}) 
   const created: ConvoyState = {
     id: 'convoy',
     ownerId: 'alice',
-    leg: convoyLeg(ctx, { x: 0, y: 0 }, store.position, 0),
+    leg: convoyLeg(ctx, state, 'alice', { x: 0, y: 0 }, store.position, 0),
     goods,
     trophies: 0,
     destinationId: store.id,
     raidableFrom: 0,
     safeFrom: null,
+    tolledBy: [],
     ...more,
   };
   state.convoys.set(created.id, created);

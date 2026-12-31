@@ -67,6 +67,7 @@ export const BUILDING_DEFINITIONS = [
   },
   {
     id: 'farm',
+    tags: ['agriculture'],
     name: 'Farm',
     description:
       'Grows the crop you choose: potatoes for your people, or wheat or corn for animals. Every three months there are sunflowers as well.',
@@ -171,6 +172,7 @@ export const BUILDING_DEFINITIONS = [
   },
   {
     id: 'factory',
+    tags: ['industry'],
     name: 'Factory',
     description: 'Turns resources into goods and military equipment, in batches or continuously.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
@@ -186,6 +188,7 @@ export const BUILDING_DEFINITIONS = [
   },
   {
     id: 'refinery',
+    tags: ['industry'],
     name: 'Oil Refinery',
     description:
       'Turns petrochemicals into other petrochemicals. Works continuously: choose what to make, and it goes on while you have the inputs.',
@@ -311,6 +314,199 @@ export const BUILDING_DEFINITIONS = [
       needsGarrison: true,
     },
     health: 600,
+  },
+  {
+    id: 'apiary',
+    name: 'Apiary',
+    description:
+      'Makes honey, which people eat. Its bees also visit your farms within 3 tiles, which grow a quarter more.',
+    placement: { terrain: ['grassland', 'forest', 'hills'], deposit: null },
+    construction: {
+      cost: { wood: 60 },
+      durationMinutes: 45,
+      freeFirst: false,
+      requiresBuilding: 'farm',
+    },
+    production: { baseRatePerHour: { honey: 5 }, storageHours: 24 },
+    effects: null,
+    auras: [{ stat: 'production', percent: 25, radius: 3, on: ['#agriculture'] }],
+    health: 60,
+  },
+  {
+    id: 'power_station',
+    name: 'Power Station',
+    description:
+      'Burns fuel every hour. While it does, your factories, refineries and studios within 4 tiles work half as fast again.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { iron: 200, copper: 150, wood: 80 },
+      durationMinutes: 240,
+      freeFirst: false,
+      requiresResearch: 'electrification',
+    },
+    production: null,
+    effects: null,
+    upkeep: { fuel: 2 },
+    auras: [{ stat: 'work_speed', percent: 50, radius: 4, on: ['#industry'] }],
+    health: 200,
+  },
+  {
+    id: 'railway_station',
+    name: 'Railway Station',
+    description:
+      'Two of them make a line: convoys between stores that each have a station within 3 tiles go three times as fast.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { iron: 250, wood: 150 },
+      durationMinutes: 180,
+      freeFirst: false,
+      requiresResearch: 'railways',
+    },
+    production: null,
+    effects: null,
+    auras: [{ stat: 'convoy_speed', percent: 200, radius: 3 }],
+    health: 200,
+  },
+  {
+    id: 'customs_house',
+    name: 'Customs House',
+    description:
+      "Keeps a twentieth of the goods of every other player's convoy that passes within 3 tiles. Each of them pays you once.",
+    placement: {
+      terrain: ['grassland', 'forest', 'hills', 'mountains', 'desert'],
+      deposit: null,
+    },
+    construction: {
+      cost: { wood: 120, iron: 60, gold: 20 },
+      durationMinutes: 120,
+      freeFirst: false,
+      requiresResearch: 'customs_law',
+    },
+    production: null,
+    effects: null,
+    toll: { radius: 3, percent: 5 },
+    health: 200,
+  },
+  {
+    id: 'museum',
+    name: 'Museum',
+    description:
+      'Shows up to 30 of your trophies to a paying public. Each earns 40 coins a day. Whoever destroys it takes them all.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 200, iron: 80, copper: 40, gold: 40 },
+      durationMinutes: 240,
+      freeFirst: false,
+    },
+    production: null,
+    effects: null,
+    limit: { perPlayer: 1 },
+    exhibits: { capacity: 30, incomePerDayEach: { coins: 40 } },
+    health: 250,
+  },
+  {
+    id: 'field_hospital',
+    name: 'Field Hospital',
+    description:
+      'Saves a quarter of the soldiers you lose in battles within 8 tiles. They wait inside until you move them to a garrison.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 120, iron: 40, copper: 30 },
+      durationMinutes: 90,
+      freeFirst: false,
+      requiresResearch: 'field_medicine',
+    },
+    production: null,
+    effects: null,
+    recovers: { radius: 8, from: 'owner', units: 'soldiers', percent: 25 },
+    health: 150,
+  },
+  {
+    id: 'scrapyard',
+    name: 'Scrapyard',
+    description:
+      'Collects half of the guns and vehicles that anybody loses in battles within 10 tiles, and turns them into iron and copper. It does not care whose war it is.',
+    placement: {
+      terrain: ['grassland', 'forest', 'hills', 'mountains', 'desert'],
+      deposit: null,
+    },
+    construction: {
+      cost: { wood: 80, iron: 60 },
+      durationMinutes: 60,
+      freeFirst: false,
+      requiresResearch: 'salvage',
+    },
+    production: null,
+    effects: null,
+    recovers: {
+      radius: 10,
+      from: 'anyone',
+      units: 'equipment',
+      percent: 50,
+      gives: { iron: 40, copper: 10 },
+    },
+    health: 150,
+  },
+  {
+    id: 'radio_tower',
+    name: 'Radio Tower',
+    description:
+      'Listens in on others within 12 tiles: what their armies consist of, who is in their garrisons, and what their convoys carry.',
+    placement: {
+      terrain: ['grassland', 'forest', 'hills', 'mountains', 'desert'],
+      deposit: null,
+    },
+    construction: {
+      cost: { iron: 120, copper: 120 },
+      durationMinutes: 120,
+      freeFirst: false,
+      requiresResearch: 'radio',
+    },
+    production: null,
+    effects: null,
+    reveals: { radius: 12, what: ['armies', 'garrisons', 'cargo'] },
+    health: 100,
+  },
+  {
+    id: 'film_studio',
+    name: 'Film Studio',
+    description:
+      'Officially, it makes films. Its props department makes inflatable tanks, which even a radio tower takes for real ones.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 200, copper: 60, gold: 30 },
+      durationMinutes: 180,
+      freeFirst: false,
+      requiresResearch: 'cinema',
+    },
+    tags: ['industry'],
+    production: null,
+    recipeMode: 'either',
+    effects: null,
+    health: 150,
+  },
+  {
+    id: 'clock_tower',
+    name: 'Clock Tower',
+    description:
+      'There can only be one in the world. While it stands, everything its owner has runs a little faster: production, manufacturing, recruitment and convoys.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: {
+      cost: { wood: 3000, iron: 2000, copper: 1500, gold: 500 },
+      durationMinutes: 2880,
+      freeFirst: false,
+      requiresResearch: 'horology',
+    },
+    production: null,
+    effects: null,
+    limit: { perWorld: 1 },
+    auras: [
+      { stat: 'production', percent: 15, radius: null },
+      { stat: 'work_speed', percent: 15, radius: null },
+      { stat: 'convoy_speed', percent: 15, radius: null },
+    ],
+    fortified: true,
+    health: 800,
   },
 ] as const satisfies readonly BuildingDefinition[];
 

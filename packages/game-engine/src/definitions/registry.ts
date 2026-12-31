@@ -48,9 +48,13 @@ export interface DefinitionSet {
   config: GameConfig;
 }
 
-/** A category of goods, with the ids of those in it, in the order of their definitions. */
+/**
+ * A category, with the ids of the goods in it, in the order of their definitions,
+ * and of the types of building.
+ */
 export interface Tag extends TagDefinition {
   members: readonly string[];
+  buildings: readonly string[];
 }
 
 /** Validated, indexed definitions. Rules look definitions up here by id. */
@@ -129,16 +133,28 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const tags = new Map<string, Tag>(
     [...indexById('tag', set.tags, tagDefinitionSchema, issues).values()].map((t) => [
       t.id,
-      { ...t, members: goods.filter((g) => g.tags?.includes(t.id)).map((g) => g.id) },
+      {
+        ...t,
+        members: goods.filter((g) => g.tags?.includes(t.id)).map((g) => g.id),
+        buildings: [...buildings.values()].filter((b) => b.tags?.includes(t.id)).map((b) => b.id),
+      },
     ]),
   );
-  for (const g of goods) {
+  for (const g of [...goods, ...buildings.values()]) {
     for (const tag of g.tags ?? []) {
       if (!tags.has(tag)) issues.push(`"${g.id}" has unknown tag "${tag}"`);
     }
   }
   for (const t of tags.values()) {
-    if (t.members.length === 0) issues.push(`tag "${t.id}" is on nothing`);
+    if (t.members.length + t.buildings.length === 0) issues.push(`tag "${t.id}" is on nothing`);
+  }
+  for (const b of buildings.values()) {
+    issues.push(...checkAbilities(b, { buildings, resources, items, tags }));
+  }
+  for (const u of units.values()) {
+    if (u.appearsAs && !units.has(u.appearsAs)) {
+      issues.push(`unit "${u.id}" appears as unknown unit "${u.appearsAs}"`);
+    }
   }
 
   const trophies = indexById('trophy', set.trophies, trophyDefinitionSchema, issues);
@@ -233,9 +249,39 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   };
 }
 
-/** Whether this is a tag with its `#`, rather than the id of an asset. */
+/** Whether this is a tag for goods with its `#`, rather than the id of an asset. */
 const isKnownTag = (id: string, tags: ReadonlyMap<string, Tag>) =>
-  id.startsWith('#') && tags.has(id.slice(1));
+  id.startsWith('#') && (tags.get(id.slice(1))?.members.length ?? 0) > 0;
+
+/** References in the special abilities of a building (spec 7.6). */
+function checkAbilities(
+  b: BuildingDefinition,
+  known: {
+    buildings: ReadonlyMap<string, BuildingDefinition>;
+    resources: ReadonlyMap<string, ResourceDefinition>;
+    items: ReadonlyMap<string, ItemDefinition>;
+    tags: ReadonlyMap<string, Tag>;
+  },
+): string[] {
+  const issues: string[] = [];
+  const where = `building "${b.id}"`;
+  const isGood = (id: string) => known.resources.has(id) || known.items.has(id);
+  for (const id of Object.keys(b.upkeep ?? {})) {
+    if (!isGood(id) && !isKnownTag(id, known.tags)) issues.push(`${where} needs unknown "${id}"`);
+  }
+  for (const id of [b.recovers?.gives, b.exhibits?.incomePerDayEach].flatMap((a) =>
+    Object.keys(a ?? {}),
+  )) {
+    if (!isGood(id)) issues.push(`${where} gives unknown "${id}"`);
+  }
+  for (const id of (b.auras ?? []).flatMap((a) => a.on ?? [])) {
+    const isTarget = id.startsWith('#')
+      ? (known.tags.get(id.slice(1))?.buildings.length ?? 0) > 0
+      : known.buildings.has(id);
+    if (!isTarget) issues.push(`${where} has an aura on unknown building "${id}"`);
+  }
+  return issues;
+}
 
 function checkBattleNames(names: BattleNames): string[] {
   const parsed = battleNamesSchema.safeParse(names);

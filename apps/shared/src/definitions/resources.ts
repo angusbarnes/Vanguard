@@ -87,6 +87,14 @@ export const RESOURCE_DEFINITIONS = [
     category: 'organic',
     market: { basePrice: 30, depth: 1000 },
   },
+  {
+    id: 'honey',
+    name: 'Honey',
+    description: 'Made by the bees of an apiary. People eat it, though it seems a waste.',
+    category: 'organic',
+    tags: ['food'],
+    market: { basePrice: 14, depth: 3000 },
+  },
 ] as const satisfies readonly ResourceDefinition[];
 
 /**

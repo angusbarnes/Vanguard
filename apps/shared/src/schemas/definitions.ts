@@ -44,7 +44,7 @@ export const terrainDefinitionSchema = z.object({
     .optional(),
 });
 
-/** A category of goods, such as food (spec 9.7). */
+/** A category of goods, such as food, or of buildings, such as industry (spec 9.7). */
 export const tagDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
@@ -95,10 +95,24 @@ export const needIdSchema = z
 /** Positive whole quantities of what is needed, e.g. `{ eggs: 5, '#animal_feed': 2 }`. */
 export const needsSchema = z.record(needIdSchema, z.number().int().positive());
 
+/** What an aura raises (spec 7.6). */
+export const auraStatSchema = z.enum([
+  /** What buildings produce by themselves. */
+  'production',
+  /** How fast they carry out recipes. */
+  'work_speed',
+  /** How fast convoys go. It counts only if both ends of the way have it. */
+  'convoy_speed',
+]);
+
+/** A share of something, in percent. */
+const shareSchema = z.number().positive().max(100);
+
 export const buildingDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
   description: z.string(),
+  tags: tagsSchema,
   placement: z.object({
     /** Every terrain this building may stand on, including `restricted` ones. */
     terrain: z.array(definitionIdSchema).min(1),
@@ -226,6 +240,61 @@ export const buildingDefinitionSchema = z.object({
     .optional(),
   /** Whether it carries on while damaged. Other buildings stop until they are repaired. */
   worksWhileDamaged: z.boolean().optional(),
+  /** How many of them can stand at once, finished or not (spec 7.7). */
+  limit: z
+    .object({
+      perPlayer: z.number().int().positive().optional(),
+      perWorld: z.number().int().positive().optional(),
+    })
+    .optional(),
+  /**
+   * What it needs every game hour. While it goes without, none of the abilities
+   * below work (spec 7.6).
+   */
+  upkeep: needsSchema.optional(),
+  /**
+   * What it does for its owner's other buildings (spec 7.6). Of several buildings of
+   * the same type the best counts; different types add up.
+   */
+  auras: z
+    .array(
+      z.object({
+        stat: auraStatSchema,
+        percent: z.number().positive(),
+        /** In tiles; null for the whole world. */
+        radius: z.number().positive().nullable(),
+        /** Building ids, or tags with a `#`. Omitted: every building. */
+        on: z.array(needIdSchema).min(1).optional(),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /** Takes a share of the goods of other players' convoys that pass this close (spec 8.11). */
+  toll: z.object({ radius: z.number().positive(), percent: shareSchema }).optional(),
+  /** Gets something back from battles that are fought this close (spec 14.13). */
+  recovers: z
+    .object({
+      radius: z.number().positive(),
+      /** Whose losses: those of its owner, or of anybody. */
+      from: z.enum(['owner', 'anyone']),
+      /** Soldiers, or equipment: units that can be captured. */
+      units: z.enum(['soldiers', 'equipment']),
+      percent: shareSchema,
+      /** Goods for each unit. Omitted: the units themselves come back. */
+      gives: assetAmountsSchema.optional(),
+    })
+    .optional(),
+  /** Holds trophies, each of which earns its owner an income (spec 8.12). */
+  exhibits: z
+    .object({ capacity: z.number().int().positive(), incomePerDayEach: assetAmountsSchema })
+    .optional(),
+  /** Shows its owner what is hidden about others this close (spec 12.7). */
+  reveals: z
+    .object({
+      radius: z.number().positive(),
+      what: z.array(z.enum(['armies', 'garrisons', 'cargo'])).min(1),
+    })
+    .optional(),
 });
 
 /** A manufactured, fungible good. */
@@ -293,6 +362,10 @@ export const unitDefinitionSchema = z.object({
   siegePower: z.number().nonnegative(),
   /** Equipment that an attacker can take from a building. Soldiers cannot be captured. */
   capturable: z.boolean(),
+  /** For decoys: the unit that others take it for until they fight it (spec 12.7). */
+  appearsAs: definitionIdSchema.optional(),
+  /** How many times its share of enemy fire it draws. */
+  drawsFire: z.number().positive().optional(),
 });
 
 /** Something a building can make. Amounts and duration are for a quantity of one. */
@@ -336,6 +409,10 @@ export const researchDefinitionSchema = z.object({
   supplyCapacityPercent: z.number().positive().optional(),
   /** Game minutes after which a standing army of the player is dug in. */
   digInMinutes: z.number().positive().optional(),
+  /** Makes every convoy of the player faster. */
+  convoySpeedPercent: z.number().positive().optional(),
+  /** Added to the share of soldiers that the player's hospitals save. */
+  recoveryPercent: z.number().positive().optional(),
 });
 
 export const gameConfigSchema = z.object({
@@ -495,6 +572,7 @@ export const gameConfigSchema = z.object({
   }),
 });
 
+export type AuraStat = z.infer<typeof auraStatSchema>;
 export type TagDefinition = z.infer<typeof tagDefinitionSchema>;
 export type Needs = z.infer<typeof needsSchema>;
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;

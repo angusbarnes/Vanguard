@@ -96,6 +96,7 @@ describe('a farm', () => {
 describe('what a building requires', () => {
   const standing = (buildings: { type: string; finished?: boolean; population?: number }[]) => ({
     research: new Set<string>(),
+    inWorld: 0,
     buildings: buildings.map((b) => ({ finished: true, population: 0, ...b })),
   });
   const requirement = (id: string, buildings: Parameters<typeof standing>[0]) =>

@@ -1,4 +1,5 @@
 import type { BuildingDefinition } from '@vanguard/shared';
+import { boostAt, type Boost } from '../buildings/auras';
 import type { DefinitionRegistry } from '../definitions/registry';
 import { productionBonusAt, type CompletedResearch } from '../research/research';
 
@@ -161,9 +162,9 @@ export interface ProductionState extends Accrual {
 
 /**
  * A building's production up to `now`, allowing for research its owner
- * completed along the way (spec 8.5).
+ * completed along the way, and for auras of other buildings (spec 8.5, 7.6).
  *
- * Time is split at each completion and every period is calculated at the rate
+ * Time is split at each completion, and wherever an aura begins or ends. Every period is calculated at the rate
  * that applied during it. Completing research therefore changes no buildings:
  * whenever one is next looked at, the old rate still counts for the time
  * before. An unfinished unit carries over a change as time, so a change of
@@ -179,6 +180,7 @@ export function produce(
   research: readonly CompletedResearch[],
   /** `builtAt` is when construction was completed; harvests are counted from there. */
   state: { stored: number; builtAt: number; lastProductionAt: number; now: number },
+  boosts: readonly Boost[] = [],
 ): ProductionState | null {
   const assetId = producedResource(definition, site);
   const profileAt = (time: number) =>
@@ -188,13 +190,18 @@ export function produce(
           registry,
           definition,
           site,
-          1 + productionBonusAt(registry, research, assetId, time) / 100,
+          1 +
+            (productionBonusAt(registry, research, assetId, time) +
+              boostAt(boosts, 'production', time)) /
+              100,
         );
   const profile = profileAt(state.now);
   if (!profile || assetId === null) return null;
 
-  const changes = research
-    .map((r) => r.completedAt)
+  const changes = [
+    ...research.map((r) => r.completedAt),
+    ...boosts.flatMap((b) => (b.until === null ? [b.from] : [b.from, b.until])),
+  ]
     .filter((t) => t > state.lastProductionAt && t < state.now)
     .sort((a, b) => a - b);
 

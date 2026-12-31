@@ -7,9 +7,12 @@ export interface BuilderStanding {
   research: ReadonlySet<string>;
   /** Every standing building of the player, finished or not. */
   buildings: readonly { type: string; finished: boolean; population: number }[];
+  /** How many of this type stand in the world, whoever owns them. */
+  inWorld: number;
 }
 
-export type RequirementErrorCode = 'RESEARCH_REQUIRED' | 'BUILDING_REQUIRED' | 'PEOPLE_REQUIRED';
+export type RequirementErrorCode =
+  'LIMIT_REACHED' | 'RESEARCH_REQUIRED' | 'BUILDING_REQUIRED' | 'PEOPLE_REQUIRED';
 
 export interface UnmetRequirement {
   code: RequirementErrorCode;
@@ -22,6 +25,21 @@ export function unmetRequirement(
   definition: BuildingDefinition,
   standing: BuilderStanding,
 ): UnmetRequirement | null {
+  const { perWorld = Infinity, perPlayer = Infinity } = definition.limit ?? {};
+  if (standing.inWorld >= perWorld) {
+    const message =
+      perWorld === 1
+        ? `There can only be one ${definition.name} in the world, and it is taken.`
+        : `There are ${perWorld} in the world already.`;
+    return { code: 'LIMIT_REACHED', message };
+  }
+  if (countAfter(definition, standing) > perPlayer) {
+    const message =
+      perPlayer === 1
+        ? `You can only have one ${definition.name}.`
+        : `You can only have ${perPlayer} of these.`;
+    return { code: 'LIMIT_REACHED', message };
+  }
   const { requiresResearch, requiresBuilding } = definition.construction;
   if (requiresResearch && !standing.research.has(requiresResearch)) {
     const name = registry.research.get(requiresResearch)?.name ?? requiresResearch;

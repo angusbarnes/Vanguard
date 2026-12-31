@@ -38,11 +38,14 @@ const base = {
   config: GAME_CONFIG,
 };
 
+/** For sets that leave out the buildings that the other tags are on. */
+const goodsTags = TAG_DEFINITIONS.filter((t) => t.id === 'food' || t.id === 'animal_feed');
+
 describe('definition registry', () => {
   it('loads the shipped definitions', () => {
     const registry = loadDefaultDefinitions();
     expect(registry.terrain.size).toBe(6);
-    expect(registry.resources.size).toBe(11);
+    expect(registry.resources.size).toBe(12);
     expect(registry.terrain.get('water')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('mountains')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('forest')?.naturalResources).toContain('wood');
@@ -103,7 +106,12 @@ describe('definition registry', () => {
   it('rejects inconsistent building definitions', () => {
     const mine: BuildingDefinition = BUILDING_DEFINITIONS[1];
     const withMine = (change: Partial<BuildingDefinition>) => () =>
-      createDefinitionRegistry({ ...base, recipes: [], buildings: [{ ...mine, ...change }] });
+      createDefinitionRegistry({
+        ...base,
+        tags: goodsTags,
+        recipes: [],
+        buildings: [{ ...mine, ...change }],
+      });
 
     expect(withMine({})).not.toThrow();
     expect(withMine({ id: 'iron' })).toThrow(/same id as a resource/);
@@ -174,6 +182,32 @@ describe('definition registry', () => {
     ];
     expect(() => createDefinitionRegistry({ ...base, abundanceGrades: grades })).toThrow(
       /rank 0 is used more than once/,
+    );
+  });
+});
+
+describe('special abilities of buildings', () => {
+  const load = (change: Partial<BuildingDefinition>) => {
+    const [first, ...rest] = BUILDING_DEFINITIONS;
+    return () =>
+      createDefinitionRegistry({
+        ...base,
+        buildings: [{ ...first, ...change } as BuildingDefinition, ...rest],
+      });
+  };
+  const aura = (on: string) => ({
+    auras: [{ stat: 'production' as const, percent: 5, radius: 2, on: [on] }],
+  });
+
+  it('must refer to things that exist', () => {
+    expect(load(aura('#industry'))).not.toThrow();
+    expect(load(aura('castle'))).toThrow(/aura on unknown building "castle"/);
+    // Tags are for goods or for buildings, and each needs the right kind.
+    expect(load(aura('#food'))).toThrow(/aura on unknown building "#food"/);
+    expect(load({ upkeep: { '#food': 1 } })).not.toThrow();
+    expect(load({ upkeep: { '#industry': 1 } })).toThrow(/needs unknown "#industry"/);
+    expect(load({ exhibits: { capacity: 1, incomePerDayEach: { fame: 1 } } })).toThrow(
+      /gives unknown "fame"/,
     );
   });
 });

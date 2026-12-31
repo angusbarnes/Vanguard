@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { assetBalancesSchema } from './assets';
 import { playerColourSchema } from './auth';
-import { assetAmountsSchema, definitionIdSchema } from './definitions';
+import { assetAmountsSchema, auraStatSchema, definitionIdSchema } from './definitions';
 import { visibleTextSchema } from './text';
 
 /** Building API contracts (spec 20.3). All timestamps are game time (ISO 8601). */
@@ -63,6 +63,14 @@ export const buildingJobSchema = z.object({
   completesAt: z.string(),
 });
 
+/** What another building of the owner does for this one now (spec 7.6). */
+export const boostSchema = z.object({
+  stat: auraStatSchema,
+  percent: z.number(),
+  sourceId: z.string().uuid(),
+  sourceType: z.string(),
+});
+
 /** What the owner sees. */
 export const ownedBuildingSchema = publicBuildingSchema.extend({
   inventoryAccountId: z.string().uuid(),
@@ -80,6 +88,9 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   autoSupply: z.boolean(),
   /** For a warehouse: how much more fits, with room kept for what is on its way. Null for others. */
   freeSpace: z.number().int().nonnegative().nullable(),
+  boosts: z.array(boostSchema),
+  /** For a building with an upkeep: the time that has been paid for. Null if it never was. */
+  supplied: z.object({ from: z.string(), until: z.string() }).nullable(),
   /** People living here; 0 for buildings that nobody lives in. */
   population: z.number().int().nonnegative(),
 });
@@ -188,6 +199,7 @@ export const moveStockRequestSchema = cargoSchema.extend({
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export type BuildingStatus = z.infer<typeof buildingStatusSchema>;
+export type Boosted = z.infer<typeof boostSchema>;
 export type PublicBuilding = z.infer<typeof publicBuildingSchema>;
 export type OwnedBuilding = z.infer<typeof ownedBuildingSchema>;
 export type DepositRef = z.infer<typeof depositRefSchema>;

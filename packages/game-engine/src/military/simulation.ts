@@ -18,6 +18,7 @@ import { nameBattle, roundLuck } from './fate';
 import { firstContact, interceptLeg, leavesCircleAt } from './encounters';
 import { considerConvoys, type ConvoyOccurrence, type ConvoyState } from './convoys';
 import { considerFire } from './fire';
+import { recoverLosses, type Recovery } from './recovery';
 import {
   armySpeed,
   distanceBetween,
@@ -152,6 +153,8 @@ export interface BuildingState {
   defensive: boolean;
   /** When its guns can fire again. Null until they have fired. */
   nextFireAt: number | null;
+  /** For one with an upkeep: the time that has been paid for (spec 7.6). */
+  supplied?: { from: number; until: number } | null;
 }
 
 export type ParticipantStatus = 'fighting' | 'retreating' | 'retreated' | 'destroyed' | 'survived';
@@ -219,12 +222,14 @@ type BattleOccurrence = { battleId: string } & (
       round: number;
       /** Units lost, by army. */
       losses: Record<string, Units>;
+      /** What buildings close by have got out of them, by army. */
+      recovered: Record<string, Recovery[]>;
       /** Units left on each side. */
       sizes: [number, number];
       /** What each army fought with and against. */
       conditions: Record<string, Situation>;
     }
-  | { type: 'army_retreated'; armyId: string; losses: Units }
+  | { type: 'army_retreated'; armyId: string; losses: Units; recovered: Recovery[] }
   | { type: 'army_destroyed'; armyId: string }
   | { type: 'battle_ended'; winner: SideNumber | null }
 );
@@ -589,7 +594,7 @@ interface Upcoming {
  * fight in it. Buildings come after armies: units that have just come out fight
  * before they would go back in, and before anyone strikes the building. Convoys
  * come last: an escort is fought before its convoy is raided, and one that has
- * just arrived is safe.
+ * just arrived is safe. A toll is paid before there is a raid.
  */
 export const RANK = {
   leave: 0,
@@ -600,8 +605,9 @@ export const RANK = {
   bombard: 5,
   building: 6,
   deliver: 7,
-  raid: 8,
-  round: 9,
+  toll: 8,
+  raid: 9,
+  round: 10,
 } as const;
 
 /** Offers something that could happen next; the earliest of them does. */
@@ -860,6 +866,7 @@ function fightRound(
   );
 
   const losses: Record<string, Units> = {};
+  const recovered: Record<string, Recovery[]> = {};
   const destroyed: { army: ArmyState; side: SideNumber }[] = [];
   const results = [...resultsOne, ...resultsTwo];
   [...one, ...two].forEach(({ p, army }, i) => {
@@ -871,6 +878,7 @@ function fightRound(
     if (unitTotal(result.losses) === 0) return;
     losses[army.id] = result.losses;
     loseUnits(state, p, army, result.losses);
+    recovered[army.id] = recoverLosses(ctx, state, battle, p.ownerId, p.losses, result.losses, at);
     if (unitTotal(army.units) > 0) return;
     p.status = 'destroyed';
     p.leftAt = at;
@@ -889,6 +897,7 @@ function fightRound(
     at,
     round: battle.round,
     losses,
+    recovered,
     sizes: [sideSize(one), sideSize(two)],
     conditions,
   });
@@ -944,13 +953,14 @@ function leaveBattle(
   const percent = retreatPercent(ctx.registry, army.units, enemy, army.stance);
   const losses = retreatLosses(army.units, percent);
   loseUnits(state, p, army, losses);
+  const recovered = recoverLosses(ctx, state, battle, p.ownerId, p.losses, losses, at);
   p.status = 'retreated';
   p.leftAt = at;
   army.battleId = null;
   army.engageableFrom = at + truce(ctx);
   state.changedBattles.add(battle.id);
   adjustPursuers(ctx, state, army, at);
-  log.push({ type: 'army_retreated', battleId: battle.id, at, armyId: army.id, losses });
+  log.push({ type: 'army_retreated', battleId: battle.id, at, armyId: army.id, losses, recovered });
   endIfDecided(ctx, state, battle, at, log);
 }
 

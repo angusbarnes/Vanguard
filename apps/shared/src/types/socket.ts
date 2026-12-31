@@ -102,6 +102,8 @@ export interface ServerToClientEvents {
   /** Somebody sold something to the market, or bought it. */
   'world.market.changed': (payload: MarketListing) => void;
   'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
+  /** Something that everybody should hear about. */
+  'world.announcement': (payload: PlayerNotificationPayload) => void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet

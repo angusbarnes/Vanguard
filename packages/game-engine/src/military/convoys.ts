@@ -1,6 +1,8 @@
+import { boostAt, boostsFor, isWorking, type AuraSite } from '../buildings/auras';
 import { MINUTE_MS } from '../clock/game-clock';
+import type { DefinitionRegistry } from '../definitions/registry';
 import { countOf, fitInto } from '../economy/storage';
-import { unitTotal } from './combat';
+import type { UnitCounts } from './combat';
 import { firstContact, interceptLeg } from './encounters';
 import {
   distanceBetween,
@@ -12,6 +14,7 @@ import {
 } from './movement';
 import {
   changeCourse,
+  effectsOf,
   RANK,
   speedOf,
   wonBeside,
@@ -43,6 +46,8 @@ export interface ConvoyState {
   raidableFrom: number;
   /** The other party of the trade that it delivers, who leaves it alone. */
   safeFrom: string | null;
+  /** The players who have had their toll from it. */
+  tolledBy: readonly string[];
 }
 
 export type ConvoyOccurrence = { convoyId: string } &
@@ -51,6 +56,8 @@ export type ConvoyOccurrence = { convoyId: string } &
     | { type: 'convoy_arrived'; buildingId: string | null }
     /** Its store is gone, so it turns to another. */
     | { type: 'convoy_redirected'; buildingId: string }
+    /** It has paid a toll at somebody's building. */
+    | { type: 'convoy_tolled'; buildingId: string; taken: Record<string, number> }
     | {
         type: 'convoy_raided';
         armyId: string;
@@ -95,14 +102,47 @@ export function nearestStore(
   return nearest?.building ?? null;
 }
 
-/** The way of a convoy. All of them are equally fast. */
+/**
+ * Tiles per game hour of a convoy, whatever it carries. Research speeds up all of
+ * them; auras count as far as both ends of the way have them (spec 7.6).
+ */
+export function convoySpeed(
+  registry: DefinitionRegistry,
+  /** Buildings of the convoy's owner, by tile. */
+  own: readonly AuraSite[],
+  [start, destination]: readonly [MapPoint, MapPoint],
+  researchPercent: number,
+  at: number,
+): number {
+  const boost = (point: MapPoint) => {
+    const [x, y] = [Math.floor(point.x), Math.floor(point.y)];
+    // What stands there gets the boost. Along the road there is nothing.
+    const place = own.find((b) => b.x === x && b.y === y);
+    return place ? boostAt(boostsFor(registry, place, own), 'convoy_speed', at) : 0;
+  };
+  const percent = researchPercent + Math.min(boost(start), boost(destination));
+  return registry.config.convoy.speed * (1 + percent / 100);
+}
+
+/** A building of the simulation as far as auras are concerned. */
+const siteOf = (b: BuildingState): AuraSite => ({
+  ...b,
+  x: Math.floor(b.position.x),
+  y: Math.floor(b.position.y),
+});
+
+/** The way of a convoy of a player. */
 export function convoyLeg(
   ctx: SimulationContext,
+  state: MilitaryState,
+  ownerId: string,
   start: MapPoint,
   destination: MapPoint,
   at: number,
 ): MovementLeg {
-  const { speed } = ctx.registry.config.convoy;
+  const own = [...state.buildings.values()].filter((b) => b.ownerId === ownerId).map(siteOf);
+  const { convoySpeedPercent } = effectsOf(ctx, state, ownerId, at);
+  const speed = convoySpeed(ctx.registry, own, [start, destination], convoySpeedPercent, at);
   return {
     start,
     destination,
@@ -111,9 +151,13 @@ export function convoyLeg(
   };
 }
 
-/** How many goods an army can carry off at once. */
-export const plunderCapacity = (ctx: SimulationContext, army: Pick<ArmyState, 'units'>): number =>
-  unitTotal(army.units) * ctx.registry.config.convoy.plunderPerUnit;
+/** How many goods an army can carry off at once. Decoys carry nothing. */
+export const plunderCapacity = (
+  { registry }: Pick<SimulationContext, 'registry'>,
+  { units }: { units: UnitCounts },
+): number =>
+  Object.entries(units).reduce((n, [id, k]) => n + (registry.units.get(id)?.appearsAs ? 0 : k), 0) *
+  registry.config.convoy.plunderPerUnit;
 
 /** Sends an army after a convoy, to raid it wherever they meet. */
 export function pursueConvoy(
@@ -145,11 +189,17 @@ const huntLeg = (
   );
 
 /** Whether an army would raid a convoy if it came close enough. */
-const wants = (state: MilitaryState, army: ArmyState, convoy: ConvoyState): boolean =>
+const wants = (
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  convoy: ConvoyState,
+): boolean =>
   army.battleId === null &&
   army.ownerId !== convoy.ownerId &&
   army.ownerId !== convoy.safeFrom &&
   countOf(convoy.goods) > 0 &&
+  plunderCapacity(ctx, army) > 0 &&
   (army.convoy === convoy.id || (army.raiding && !wonBeside(state, army, convoy.ownerId)));
 
 /** Offers every arrival, and every raid that is coming. */
@@ -172,8 +222,21 @@ export function considerConvoys(
       removeConvoy(state, convoy.id);
       log.push({ type: 'convoy_arrived', at, convoyId: convoy.id, buildingId: store.id });
     });
+    for (const building of state.buildings.values()) {
+      const definition = ctx.registry.buildings.get(building.type);
+      if (!definition?.toll || !owesToll(convoy, building)) continue;
+      const { toll } = definition;
+      const from = Math.max(state.now, convoy.leg.departureAt, building.activeFrom);
+      if (!isWorking(definition, building, from)) continue;
+      consider(
+        firstContact(standingAt(building.position, 0), convoy.leg, toll.radius, from),
+        RANK.toll,
+        `${convoy.id}${building.id}`,
+        (at, log) => payToll(state, convoy, building, toll.percent, at, log),
+      );
+    }
     for (const army of state.armies.values()) {
-      if (!wants(state, army, convoy)) continue;
+      if (!wants(ctx, state, army, convoy)) continue;
       const from = Math.max(convoy.leg.departureAt, army.leg.departureAt, convoy.raidableFrom);
       consider(
         firstContact(army.leg, convoy.leg, raidRange, from),
@@ -183,6 +246,39 @@ export function considerConvoys(
       );
     }
   }
+}
+
+/** Each player takes a toll from a convoy once, and never from what they trade with its owner. */
+const owesToll = (convoy: ConvoyState, { ownerId }: BuildingState): boolean =>
+  ownerId !== convoy.ownerId && ownerId !== convoy.safeFrom && !convoy.tolledBy.includes(ownerId);
+
+/** Leaves a share of each good at a building, rounded down (spec 8.11). */
+function payToll(
+  state: MilitaryState,
+  convoy: ConvoyState,
+  building: BuildingState,
+  percent: number,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  convoy.tolledBy = [...convoy.tolledBy, building.ownerId];
+  state.changedConvoys.add(convoy.id);
+  const taken: Record<string, number> = {};
+  for (const [id, n] of Object.entries(convoy.goods)) {
+    const share = Math.floor((n * percent) / 100);
+    if (share === 0) continue;
+    taken[id] = share;
+    if (n > share) convoy.goods[id] = n - share;
+    else delete convoy.goods[id];
+  }
+  if (countOf(taken) === 0) return;
+  log.push({
+    type: 'convoy_tolled',
+    at,
+    convoyId: convoy.id,
+    buildingId: building.id,
+    taken,
+  });
 }
 
 /** Takes a convoy off the map, and the orders that were about it. */
@@ -211,7 +307,7 @@ function redirect(
     return;
   }
   convoy.destinationId = store.id;
-  convoy.leg = convoyLeg(ctx, position, store.position, at);
+  convoy.leg = convoyLeg(ctx, state, convoy.ownerId, position, store.position, at);
   state.changedConvoys.add(convoy.id);
   for (const army of state.armies.values()) {
     if (army.convoy !== convoy.id) continue;
@@ -252,12 +348,13 @@ function raid(
   const plunder: ConvoyState | null = home && {
     id: ctx.newId(),
     ownerId: army.ownerId,
-    leg: convoyLeg(ctx, position, home.position, at),
+    leg: convoyLeg(ctx, state, army.ownerId, position, home.position, at),
     goods: { ...taken },
     trophies: 0,
     destinationId: home.id,
     raidableFrom: at + pause,
     safeFrom: null,
+    tolledBy: [],
   };
   if (plunder) {
     state.convoys.set(plunder.id, plunder);

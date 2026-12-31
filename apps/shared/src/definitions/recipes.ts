@@ -186,6 +186,15 @@ export const RECIPE_DEFINITIONS = [
     durationMinutes: 120,
     requiresResearch: null,
   },
+  {
+    id: 'inflatable_tank',
+    name: 'Inflatable Tank',
+    madeAt: ['film_studio'],
+    inputs: { wood: 10, crude_oil: 10 },
+    outputs: { inflatable_tank: 1 },
+    durationMinutes: 10,
+    requiresResearch: null,
+  },
 ] as const satisfies readonly RecipeDefinition[];
 
 export type RecipeId = (typeof RECIPE_DEFINITIONS)[number]['id'];
