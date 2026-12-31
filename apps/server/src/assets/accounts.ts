@@ -13,6 +13,7 @@ import { postTransaction } from './ledger';
  * - construction: sink for construction and repair costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
+ * - mint: source and sink of the money that the commodities market pays and takes
  * - battle: sink for units lost in battle and for destroyed buildings with what was lost
  *   in them, source of trophies
  * - grants: source of starting resources
@@ -24,6 +25,7 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'construction',
   'manufacturing',
   'research',
+  'mint',
   'battle',
   'grants',
   'admin',
@@ -68,11 +70,11 @@ export const createEscrowAccount = (tx: Transaction, worldId: string) =>
 export const createConvoyAccount = (tx: Transaction, worldId: string) =>
   createHolderAccount(tx, worldId, 'CONVOY');
 
-/** An account that belongs to whoever owns the building, army, offer or convoy it was made for. */
+/** An account that belongs to whatever it was made for: a building, army, offer, convoy or market. */
 async function createHolderAccount(
   tx: Transaction,
   worldId: string,
-  accountType: 'BUILDING' | 'ARMY' | 'ESCROW' | 'CONVOY',
+  accountType: 'BUILDING' | 'ARMY' | 'ESCROW' | 'CONVOY' | 'MARKET',
 ): Promise<string> {
   const [account] = await tx
     .insert(assetAccounts)
@@ -80,6 +82,26 @@ async function createHolderAccount(
     .returning({ id: assetAccounts.id });
   if (!account) throw new Error('Account insert returned no row');
   return account.id;
+}
+
+/**
+ * What the commodities market has in stock. Unlike a SYSTEM account it can run
+ * out, so nobody can buy more than others have sold. It is opened when it is
+ * first needed; the caller holds the world lock.
+ */
+export async function marketAccountId(tx: Transaction, worldId: string): Promise<string> {
+  return (await findMarketAccountId(tx, worldId)) ?? createHolderAccount(tx, worldId, 'MARKET');
+}
+
+export async function findMarketAccountId(
+  db: DbExecutor,
+  worldId: string,
+): Promise<string | undefined> {
+  const [account] = await db
+    .select({ id: assetAccounts.id })
+    .from(assetAccounts)
+    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.accountType, 'MARKET')));
+  return account?.id;
 }
 
 export async function findPlayerAccountId(

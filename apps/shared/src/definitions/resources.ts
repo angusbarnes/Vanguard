@@ -10,30 +10,35 @@ export const RESOURCE_DEFINITIONS = [
     name: 'Iron',
     description: 'Common ore used for tools, weapons and heavy industry.',
     category: 'mineral',
+    market: { basePrice: 10, depth: 5000 },
   },
   {
     id: 'copper',
     name: 'Copper',
     description: 'Conductive ore used in manufacturing.',
     category: 'mineral',
+    market: { basePrice: 12, depth: 5000 },
   },
   {
     id: 'gold',
     name: 'Gold',
     description: 'Rare precious metal; the basis of currency and trade.',
     category: 'mineral',
+    market: { basePrice: 100, depth: 500 },
   },
   {
     id: 'wood',
     name: 'Wood',
     description: 'Timber harvested from forests, used in construction.',
     category: 'organic',
+    market: { basePrice: 6, depth: 5000 },
   },
   {
     id: 'crude_oil',
     name: 'Crude Oil',
     description: "Liquid gold. Texan Syrrup. The Ol' Dinosaur Gravy.",
     category: 'organic',
+    market: { basePrice: 15, depth: 4000 },
   },
   {
     // Farms grew this before they had crops. Nothing makes it any more; it is eaten first.
@@ -49,6 +54,7 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms. People eat them as they are.',
     category: 'organic',
     tags: ['food'],
+    market: { basePrice: 4, depth: 8000 },
   },
   {
     id: 'fish',
@@ -56,6 +62,7 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Caught by fisheries. People eat it.',
     category: 'organic',
     tags: ['food'],
+    market: { basePrice: 5, depth: 8000 },
   },
   {
     id: 'wheat',
@@ -63,6 +70,7 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms to feed chickens and cows.',
     category: 'organic',
     tags: ['animal_feed'],
+    market: { basePrice: 3, depth: 8000 },
   },
   {
     id: 'corn',
@@ -70,12 +78,14 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms to feed chickens and cows.',
     category: 'organic',
     tags: ['animal_feed'],
+    market: { basePrice: 3, depth: 8000 },
   },
   {
     id: 'sunflowers',
     name: 'Sunflowers',
     description: 'Every farm has a harvest of them once every three months.',
     category: 'organic',
+    market: { basePrice: 30, depth: 1000 },
   },
 ] as const satisfies readonly ResourceDefinition[];
 

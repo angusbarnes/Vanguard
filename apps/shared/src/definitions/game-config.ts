@@ -55,6 +55,7 @@ export const GAME_CONFIG = {
   /** Goods on their way (spec 8.10). Cavalry overtakes them, infantry has to cut them off. */
   convoy: { speed: 6, maxPerPlayer: 10, raidRange: 1, plunderPerUnit: 20, raidPauseMinutes: 30 },
   trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
+  market: { currency: 'coins', priceFloor: 0.1, spread: 0.05 },
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },
   repairCostPercent: 80,

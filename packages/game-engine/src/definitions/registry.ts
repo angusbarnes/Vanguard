@@ -207,6 +207,10 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     issues.push(`people cannot eat unknown "${food}"`);
   }
 
+  const { currency } = set.config.market;
+  if (!items.has(currency)) {
+    issues.push(`the market pays with unknown item "${currency}"`);
+  }
   if (issues.length > 0) {
     throw new DefinitionValidationError(issues);
   }

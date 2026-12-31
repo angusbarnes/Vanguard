@@ -4,6 +4,7 @@ import type { CurrentPlayer } from '../schemas/auth';
 import type { PublicBuilding } from '../schemas/buildings';
 import type { Convoy } from '../schemas/convoys';
 import type { ClockState } from '../schemas/clock';
+import type { MarketListing } from '../schemas/market';
 import type { Preferences } from '../schemas/preferences';
 
 /** Payload of the `session.ready` socket event. */
@@ -98,6 +99,8 @@ export interface ServerToClientEvents {
   'world.convoy.changed': (payload: Convoy) => void;
   /** It has arrived, or nothing is left of it. */
   'world.convoy.removed': (payload: WorldConvoyRemovedPayload) => void;
+  /** Somebody sold something to the market, or bought it. */
+  'world.market.changed': (payload: MarketListing) => void;
   'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
 }
 

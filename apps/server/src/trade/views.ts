@@ -20,6 +20,7 @@ import {
   type TradeSideView,
 } from '@vanguard/shared';
 import { getGameTime } from '../clock/service';
+import { playersWithWorking } from '../buildings/abilities';
 import type { GameContext } from '../context';
 
 /** What players see of trades and of each other (spec 10). */
@@ -72,35 +73,12 @@ export async function listPlayers(
 }
 
 /** Which of these players have a finished, undamaged trading post (spec 10.3). */
-export async function playersWithTradingPost(
+export const playersWithTradingPost = (
   ctx: GameContext,
   db: DbExecutor,
   worldId: string,
   playerIds: readonly string[],
-): Promise<Set<string>> {
-  const types = [...ctx.definitions.buildings.values()].filter((d) => d.trading).map((d) => d.id);
-  if (playerIds.length === 0 || types.length === 0) return new Set();
-  const now = await getGameTime(ctx, db, worldId);
-  const posts = await db
-    .select({
-      owner: buildings.ownerPlayerId,
-      status: buildings.status,
-      completesAt: buildings.constructionCompletesAt,
-      damagedAt: buildings.damagedAt,
-    })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        inArray(buildings.ownerPlayerId, [...playerIds]),
-        inArray(buildings.buildingType, types),
-        ne(buildings.status, 'destroyed'),
-      ),
-    );
-  return new Set(
-    posts.filter((b) => b.damagedAt === null && b.completesAt.getTime() <= now).map((b) => b.owner),
-  );
-}
+): Promise<Set<string>> => playersWithWorking(ctx, db, worldId, playerIds, (d) => !!d.trading);
 
 /** Turns offer rows into what those who can see them may know. */
 export async function toTrades(

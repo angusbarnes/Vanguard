@@ -61,6 +61,15 @@ export const resourceDefinitionSchema = z.object({
   description: z.string(),
   category: resourceCategorySchema,
   tags: tagsSchema,
+  /** Set for commodities, which the market trades in (spec 10.6). */
+  market: z
+    .object({
+      /** What the market pays for one while it has none, in `config.market.currency`. */
+      basePrice: z.number().positive(),
+      /** The stock at which the price is half way down to its floor. */
+      depth: z.number().int().positive(),
+    })
+    .optional(),
 });
 
 export const abundanceGradeDefinitionSchema = z.object({
@@ -192,6 +201,8 @@ export const buildingDefinitionSchema = z.object({
     .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
   trading: z.boolean().optional(),
+  /** The owner can use the commodities market while one of these is finished and undamaged. */
+  market: z.boolean().optional(),
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
   housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
@@ -453,6 +464,15 @@ export const gameConfigSchema = z.object({
     /** Game hours an offer stays open, unless its maker says otherwise, and at most. */
     defaultHours: z.number().int().positive(),
     maxHours: z.number().int().positive(),
+  }),
+  /** The commodities market (spec 10.6). */
+  market: z.object({
+    /** The item that it pays with and is paid in. */
+    currency: definitionIdSchema,
+    /** The part of its base price that a commodity never falls below, however much there is. */
+    priceFloor: z.number().positive().max(1),
+    /** How much more the market asks for something than it pays for it, as a fraction. */
+    spread: z.number().nonnegative(),
   }),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({

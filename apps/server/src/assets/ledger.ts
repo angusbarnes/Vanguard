@@ -42,6 +42,8 @@ export type TransactionType =
   | 'BATTLE_LOSSES'
   | 'SUPPLY'
   | 'STOCK_MOVED'
+  | 'MARKET_SALE'
+  | 'MARKET_PURCHASE'
   | 'CONVOY_SENT'
   | 'CONVOY_ARRIVED'
   | 'CONVOY_RAIDED'

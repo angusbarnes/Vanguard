@@ -17,6 +17,7 @@ export * from './economy/needs';
 export * from './economy/collection';
 export * from './economy/recipes';
 export * from './economy/storage';
+export * from './economy/market';
 export * from './economy/population';
 export * from './research/research';
 export * from './military/movement';

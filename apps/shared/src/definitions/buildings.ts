@@ -214,7 +214,8 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'bank',
     name: 'Bank',
-    description: 'Gives access to the commodities market while it stands whole.',
+    description:
+      'Gives access to the commodities market while it stands whole. Sell raw materials for coins, or buy what others have sold.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 100, iron: 60, copper: 30, gold: 10 },
@@ -223,6 +224,7 @@ export const BUILDING_DEFINITIONS = [
     },
     production: null,
     effects: null,
+    market: true,
     health: 150,
   },
   {
