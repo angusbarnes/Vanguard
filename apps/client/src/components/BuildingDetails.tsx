@@ -14,6 +14,7 @@ import {
   resourceName,
 } from '../game/definitions';
 import { formatAmounts } from '../game/format';
+import { populationSummary } from '../game/population';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -103,8 +104,12 @@ function ActiveBuilding({
       {definition?.housesBuilders && !isStopped(building) && (
         <p className="muted">
           Houses {definition.housesBuilders} more{' '}
-          {definition.housesBuilders === 1 ? 'builder' : 'builders'}.
+          {definition.housesBuilders === 1 ? 'builder' : 'builders'}
+          {definition.peopleRequired && `, while ${definition.peopleRequired} people can run it`}.
         </p>
+      )}
+      {definition?.housing && (
+        <Homes building={building} capacity={definition.housing.capacity} game={game} />
       )}
       {definition?.research && !isStopped(building) && (
         <p className="muted">
@@ -135,6 +140,33 @@ function ActiveBuilding({
         )
       )}
     </>
+  );
+}
+
+/** The people in a house, and whether there is food for them. */
+function Homes({
+  building,
+  capacity,
+  game,
+}: {
+  building: OwnedBuilding;
+  capacity: number;
+  game: GameState;
+}) {
+  const { people, foodPerHour } = populationSummary(game.ownBuildings);
+  const stored = game.balances[definitions.config.population.foodResource] ?? 0;
+  return (
+    <div>
+      <p>
+        {building.population} of {capacity} people live here.
+      </p>
+      <progress max={capacity} value={building.population} />
+      <p className="muted">
+        Your {people} people eat {foodPerHour} food an hour, from your inventory ({stored} held) and
+        then from your farms. Fed houses fill up; hungry ones empty.
+        {building.damagedAt !== null && ' Nobody moves in while this house is damaged.'}
+      </p>
+    </div>
   );
 }
 

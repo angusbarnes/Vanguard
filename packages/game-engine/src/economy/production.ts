@@ -12,8 +12,21 @@ export interface ProductionProfile {
 }
 
 /**
- * Rate and storage of a building working a given deposit (spec 7.2, 8.2):
- * base rate x deposit abundance x building efficiency.
+ * The resource a building puts out: that of the deposit it works, or the one
+ * it grows by itself. Null if it produces nothing.
+ */
+export function producedResource(
+  definition: BuildingDefinition,
+  deposit: { resourceId: string } | null,
+): string | null {
+  if (!definition.production) return null;
+  if (definition.placement.deposit) return deposit?.resourceId ?? null;
+  return Object.keys(definition.production.baseRatePerHour)[0] ?? null;
+}
+
+/**
+ * Rate and storage of a building (spec 7.2, 8.2): base rate x deposit
+ * abundance x building efficiency. Without a deposit there is no abundance.
  */
 export function productionProfile(
   registry: DefinitionRegistry,
@@ -21,13 +34,16 @@ export function productionProfile(
   deposit: { resourceId: string; abundanceGradeId: string } | null,
   efficiency = 1,
 ): ProductionProfile | null {
-  if (!definition.production || !deposit) return null;
-  const baseRate = definition.production.baseRatePerHour[deposit.resourceId];
-  const grade = registry.abundanceGrades.get(deposit.abundanceGradeId);
-  if (baseRate === undefined || !grade) return null;
-  const ratePerHour = Math.round(baseRate * grade.productionMultiplier * efficiency * 1000) / 1000;
+  const assetId = producedResource(definition, deposit);
+  if (!definition.production || assetId === null) return null;
+  const baseRate = definition.production.baseRatePerHour[assetId];
+  const abundance = definition.placement.deposit
+    ? registry.abundanceGrades.get(deposit?.abundanceGradeId ?? '')?.productionMultiplier
+    : 1;
+  if (baseRate === undefined || abundance === undefined) return null;
+  const ratePerHour = Math.round(baseRate * abundance * efficiency * 1000) / 1000;
   return {
-    assetId: deposit.resourceId,
+    assetId,
     ratePerHour,
     capacity: Math.round(ratePerHour * definition.production.storageHours),
   };
@@ -103,14 +119,16 @@ export function produce(
   research: readonly CompletedResearch[],
   state: { stored: number; lastProductionAt: number; now: number },
 ): ProductionState | null {
+  const assetId = producedResource(definition, deposit);
   const profileAt = (time: number) =>
-    deposit &&
-    productionProfile(
-      registry,
-      definition,
-      deposit,
-      1 + productionBonusAt(registry, research, deposit.resourceId, time) / 100,
-    );
+    assetId === null
+      ? null
+      : productionProfile(
+          registry,
+          definition,
+          deposit,
+          1 + productionBonusAt(registry, research, assetId, time) / 100,
+        );
   const profile = profileAt(state.now);
   if (!profile) return null;
 

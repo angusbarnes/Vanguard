@@ -1,5 +1,5 @@
 import { builderCount, nextProjectStart } from '@vanguard/game-engine';
-import type { PublicBuilding } from '@vanguard/shared';
+import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
 import { definitions } from './definitions';
 
 /** Construction or repairs of a building. Times are game time in ms. */
@@ -40,7 +40,7 @@ export function projectsOf(buildings: readonly PublicBuilding[], now: number): B
 }
 
 /** What a player's builders are doing, and how long a new project would have to wait. */
-export function builderStatus(own: readonly PublicBuilding[], now: number) {
+export function builderStatus(own: readonly OwnedBuilding[], now: number) {
   const projects = projectsOf(own, now);
   const busy = projects.filter((p) => p.startsAt <= now).length;
   const builders = builderCount(
@@ -49,6 +49,7 @@ export function builderStatus(own: readonly PublicBuilding[], now: number) {
       type: b.buildingType,
       activeFrom: Date.parse(b.constructionCompletesAt),
       damagedAt: b.damagedAt === null ? null : Date.parse(b.damagedAt),
+      population: b.population,
     })),
     now,
   );

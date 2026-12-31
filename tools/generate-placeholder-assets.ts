@@ -3,7 +3,7 @@
  *
  *   pnpm assets:placeholder
  *
- * Outputs (files that already exist are skipped, so real art is never overwritten):
+ * Outputs (what is there already is kept, so real art is never overwritten):
  *   apps/client/public/assets/tiles/terrain.png     one 32x32 tile per terrain
  *   apps/client/public/assets/icons/resources.png   one 16x16 icon per resource
  *   apps/client/public/assets/icons/items.png       one 16x16 icon per manufactured item
@@ -16,11 +16,12 @@
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
  *   maps/alpha-world/terrain.tsj                    Tiled tileset with `terrain` properties
  *
- * To use real art, replace the PNGs and edit manifest.json. To regenerate a
- * placeholder sheet after adding a definition, delete that sheet and
- * manifest.json first, since the frame numbers may change.
+ * To use real art, replace the PNGs and edit manifest.json. After a definition has
+ * been added, run this again: its picture is added to the end of the sheet, and
+ * every picture that is there stays as it is. To redraw a placeholder, delete
+ * its entry from the manifest.
  */
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -33,7 +34,7 @@ import {
   UNIT_DEFINITIONS,
 } from '@vanguard/shared';
 import { createRandom } from '@vanguard/game-engine';
-import { hex, PixelCanvas, type Rgba } from './png';
+import { decodePng, hex, PixelCanvas, type Rgba } from './png';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TILE = 32;
@@ -106,70 +107,102 @@ const resourceColours: Record<string, string> = {
   gold: '#f2c94c',
   wood: '#8b5a2b',
   crude_oil: '#1d1a26',
+  food: '#f2d25c',
 };
 
-function skipIfExists(path: string) {
-  if (existsSync(path)) {
-    console.error(`Skipping placeholder: asset already exists ${path}`);
-    return true;
-  }
-
-  return false;
+interface Sheet {
+  image: string;
+  frameWidth: number;
+  frameHeight: number;
+  frames: Record<string, number>;
 }
 
-function writeJson(path: string, value: unknown) {
+const ASSETS = resolve(ROOT, 'apps/client/public/assets');
+const MANIFEST = resolve(ASSETS, 'manifest.json');
+const manifest: Record<string, unknown> = existsSync(MANIFEST)
+  ? (JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<string, unknown>)
+  : {
+      $comment:
+        'Asset manifest. Maps definition ids to spritesheet frames. See spec 17.6 (art conventions).',
+      version: 1,
+      tileSize: TILE,
+    };
+
+/**
+ * Makes sure that a sheet has a picture for every id, and notes their frames in
+ * the manifest. Pictures that are there already are not touched: missing ones
+ * are drawn at the end of the row.
+ */
+function ensureSheet(
+  key: string,
+  image: string,
+  size: number,
+  ids: readonly string[],
+  paint: (canvas: PixelCanvas, ox: number, id: string) => void,
+): void {
+  const path = resolve(ASSETS, image);
+  const known = manifest[key] as Sheet | undefined;
+  const existing = known && existsSync(path) ? decodePng(readFileSync(path)) : null;
+  const frames: Record<string, number> = existing ? { ...known!.frames } : {};
+  const missing = ids.filter((id) => !(id in frames));
+  if (missing.length === 0) return;
+
+  const first = existing ? Math.ceil(existing.width / size) : 0;
+  const sheet = new PixelCanvas(size * (first + missing.length), size);
+  if (existing) sheet.paste(existing);
+  missing.forEach((id, i) => {
+    paint(sheet, (first + i) * size, id);
+    frames[id] = first + i;
+  });
   mkdirSync(dirname(path), { recursive: true });
-  if (skipIfExists(path)) {
-    return;
-  }
-
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+  writeFileSync(path, sheet.toPng());
+  manifest[key] = { image, frameWidth: size, frameHeight: size, frames };
+  console.log(`${image}: added ${missing.join(', ')}`);
 }
 
-function writePng(path: string, canvas: PixelCanvas) {
-  mkdirSync(dirname(path), { recursive: true });
-  if (skipIfExists(path)) {
-    return;
-  }
-
-  writeFileSync(path, canvas.toPng());
+/** The painter of an id, which every definition must have. */
+function painterFor<T>(painterMap: Record<string, T>, kind: string, id: string): T {
+  const painter = painterMap[id];
+  if (!painter) throw new Error(`No placeholder painter for ${kind} "${id}"`);
+  return painter;
 }
+
+const ids = (definitions: readonly { id: string }[]) => definitions.map((d) => d.id);
 
 // --- Terrain tilesheet ---
-const terrainSheet = new PixelCanvas(TILE * TERRAIN_DEFINITIONS.length, TILE);
-const terrainFrames: Record<string, number> = {};
-TERRAIN_DEFINITIONS.forEach((terrain, i) => {
-  const paint = painters[terrain.id];
-  if (!paint) throw new Error(`No placeholder painter for terrain "${terrain.id}"`);
-  paint(terrainSheet, i * TILE, createRandom(1000 + i));
-  terrainFrames[terrain.id] = i;
+ensureSheet('terrain', 'tiles/terrain.png', TILE, ids(TERRAIN_DEFINITIONS), (c, ox, id) => {
+  const seed = 1000 + TERRAIN_DEFINITIONS.findIndex((t) => t.id === id);
+  painterFor(painters, 'terrain', id)(c, ox, createRandom(seed));
 });
-writePng(resolve(ROOT, 'apps/client/public/assets/tiles/terrain.png'), terrainSheet);
 
 // --- Resource icons ---
-const iconSheet = new PixelCanvas(ICON * RESOURCE_DEFINITIONS.length, ICON);
-const resourceFrames: Record<string, number> = {};
-RESOURCE_DEFINITIONS.forEach((resource, i) => {
-  const ox = i * ICON;
-  const colour = resourceColours[resource.id] ?? '#ff00ff';
-  iconSheet.fillCircle(ox + 8, 8, 7, hex('#1b1a12'));
-  if (resource.id === 'crude_oil') {
+ensureSheet('resources', 'icons/resources.png', ICON, ids(RESOURCE_DEFINITIONS), (c, ox, id) => {
+  const resource = RESOURCE_DEFINITIONS.find((r) => r.id === id)!;
+  const colour = resourceColours[id] ?? '#ff00ff';
+  c.fillCircle(ox + 8, 8, 7, hex('#1b1a12'));
+  if (id === 'crude_oil') {
     // A dark drop on a pale disc, so that it stands out against water.
-    iconSheet.fillCircle(ox + 8, 8, 6, hex('#e9dfc4'));
-    iconSheet.fillTriangle(ox + 5, 9, ox + 8, 3, ox + 11, 9, hex(colour));
-    iconSheet.fillCircle(ox + 8, 10, 3, hex(colour));
-    iconSheet.set(ox + 7, 10, hex('#8d86a8'));
+    c.fillCircle(ox + 8, 8, 6, hex('#e9dfc4'));
+    c.fillTriangle(ox + 5, 9, ox + 8, 3, ox + 11, 9, hex(colour));
+    c.fillCircle(ox + 8, 10, 3, hex(colour));
+    c.set(ox + 7, 10, hex('#8d86a8'));
+  } else if (id === 'food') {
+    // An ear of wheat.
+    c.fillCircle(ox + 8, 8, 6, hex('#4f6b32'));
+    c.fillRect(ox + 8, 3, 1, 11, hex(colour));
+    for (const y of [4, 7, 10]) {
+      c.fillRect(ox + 5, y, 3, 2, hex(colour));
+      c.fillRect(ox + 9, y, 3, 2, hex(colour));
+    }
   } else if (resource.category === 'organic') {
-    iconSheet.fillCircle(ox + 8, 8, 6, hex(colour));
-    iconSheet.fillCircle(ox + 8, 8, 3, hex('#c8955a'));
-    iconSheet.fillCircle(ox + 8, 8, 1.5, hex(colour));
+    c.fillCircle(ox + 8, 8, 6, hex(colour));
+    c.fillCircle(ox + 8, 8, 3, hex('#c8955a'));
+    c.fillCircle(ox + 8, 8, 1.5, hex(colour));
   } else {
-    iconSheet.fillCircle(ox + 8, 8, 6, hex(colour));
-    iconSheet.fillCircle(ox + 6, 6, 2, hex('#ffffff', 140));
+    c.fillCircle(ox + 8, 8, 6, hex(colour));
+    c.fillCircle(ox + 6, 6, 2, hex('#ffffff', 140));
   }
-  resourceFrames[resource.id] = i;
 });
-writePng(resolve(ROOT, 'apps/client/public/assets/icons/resources.png'), iconSheet);
 
 // --- Item and unit icons ---
 type IconPainter = (c: PixelCanvas, ox: number) => void;
@@ -217,26 +250,12 @@ const unitPainters: Record<string, IconPainter> = {
   },
 };
 
-/** Draws one icon per definition in a row and returns the frame of each. */
-function writeIcons(
-  file: string,
-  kind: string,
-  definitions: readonly { id: string }[],
-  iconPainters: Record<string, IconPainter>,
-): Record<string, number> {
-  const sheet = new PixelCanvas(ICON * definitions.length, ICON);
-  const frames: Record<string, number> = {};
-  definitions.forEach(({ id }, i) => {
-    const paint = iconPainters[id];
-    if (!paint) throw new Error(`No placeholder painter for ${kind} "${id}"`);
-    paint(sheet, i * ICON);
-    frames[id] = i;
-  });
-  writePng(resolve(ROOT, 'apps/client/public/assets/icons', file), sheet);
-  return frames;
-}
-const itemFrames = writeIcons('items.png', 'item', ITEM_DEFINITIONS, itemPainters);
-const unitFrames = writeIcons('units.png', 'unit', UNIT_DEFINITIONS, unitPainters);
+ensureSheet('items', 'icons/items.png', ICON, ids(ITEM_DEFINITIONS), (c, ox, id) =>
+  painterFor(itemPainters, 'item', id)(c, ox),
+);
+ensureSheet('units', 'icons/units.png', ICON, ids(UNIT_DEFINITIONS), (c, ox, id) =>
+  painterFor(unitPainters, 'unit', id)(c, ox),
+);
 
 // --- Building sprites (transparent background, drawn over terrain) ---
 const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
@@ -329,6 +348,42 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillCircle(ox + 21, 22, 5, hex('#8a8f94'));
     c.fillRect(ox + 2, 27, 28, 2, hex('#2b2620'));
   },
+  farm: (c, ox) => {
+    // A barn behind rows of wheat.
+    c.fillRect(ox + 4, 8, 14, 12, hex('#2b2620'));
+    c.fillRect(ox + 5, 9, 12, 10, hex('#a35240'));
+    c.fillTriangle(ox + 2, 9, ox + 11, 2, ox + 20, 9, hex('#5a3620'));
+    c.fillRect(ox + 9, 13, 4, 6, hex('#4a2f1a'));
+    c.fillRect(ox + 2, 19, 28, 11, hex('#6b4a2b'));
+    for (const y of [20, 23, 26]) {
+      for (let x = 3; x < 29; x += 4) c.fillRect(ox + x, y, 2, 2, hex('#f2d25c'));
+    }
+  },
+  house: (c, ox) => {
+    // Two cottages with smoke.
+    for (const [x, y] of [
+      [2, 15],
+      [16, 12],
+    ] as const) {
+      c.fillRect(ox + x, y, 13, 29 - y, hex('#2b2620'));
+      c.fillRect(ox + x + 1, y + 1, 11, 27 - y, hex('#e0cfa6'));
+      c.fillTriangle(ox + x - 1, y + 1, ox + x + 6, y - 7, ox + x + 14, y + 1, hex('#8c3b3b'));
+      c.fillRect(ox + x + 5, 22, 3, 6, hex('#4a3424'));
+      c.fillRect(ox + x + 2, y + 3, 3, 3, hex('#5b86a8'));
+    }
+    c.fillCircle(ox + 27, 3, 2, hex('#d8d8d8', 200));
+    c.fillCircle(ox + 24, 5, 1.5, hex('#d8d8d8', 160));
+  },
+  builders_hut: (c, ox) => {
+    // A shed with a hammer on its door.
+    c.fillRect(ox + 5, 13, 22, 16, hex('#2b2620'));
+    c.fillRect(ox + 6, 14, 20, 14, hex('#8b5a2b'));
+    for (const x of [10, 21]) c.fillRect(ox + x, 14, 1, 14, hex('#6b4a2b'));
+    c.fillTriangle(ox + 3, 14, ox + 16, 6, ox + 29, 14, hex('#d9a441'));
+    c.fillRect(ox + 12, 17, 8, 11, hex('#4a2f1a'));
+    c.fillRect(ox + 15, 20, 2, 7, hex('#c8955a'));
+    c.fillRect(ox + 13, 19, 6, 3, hex('#b9c0c6'));
+  },
   outpost: (c, ox) => {
     // A wooden watchtower behind a palisade.
     for (const x of [10, 20]) c.fillRect(ox + x, 12, 2, 14, hex('#5a3620'));
@@ -340,31 +395,26 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
   },
 };
 const CONSTRUCTION_FRAME = 'under_construction';
-const buildingSheet = new PixelCanvas(TILE * (BUILDING_DEFINITIONS.length + 1), TILE);
-const buildingFrames: Record<string, number> = {};
-BUILDING_DEFINITIONS.forEach((building, i) => {
-  const paint = buildingPainters[building.id];
-  if (!paint) throw new Error(`No placeholder painter for building "${building.id}"`);
-  paint(buildingSheet, i * TILE);
-  buildingFrames[building.id] = i;
-});
-{
-  const ox = BUILDING_DEFINITIONS.length * TILE;
-  buildingSheet.fillRect(ox + 4, 26, 24, 3, hex('#6b4a2b'));
-  for (const x of [5, 15, 25]) buildingSheet.fillRect(ox + x, 6, 2, 22, hex('#c8955a'));
-  for (const y of [8, 17]) buildingSheet.fillRect(ox + 4, y, 24, 2, hex('#a8733f'));
-  buildingFrames[CONSTRUCTION_FRAME] = BUILDING_DEFINITIONS.length;
-}
-writePng(resolve(ROOT, 'apps/client/public/assets/buildings/buildings.png'), buildingSheet);
+buildingPainters[CONSTRUCTION_FRAME] = (c, ox) => {
+  c.fillRect(ox + 4, 26, 24, 3, hex('#6b4a2b'));
+  for (const x of [5, 15, 25]) c.fillRect(ox + x, 6, 2, 22, hex('#c8955a'));
+  for (const y of [8, 17]) c.fillRect(ox + 4, y, 24, 2, hex('#a8733f'));
+};
+ensureSheet(
+  'buildings',
+  'buildings/buildings.png',
+  TILE,
+  [...ids(BUILDING_DEFINITIONS), CONSTRUCTION_FRAME],
+  (c, ox, id) => painterFor(buildingPainters, 'building', id)(c, ox),
+);
 
 // --- Armies: a crowd that grows with the tier, standing on the army's position. ---
 // Light grey, because the client gives armies and builders the colour of their owner.
 const CLOTH = '#f4f4f4';
 const SHADE = '#b4b4b4';
 const SKIN = '#d8d8d8';
-const armySheet = new PixelCanvas(TILE * ARMY_TIER_DEFINITIONS.length, TILE);
 /** Six pixels wide and nine high, facing the viewer. */
-const paintSoldier = (ox: number, x: number, y: number) => {
+const paintSoldier = (armySheet: PixelCanvas, ox: number, x: number, y: number) => {
   const rect = (dx: number, dy: number, w: number, h: number, colour: Rgba) =>
     armySheet.fillRect(ox + x + dx, y + dy, w, h, colour);
   rect(1, 0, 4, 9, INK); // Outline.
@@ -374,7 +424,7 @@ const paintSoldier = (ox: number, x: number, y: number) => {
   rect(1, 4, 4, 2, hex(CLOTH));
   rect(2, 6, 2, 1, hex(SHADE));
 };
-const paintFlag = (ox: number, x: number, w: number, h: number) => {
+const paintFlag = (armySheet: PixelCanvas, ox: number, x: number, w: number, h: number) => {
   armySheet.fillRect(ox + x, 0, 2, 18, INK);
   armySheet.fillRect(ox + x + 1, 0, w + 2, h + 2, INK);
   armySheet.fillRect(ox + x + 2, 1, w, h, hex(CLOTH));
@@ -410,91 +460,93 @@ const armyPictures: Record<string, { rows: number[]; flags?: [number, number, nu
     ],
   },
 };
-const armyFrames: Record<string, number> = {};
-ARMY_TIER_DEFINITIONS.forEach(({ id }, i) => {
-  const picture = armyPictures[id];
-  if (!picture) throw new Error(`No placeholder picture for army tier "${id}"`);
-  const ox = i * TILE;
-  picture.flags?.forEach(([x, w, h]) => paintFlag(ox, x, w, h));
-  picture.rows.forEach((n, row) => {
-    const step = n > 4 ? 6 : n > 2 ? 7 : 9;
-    const left = Math.floor((TILE - (n - 1) * step - 6) / 2);
-    const top = 21 - (picture.rows.length - 1 - row) * (picture.rows.length > 2 ? 4 : 8);
-    for (let c = 0; c < n; c++) paintSoldier(ox, left + c * step, top);
-  });
-  armyFrames[`army_${id}`] = i;
-});
-writePng(resolve(ROOT, 'apps/client/public/assets/armies/armies.png'), armySheet);
+ensureSheet(
+  'armies',
+  'armies/armies.png',
+  TILE,
+  ids(ARMY_TIER_DEFINITIONS).map((id) => `army_${id}`),
+  (c, ox, frame) => {
+    const picture = painterFor(armyPictures, 'army tier', frame.replace('army_', ''));
+    picture.flags?.forEach(([x, w, h]) => paintFlag(c, ox, x, w, h));
+    picture.rows.forEach((n, row) => {
+      const step = n > 4 ? 6 : n > 2 ? 7 : 9;
+      const left = Math.floor((TILE - (n - 1) * step - 6) / 2);
+      const top = 21 - (picture.rows.length - 1 - row) * (picture.rows.length > 2 ? 4 : 8);
+      for (let i = 0; i < n; i++) paintSoldier(c, ox, left + i * step, top);
+    });
+  },
+);
 
 // --- Builders: a person with a helmet and a hammer (facing right) ---
 const builderPoses = ['stand', 'walk', 'work'] as const;
-const builderFrames: Record<string, number> = {};
-const builderSheet = new PixelCanvas(ICON * builderPoses.length, ICON);
-builderPoses.forEach((pose, frame) => {
-  const ox = frame * ICON;
-  const rect = (x: number, y: number, w: number, h: number, colour: string) =>
-    builderSheet.fillRect(ox + x, y, w, h, hex(colour));
-  builderSheet.fillRect(ox + 4, 1, 7, 13, INK); // Outline.
-  rect(5, 2, 5, 2, CLOTH);
-  rect(5, 4, 5, 2, SKIN);
-  rect(5, 6, 5, 5, CLOTH);
-  rect(5, 9, 5, 1, '#505050');
-  for (const x of pose === 'walk' ? [3, 9] : [5, 8]) {
-    builderSheet.fillRect(ox + x - 1, 11, 4, 5, INK);
-    rect(x, 11, 2, 4, '#808080');
-  }
-  // An arm with a hammer, raised or striking.
-  if (pose === 'work') {
-    rect(10, 8, 3, 1, SKIN);
-    rect(13, 8, 1, 3, '#606060');
-    rect(12, 11, 3, 2, SHADE);
-  } else {
-    rect(10, 6, 2, 1, SKIN);
-    rect(12, 3, 1, 5, '#606060');
-    rect(11, 2, 3, 2, SHADE);
-  }
-  builderFrames[`builder_${pose}`] = frame;
-});
-writePng(resolve(ROOT, 'apps/client/public/assets/builders/builders.png'), builderSheet);
+ensureSheet(
+  'builders',
+  'builders/builders.png',
+  ICON,
+  builderPoses.map((pose) => `builder_${pose}`),
+  (c, ox, frame) => {
+    const pose = frame.replace('builder_', '');
+    const rect = (x: number, y: number, w: number, h: number, colour: string) =>
+      c.fillRect(ox + x, y, w, h, hex(colour));
+    c.fillRect(ox + 4, 1, 7, 13, INK); // Outline.
+    rect(5, 2, 5, 2, CLOTH);
+    rect(5, 4, 5, 2, SKIN);
+    rect(5, 6, 5, 5, CLOTH);
+    rect(5, 9, 5, 1, '#505050');
+    for (const x of pose === 'walk' ? [3, 9] : [5, 8]) {
+      c.fillRect(ox + x - 1, 11, 4, 5, INK);
+      rect(x, 11, 2, 4, '#808080');
+    }
+    // An arm with a hammer, raised or striking.
+    if (pose === 'work') {
+      rect(10, 8, 3, 1, SKIN);
+      rect(13, 8, 1, 3, '#606060');
+      rect(12, 11, 3, 2, SHADE);
+    } else {
+      rect(10, 6, 2, 1, SKIN);
+      rect(12, 3, 1, 5, '#606060');
+      rect(11, 2, 3, 2, SHADE);
+    }
+  },
+);
 
-// --- Battle markers: crossed swords on a red disc, then a gravestone ---
-const battleSheet = new PixelCanvas(TILE * 2, TILE);
-battleSheet.fillCircle(16, 16, 15, INK);
-battleSheet.fillCircle(16, 16, 13, hex('#a83a2a'));
-for (let n = 0; n < 18; n++) {
-  for (const [x, colour] of [
-    [6 + n, INK],
-    [7 + n, hex('#f1ecdc')],
-  ] as const) {
-    battleSheet.fillRect(x, 6 + n, colour === INK ? 4 : 2, 1, colour);
-    battleSheet.fillRect(
-      TILE - x - (colour === INK ? 4 : 2),
-      6 + n,
-      colour === INK ? 4 : 2,
-      1,
-      colour,
-    );
-  }
-}
-for (let n = 0; n < 6; n++) {
-  battleSheet.fillRect(6 + n, 19 + n, 2, 2, hex('#d9b45a'));
-  battleSheet.fillRect(24 - n, 19 + n, 2, 2, hex('#d9b45a'));
-}
-{
-  const ox = TILE;
-  battleSheet.fillCircle(ox + 16, 27, 11, INK); // The mound, cut off by the ground below.
-  battleSheet.fillCircle(ox + 16, 27, 10, hex('#6b4a2b'));
-  battleSheet.fillRect(ox, 30, TILE, 2, hex('#000000', 0));
-  battleSheet.fillCircle(ox + 16, 11, 9, INK);
-  battleSheet.fillRect(ox + 7, 11, 19, 16, INK);
-  battleSheet.fillCircle(ox + 16, 11, 8, hex('#aab0ab'));
-  battleSheet.fillRect(ox + 8, 11, 17, 15, hex('#aab0ab'));
-  battleSheet.fillRect(ox + 22, 9, 3, 17, hex('#868d88'));
-  battleSheet.fillRect(ox + 15, 7, 3, 13, hex('#4a504c'));
-  battleSheet.fillRect(ox + 11, 10, 11, 3, hex('#4a504c'));
-  for (const x of [3, 6, 26, 29]) battleSheet.fillRect(ox + x, 25, 1, 5, hex('#93c26b'));
-}
-writePng(resolve(ROOT, 'apps/client/public/assets/battles/battles.png'), battleSheet);
+// --- Battle markers: crossed swords on a red disc, and a gravestone ---
+const battlePainters: Record<string, IconPainter> = {
+  battle: (c, ox) => {
+    c.fillCircle(ox + 16, 16, 15, INK);
+    c.fillCircle(ox + 16, 16, 13, hex('#a83a2a'));
+    for (let n = 0; n < 18; n++) {
+      for (const [x, colour] of [
+        [6 + n, INK],
+        [7 + n, hex('#f1ecdc')],
+      ] as const) {
+        const width = colour === INK ? 4 : 2;
+        c.fillRect(ox + x, 6 + n, width, 1, colour);
+        c.fillRect(ox + TILE - x - width, 6 + n, width, 1, colour);
+      }
+    }
+    for (let n = 0; n < 6; n++) {
+      c.fillRect(ox + 6 + n, 19 + n, 2, 2, hex('#d9b45a'));
+      c.fillRect(ox + 24 - n, 19 + n, 2, 2, hex('#d9b45a'));
+    }
+  },
+  grave: (c, ox) => {
+    c.fillCircle(ox + 16, 27, 11, INK); // The mound, cut off by the ground below.
+    c.fillCircle(ox + 16, 27, 10, hex('#6b4a2b'));
+    c.fillRect(ox, 30, TILE, 2, hex('#000000', 0));
+    c.fillCircle(ox + 16, 11, 9, INK);
+    c.fillRect(ox + 7, 11, 19, 16, INK);
+    c.fillCircle(ox + 16, 11, 8, hex('#aab0ab'));
+    c.fillRect(ox + 8, 11, 17, 15, hex('#aab0ab'));
+    c.fillRect(ox + 22, 9, 3, 17, hex('#868d88'));
+    c.fillRect(ox + 15, 7, 3, 13, hex('#4a504c'));
+    c.fillRect(ox + 11, 10, 11, 3, hex('#4a504c'));
+    for (const x of [3, 6, 26, 29]) c.fillRect(ox + x, 25, 1, 5, hex('#93c26b'));
+  },
+};
+ensureSheet('battles', 'battles/battles.png', TILE, ['battle', 'grave'], (c, ox, id) =>
+  painterFor(battlePainters, 'battle marker', id)(c, ox),
+);
 
 // --- Trophies ---
 const trophyPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
@@ -540,87 +592,26 @@ const trophyPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 15, 17, 3, 3, INK);
   },
 };
-const trophySheet = new PixelCanvas(TILE * TROPHY_DEFINITIONS.length, TILE);
-const trophyFrames: Record<string, number> = {};
-TROPHY_DEFINITIONS.forEach(({ id }, i) => {
-  const paint = trophyPainters[id];
-  if (!paint) throw new Error(`No placeholder painter for trophy "${id}"`);
-  paint(trophySheet, i * TILE);
-  trophyFrames[id] = i;
-});
-writePng(resolve(ROOT, 'apps/client/public/assets/trophies/trophies.png'), trophySheet);
+ensureSheet('trophies', 'trophies/trophies.png', TILE, ids(TROPHY_DEFINITIONS), (c, ox, id) =>
+  painterFor(trophyPainters, 'trophy', id)(c, ox),
+);
 
 // --- Manifest (client) ---
-writeJson(resolve(ROOT, 'apps/client/public/assets/manifest.json'), {
-  $comment:
-    'Asset manifest. Maps definition ids to spritesheet frames. See spec 17.6 (art conventions).',
-  version: 1,
-  tileSize: TILE,
-  terrain: {
-    image: 'tiles/terrain.png',
-    frameWidth: TILE,
-    frameHeight: TILE,
-    frames: terrainFrames,
-  },
-  resources: {
-    image: 'icons/resources.png',
-    frameWidth: ICON,
-    frameHeight: ICON,
-    frames: resourceFrames,
-  },
-  items: {
-    image: 'icons/items.png',
-    frameWidth: ICON,
-    frameHeight: ICON,
-    frames: itemFrames,
-  },
-  units: {
-    image: 'icons/units.png',
-    frameWidth: ICON,
-    frameHeight: ICON,
-    frames: unitFrames,
-  },
-  buildings: {
-    image: 'buildings/buildings.png',
-    frameWidth: TILE,
-    frameHeight: TILE,
-    frames: buildingFrames,
-  },
-  armies: {
-    image: 'armies/armies.png',
-    frameWidth: TILE,
-    frameHeight: TILE,
-    frames: armyFrames,
-  },
-  builders: {
-    image: 'builders/builders.png',
-    frameWidth: ICON,
-    frameHeight: ICON,
-    frames: builderFrames,
-  },
-  battles: {
-    image: 'battles/battles.png',
-    frameWidth: TILE,
-    frameHeight: TILE,
-    frames: { battle: 0, grave: 1 },
-  },
-  trophies: {
-    image: 'trophies/trophies.png',
-    frameWidth: TILE,
-    frameHeight: TILE,
-    frames: trophyFrames,
-  },
-});
+const written = `${JSON.stringify(manifest, null, 2)}\n`;
+if (!existsSync(MANIFEST) || readFileSync(MANIFEST, 'utf8').replaceAll('\r\n', '\n') !== written) {
+  writeFileSync(MANIFEST, written);
+}
 
 // --- Tiled tileset (for editing maps in Tiled) ---
-writeJson(resolve(ROOT, 'maps/alpha-world/terrain.tsj'), {
+const TILESET = resolve(ROOT, 'maps/alpha-world/terrain.tsj');
+const tileset = {
   type: 'tileset',
   version: '1.10',
   tiledversion: '1.11.0',
   name: 'terrain',
   image: '../../apps/client/public/assets/tiles/terrain.png',
-  imagewidth: terrainSheet.width,
-  imageheight: terrainSheet.height,
+  imagewidth: TILE * TERRAIN_DEFINITIONS.length,
+  imageheight: TILE,
   tilewidth: TILE,
   tileheight: TILE,
   tilecount: TERRAIN_DEFINITIONS.length,
@@ -631,6 +622,10 @@ writeJson(resolve(ROOT, 'maps/alpha-world/terrain.tsj'), {
     id: i,
     properties: [{ name: 'terrain', type: 'string', value: terrain.id }],
   })),
-});
+};
+if (!existsSync(TILESET)) {
+  mkdirSync(dirname(TILESET), { recursive: true });
+  writeFileSync(TILESET, `${JSON.stringify(tileset, null, 2)}\n`);
+}
 
 console.log('Placeholder assets written.');

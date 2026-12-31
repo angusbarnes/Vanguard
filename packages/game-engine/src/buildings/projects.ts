@@ -21,18 +21,36 @@ export interface BuilderHouse {
   activeFrom: number;
   /** Null while it is whole. */
   damagedAt: number | null;
+  /** People living in it; 0 for buildings that nobody lives in. */
+  population: number;
 }
 
-/** How many builders a player has, given all of their standing buildings. */
+/** How many people a player houses. Those in damaged houses count too. */
+export const populationOf = (buildings: readonly { population: number }[]): number =>
+  buildings.reduce((sum, b) => sum + b.population, 0);
+
+/**
+ * How many builders a player has, given all of their standing buildings. Of the
+ * buildings that need people, only as many work as there are people for.
+ */
 export function builderCount(
   registry: DefinitionRegistry,
   buildings: readonly BuilderHouse[],
   now: number,
 ): number {
-  return buildings.reduce((sum, b) => {
+  const working = new Map<string, number>();
+  for (const b of buildings) {
     const definition = registry.buildings.get(b.type);
     const works = b.activeFrom <= now && (b.damagedAt === null || definition?.worksWhileDamaged);
-    return works ? sum + (definition?.housesBuilders ?? 0) : sum;
+    if (works && definition?.housesBuilders) working.set(b.type, (working.get(b.type) ?? 0) + 1);
+  }
+  const people = populationOf(buildings);
+  return [...working].reduce((sum, [type, count]) => {
+    const definition = registry.buildings.get(type);
+    const manned = definition?.peopleRequired
+      ? Math.min(count, Math.floor(people / definition.peopleRequired))
+      : count;
+    return sum + manned * (definition?.housesBuilders ?? 0);
   }, registry.config.construction.baseBuilders);
 }
 

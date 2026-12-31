@@ -1,5 +1,6 @@
 import type { GameClock } from '@vanguard/game-engine';
 import { formatDuration } from '../game/format';
+import { populationSummary } from '../game/population';
 import { builderStatus } from '../game/projects';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -35,11 +36,19 @@ export function ProjectLine({
 export function BuilderStatus({ game, clock }: { game: GameState; clock: GameClock }) {
   const now = useGameTime(clock);
   const { builders, busy, waiting, wait } = builderStatus(game.ownBuildings, now);
+  const { houses, people, room, foodPerHour } = populationSummary(game.ownBuildings);
   return (
-    <p className="muted">
-      {busy} of {builders} builders at work
-      {waiting > 0 && `, ${waiting} ${waiting === 1 ? 'project' : 'projects'} waiting`}.
-      {wait > 0 && ` A new project would start in ${formatDuration(wait)}.`}
-    </p>
+    <>
+      <p className="muted">
+        {busy} of {builders} builders at work
+        {waiting > 0 && `, ${waiting} ${waiting === 1 ? 'project' : 'projects'} waiting`}.
+        {wait > 0 && ` A new project would start in ${formatDuration(wait)}.`}
+      </p>
+      {houses > 0 && (
+        <p className="muted">
+          {people} of {room} people housed, eating {foodPerHour} food an hour.
+        </p>
+      )}
+    </>
   );
 }

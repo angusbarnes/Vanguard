@@ -84,6 +84,7 @@ async function countBuilders(
       type: b.buildingType,
       activeFrom: b.constructionCompletesAt.getTime(),
       damagedAt: b.damagedAt?.getTime() ?? null,
+      population: b.population,
     })),
     at,
   );

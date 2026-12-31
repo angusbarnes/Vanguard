@@ -24,7 +24,8 @@
       "copper": 1,
       "gold": 2,
       "wood": 3,
-      "crude_oil": 4
+      "crude_oil": 4,
+      "food": 5
     }
   },
   "items": {
@@ -59,7 +60,10 @@
       "barracks": 6,
       "outpost": 7,
       "under_construction": 8,
-      "refinery": 9
+      "refinery": 9,
+      "farm": 10,
+      "house": 11,
+      "builders_hut": 12
     }
   },
   "armies": {

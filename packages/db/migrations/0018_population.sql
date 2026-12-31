@@ -1,0 +1,1 @@
+ALTER TABLE "buildings" ADD COLUMN "population" integer DEFAULT 0 NOT NULL;

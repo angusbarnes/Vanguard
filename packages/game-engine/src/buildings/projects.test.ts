@@ -71,7 +71,7 @@ describe('the number of builders', () => {
       ['capital', { ...shipped.buildings.get('capital')!, housesBuilders: 1 }],
     ]),
   };
-  const house = { type: 'outpost', activeFrom: 10, damagedAt: null };
+  const house = { type: 'outpost', activeFrom: 10, damagedAt: null, population: 0 };
 
   it('grows with every finished building that houses some', () => {
     expect(builderCount(registry, [], 10)).toBe(baseBuilders);
@@ -84,5 +84,14 @@ describe('the number of builders', () => {
     expect(builderCount(registry, [{ ...house, damagedAt: 12 }], 15)).toBe(baseBuilders);
     const capital = { ...house, type: 'capital', damagedAt: 12 };
     expect(builderCount(registry, [capital], 15)).toBe(baseBuilders + 1);
+  });
+
+  it("counts a builders' hut only while there are 100 people for it", () => {
+    const hut = { type: 'builders_hut', activeFrom: 10, damagedAt: null, population: 0 };
+    const homes = (people: number) => ({ ...hut, type: 'house', population: people });
+    expect(builderCount(shipped, [hut, homes(50), homes(49)], 10)).toBe(baseBuilders);
+    expect(builderCount(shipped, [hut, hut, homes(50), homes(50)], 10)).toBe(baseBuilders + 1);
+    expect(builderCount(shipped, [hut, hut, homes(120), homes(80)], 10)).toBe(baseBuilders + 2);
+    expect(builderCount(shipped, [homes(200)], 10)).toBe(baseBuilders);
   });
 });

@@ -1,7 +1,14 @@
 import type { GameClock } from '@vanguard/game-engine';
 import type { TileCoordinate } from '../game/bridge';
 import { contentsNow } from '../game/contents';
-import { assetName, buildingDefinition, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import {
+  assetName,
+  buildingDefinition,
+  definitions,
+  ITEM_IDS,
+  RESOURCE_IDS,
+} from '../game/definitions';
+import { populationSummary } from '../game/population';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -95,6 +102,10 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
     const daily = buildingDefinition(b.buildingType)?.incomePerDay ?? {};
     for (const [id, n] of Object.entries(daily)) income[id] = (income[id] ?? 0) + n / 24;
   }
+  // What people eat comes off what the farms grow.
+  const { foodPerHour } = populationSummary(game.ownBuildings);
+  const food = definitions.config.population.foodResource;
+  if (foodPerHour > 0) income[food] = (income[food] ?? 0) - foodPerHour;
   const section = (title: string, ids: readonly string[]) => (
     <>
       <tr>
@@ -116,7 +127,7 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
           <td className="numeric">{(game.balances[id] ?? 0).toLocaleString()}</td>
           <td className="numeric">
             {income[id]
-              ? `+${income[id].toLocaleString(undefined, { maximumFractionDigits: 1 })}`
+              ? `${income[id] > 0 ? '+' : ''}${income[id].toLocaleString(undefined, { maximumFractionDigits: 1 })}`
               : '–'}
           </td>
           <td>

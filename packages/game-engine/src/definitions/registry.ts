@@ -109,6 +109,12 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const units = indexById('unit', set.units, unitDefinitionSchema, issues);
   const buildings = indexById('building', set.buildings, buildingDefinitionSchema, issues);
   for (const b of buildings.values()) issues.push(...checkBuilding(b, terrain, resources));
+  for (const b of buildings.values()) {
+    const required = b.construction.requiresBuilding;
+    if (required && !buildings.has(required)) {
+      issues.push(`building "${b.id}" requires unknown building "${required}"`);
+    }
+  }
 
   const trophies = indexById('trophy', set.trophies, trophyDefinitionSchema, issues);
   if (trophies.size === 0) issues.push('there must be at least one trophy');
@@ -132,6 +138,12 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
 
   const research = indexById('research', set.research, researchDefinitionSchema, issues);
   for (const r of research.values()) issues.push(...checkResearch(r, research, resources));
+  for (const b of buildings.values()) {
+    const required = b.construction.requiresResearch;
+    if (required && !research.has(required)) {
+      issues.push(`building "${b.id}" requires unknown research "${required}"`);
+    }
+  }
 
   const recipes = indexById('recipe', set.recipes, recipeDefinitionSchema, issues);
   for (const r of recipes.values()) {
@@ -162,6 +174,8 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   for (const id of Object.keys(set.config.startingGrant)) {
     if (!resources.has(id)) issues.push(`starting grant references unknown resource "${id}"`);
   }
+  const food = set.config.population.foodResource;
+  if (!resources.has(food)) issues.push(`people cannot eat unknown resource "${food}"`);
 
   if (issues.length > 0) {
     throw new DefinitionValidationError(issues);
@@ -263,9 +277,14 @@ function checkBuilding(
   for (const id of new Set([...worked, ...produced, ...amounts])) {
     if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);
   }
-  // Production output is whatever deposit the building works, so the lists must agree.
-  if ([...worked].sort().join() !== [...produced].sort().join()) {
-    issues.push(`${where} must have a production rate for exactly the resources it extracts`);
+  // What works a deposit puts out whatever that holds, so the lists must agree. What
+  // works none, such as a farm, makes one thing.
+  if (b.placement.deposit) {
+    if ([...worked].sort().join() !== [...produced].sort().join()) {
+      issues.push(`${where} must have a production rate for exactly the resources it extracts`);
+    }
+  } else if (b.production && produced.length !== 1) {
+    issues.push(`${where} must produce exactly one resource, as it works no deposit`);
   }
   return issues;
 }

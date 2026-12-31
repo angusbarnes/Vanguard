@@ -18,6 +18,7 @@ describe('recipes', () => {
     const yielding = [...registry.buildings.values()].filter((b) => yieldsGoods(registry, b));
     expect(yielding.map((b) => b.id).sort()).toEqual([
       'factory',
+      'farm',
       'lumbermill',
       'mine',
       'refinery',

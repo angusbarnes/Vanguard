@@ -31,6 +31,7 @@ import type { DueEvent } from '../scheduler/handlers';
 import { buildingName } from './construction';
 import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
+import { feedPopulations } from './population';
 import {
   loadBuildings,
   loadBuildingStates,
@@ -197,9 +198,18 @@ export async function collectFromAllBuildings(
   });
 }
 
-/** Handler for AUTO_COLLECTION, once per game hour. */
-export const runAutoCollection = (ctx: GameContext, tx: Transaction, event: DueEvent) =>
-  collectAutomatically(ctx, tx, event);
+/**
+ * Handler for AUTO_COLLECTION, once per game hour. People eat afterwards, so
+ * that what was just collected is there for them.
+ */
+export async function runAutoCollection(
+  ctx: GameContext,
+  tx: Transaction,
+  event: DueEvent,
+): Promise<void> {
+  await collectAutomatically(ctx, tx, event);
+  await feedPopulations(ctx, tx, event.worldId, event.dueGameTime);
+}
 
 /**
  * Handler for OFFLINE_COLLECTION, the last collection for a player who is away.

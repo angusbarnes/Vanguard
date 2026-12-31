@@ -75,6 +75,8 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   continuousRecipeId: z.string().nullable(),
   /** Whether the units inside attack enemies who come close. */
   defensive: z.boolean(),
+  /** People living here; 0 for buildings that nobody lives in. */
+  population: z.number().int().nonnegative(),
 });
 
 export const buildingListResponseSchema = z.object({

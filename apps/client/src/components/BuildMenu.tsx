@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { productionProfile, validatePlacement, workableDeposits } from '@vanguard/game-engine';
+import {
+  productionProfile,
+  unmetRequirement,
+  validatePlacement,
+  workableDeposits,
+} from '@vanguard/game-engine';
 import type { BuildingDefinition, DepositRef, PositionedDeposit } from '@vanguard/shared';
 import type { TileCoordinate } from '../game/bridge';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
@@ -19,12 +24,26 @@ interface BuildMenuProps {
 
 /** What can be built on an empty tile, and why not. */
 export function BuildMenu(props: BuildMenuProps) {
-  const plans = [...definitions.buildings.values()].map((definition) => ({
-    definition,
-    ...planPlacement(definition, props),
-  }));
-  const possible = plans.filter((p) => p.result.ok);
-  const impossible = plans.filter((p) => !p.result.ok);
+  const standing = {
+    research: new Set(props.game.research?.completed.map((c) => c.researchId)),
+    buildings: props.game.ownBuildings.map((b) => ({
+      type: b.buildingType,
+      finished: b.status === 'active',
+      population: b.population,
+    })),
+  };
+  const plans = [...definitions.buildings.values()].map((definition) => {
+    const placement = planPlacement(definition, props);
+    // Where it cannot stand at all, that is the more useful thing to say.
+    const unmet = placement.result.ok && unmetRequirement(definitions, definition, standing);
+    return {
+      definition,
+      deposits: placement.deposits,
+      refusal: unmet ? unmet.message : placement.result.ok ? null : placement.result.message,
+    };
+  });
+  const possible = plans.filter((p) => p.refusal === null);
+  const impossible = plans.filter((p) => p.refusal !== null);
   return (
     <>
       {props.game.clock && <BuilderStatus game={props.game} clock={props.game.clock} />}
@@ -37,13 +56,13 @@ export function BuildMenu(props: BuildMenuProps) {
         <details className="not-possible" open={possible.length === 0}>
           <summary>Not possible here ({impossible.length})</summary>
           <ul className="build-menu">
-            {impossible.map(({ definition, result }) => (
+            {impossible.map(({ definition, refusal }) => (
               <li key={definition.id}>
                 <span className="amount">
                   <AssetIcon id={definition.id} />
                   {definition.name}
                 </span>
-                {!result.ok && <span className="muted">{result.message}</span>}
+                <span className="muted">{refusal}</span>
               </li>
             ))}
           </ul>
@@ -139,8 +158,10 @@ function BuildOption({
         <p className="note">
           Houses {definition.housesBuilders} more{' '}
           {definition.housesBuilders === 1 ? 'builder' : 'builders'}
+          {definition.peopleRequired && `, once ${definition.peopleRequired} people run it`}
         </p>
       )}
+      {definition.housing && <p className="note">Room for {definition.housing.capacity} people</p>}
       <div className="build-footer">
         {free ? (
           <span className="grade-rich">Your first is free</span>

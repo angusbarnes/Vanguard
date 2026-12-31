@@ -9,6 +9,7 @@ import { postTransaction } from './ledger';
 /**
  * SYSTEM accounts: where value enters and leaves the game.
  * - production: source of everything buildings produce, and of the income from capitals
+ * - consumption: sink for the food that people eat
  * - construction: sink for construction and repair costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
@@ -19,6 +20,7 @@ import { postTransaction } from './ledger';
  */
 export const SYSTEM_ACCOUNT_KEYS = [
   'production',
+  'consumption',
   'construction',
   'manufacturing',
   'research',

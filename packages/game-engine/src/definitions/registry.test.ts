@@ -40,7 +40,7 @@ describe('definition registry', () => {
   it('loads the shipped definitions', () => {
     const registry = loadDefaultDefinitions();
     expect(registry.terrain.size).toBe(6);
-    expect(registry.resources.size).toBe(5);
+    expect(registry.resources.size).toBe(6);
     expect(registry.terrain.get('water')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('mountains')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('forest')?.naturalResources).toContain('wood');

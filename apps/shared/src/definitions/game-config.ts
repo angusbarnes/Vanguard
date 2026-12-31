@@ -29,4 +29,6 @@ export const GAME_CONFIG = {
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },
   repairCostPercent: 80,
+  /** A house fills in five hours, and a starving one empties in five. */
+  population: { foodResource: 'food', growthPerHour: 10, declinePerHour: 10, peoplePerFood: 10 },
 } as const satisfies GameConfig;

@@ -14,6 +14,7 @@ import {
   instanceTransferEntries,
   MINUTE_MS,
   transferEntries,
+  unmetRequirement,
   validatePlacement,
   type CandidateDeposit,
 } from '@vanguard/game-engine';
@@ -34,7 +35,7 @@ import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
-import { scheduleCompletion } from '../research/service';
+import { completedAt, loadResearch, scheduleCompletion } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
 import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
@@ -213,6 +214,18 @@ async function checkPlacement(
   if (!result.ok) {
     throw new AppError(result.code === 'TILE_NOT_FOUND' ? 404 : 409, result.code, result.message);
   }
+  const research = await loadResearch(ctx.definitions, tx, world.id, [playerId]);
+  const unmet = unmetRequirement(ctx.definitions, definition, {
+    research: completedAt(research.get(playerId), now),
+    buildings: standing
+      .filter((b) => b.ownerPlayerId === playerId)
+      .map((b) => ({
+        type: b.buildingType,
+        finished: statusAt(b, now) === 'active',
+        population: b.population,
+      })),
+  });
+  if (unmet) throw new AppError(409, unmet.code, unmet.message);
   if (!chosen) return null;
   return (
     deposits.find((d) => d.x === chosen.x && d.y === chosen.y && d.resourceId === chosen.resourceId)

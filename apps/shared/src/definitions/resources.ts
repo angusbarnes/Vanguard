@@ -35,6 +35,12 @@ export const RESOURCE_DEFINITIONS = [
     description: "Liquid gold. Texan Syrrup. The Ol' Dinosaur Gravy.",
     category: 'organic',
   },
+  {
+    id: 'food',
+    name: 'Food',
+    description: 'Grown on farms. The people in your houses eat it every hour.',
+    category: 'organic',
+  },
 ] as const satisfies readonly ResourceDefinition[];
 
 /**

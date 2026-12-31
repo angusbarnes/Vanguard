@@ -11,6 +11,7 @@ import {
   type ProductionJobRow,
 } from '@vanguard/db';
 import {
+  producedResource,
   produce,
   productionProfile,
   workedUntil,
@@ -176,8 +177,9 @@ export function productionAt(
 ): ProductionState | null {
   const definition = registry.buildings.get(b.buildingType);
   if (!definition || statusAt(b, now) !== 'active') return null;
+  const output = producedResource(definition, b.deposit);
   return produce(registry, definition, b.deposit, research, {
-    stored: b.deposit ? (inventory[b.deposit.resourceId] ?? 0) : 0,
+    stored: output ? (inventory[output] ?? 0) : 0,
     lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
     now: workedAt(registry, b, now),
   });
@@ -250,6 +252,7 @@ export function toOwnedBuilding(
         : null,
     continuousRecipeId: b.continuousRecipeId,
     defensive: b.defensive,
+    population: b.population,
   };
 }
 

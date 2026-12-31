@@ -50,6 +50,8 @@ export const buildings = pgTable(
     /** The deposit this building works, for mines and lumbermills. */
     depositId: bigint('deposit_id', { mode: 'number' }).references(() => tileResourceDeposits.id),
     health: integer('health').notNull(),
+    /** People living here (spec 7.5); 0 for buildings that nobody lives in. */
+    population: integer('population').notNull().default(0),
     /** Since when it has been damaged; null while it is whole. Most buildings stop working at this moment. */
     damagedAt: timestamp('damaged_at', { withTimezone: true }),
     /** Set while it is being repaired, or waits for a builder who will (spec 7.4, 16.5). */

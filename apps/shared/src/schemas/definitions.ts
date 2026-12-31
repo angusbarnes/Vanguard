@@ -81,6 +81,10 @@ export const buildingDefinitionSchema = z.object({
     freeFirst: z.boolean(),
     /** So is the next, for a player whose last one was destroyed. Nobody is out of the game. */
     freeAfterLoss: z.boolean().optional(),
+    /** Research the player must have completed to order it. */
+    requiresResearch: definitionIdSchema.optional(),
+    /** A building type of which the player must have a finished one to order it. */
+    requiresBuilding: definitionIdSchema.optional(),
   }),
   production: z
     .object({
@@ -133,6 +137,13 @@ export const buildingDefinitionSchema = z.object({
    * while it is active and undamaged. Several buildings add up.
    */
   housesBuilders: z.number().int().positive().optional(),
+  /**
+   * Set for buildings that only work with enough people (spec 7.5): each one needs
+   * this many housed people of its own.
+   */
+  peopleRequired: z.number().int().positive().optional(),
+  /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
+  housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
   /** Whether it carries on while damaged. Other buildings stop until they are repaired. */
   worksWhileDamaged: z.boolean().optional(),
@@ -282,6 +293,15 @@ export const gameConfigSchema = z.object({
   }),
   /** Full repair of a building about to fall, compared to building a new one. */
   repairCostPercent: z.number().nonnegative(),
+  /** People and their food (spec 7.5). All amounts are per house and game hour. */
+  population: z.object({
+    /** The resource that people eat. */
+    foodResource: definitionIdSchema,
+    growthPerHour: z.number().int().positive(),
+    declinePerHour: z.number().int().positive(),
+    /** How many people one unit of food feeds for an hour. */
+    peoplePerFood: z.number().int().positive(),
+  }),
 });
 
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;

@@ -31,6 +31,7 @@ export type TransactionType =
   | 'REPAIR'
   | 'REPAIR_CANCELLED'
   | 'PRODUCTION'
+  | 'CONSUMPTION'
   | 'BUILDING_DESTROYED'
   | 'JOB_STARTED'
   | 'JOB_COMPLETED'
