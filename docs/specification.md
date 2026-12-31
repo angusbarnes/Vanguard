@@ -2895,7 +2895,7 @@ Six, with the keys 1 to 6, instead of a menu for every subsystem:
 
 ### Stores and shipping
 
-- Goods of all stores together, or of one. The details of a good say where it is, what it is used for and how fast it comes in.
+- Goods of all stores together, or of one. **Only goods that the player has are shown** (owner's decision, 2027-01-01): not in any filter, and not by searching. What a player has never had stays out of sight. The market, and what is asked for in a trade, list everything, because there the point is to get what one does not have. The details of a good say where it is, what it is used for and how fast it comes in.
 - **Ship** has the store of departure on one side and the shipment on the other. The footer says whether the goods are carried over at once or take a convoy, how long it takes, and whether there is room.
 - The deploy, split, merge and station forms became one dialog with a row per kind of unit (`TroopsDialog`).
 
@@ -4540,6 +4540,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 17.18 | Stores show only goods that the player has (owner's decision). |
 | 2027-01-01 | After M8 | 17.1, 17.7 to 17.17, 17.18 (new), 3.3 | New interface: six sections, cards and sheets, slots with dragging, orders and placement on an uncovered map, and a layout for phones (owner's request, design by Claude). Client only. |
 | 2026-12-31 | After M8 | 7.2, 7.6, 7.7, 9.7, 11.1, 18.12 | Ten new buildings and nine research projects; auras, upkeep, limits and tags on buildings (owner's request, design by Claude). |
 | 2026-12-31 | After M8 | 8.10 to 8.12, 14.7, 20.3 | Railways, tolls on convoys, and museums that earn coins with trophies. |

@@ -20,17 +20,18 @@ import { Slot } from '../ui/Slot';
 
 /** All stores together. */
 const EVERYWHERE = 'everywhere';
-type Filter = 'held' | 'raw' | 'made';
+type Filter = 'all' | 'raw' | 'made';
 
 /**
- * Everything the player has, by store. Goods are slots: press one to see where
- * it is and what to do with it, or drag it onto another store to send it there.
+ * Everything the player has, by store, and nothing that they do not have. Goods
+ * are slots: press one to see where it is and what to do with it, or drag it
+ * onto another store to send it there.
  */
 export function GoodsTab() {
   const { game } = usePlay();
   const { item, setItem } = useUi();
   const [storeId, setStoreId] = useState(EVERYWHERE);
-  const [filter, setFilter] = useState<Filter>('held');
+  const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const stores = storesOf(game.balances, game.ownBuildings);
   const store = stores.find((s) => s.id === storeId);
@@ -38,10 +39,10 @@ export function GoodsTab() {
 
   const wanted = search.trim().toLowerCase();
   const raw = new Set(RESOURCE_IDS);
-  const ids = GOODS_IDS.filter((id) => {
+  const held = GOODS_IDS.filter((id) => (goods[id] ?? 0) > 0);
+  const ids = held.filter((id) => {
     if (wanted) return assetName(id).toLowerCase().includes(wanted);
-    if (filter === 'held') return (goods[id] ?? 0) > 0;
-    return raw.has(id) === (filter === 'raw');
+    return filter === 'all' || raw.has(id) === (filter === 'raw');
   });
   /** What is dragged out of all stores together comes from the one that has the most. */
   const sourceOf = (id: string) =>
@@ -89,7 +90,7 @@ export function GoodsTab() {
             label="Show"
             value={filter}
             options={[
-              { id: 'held', label: 'In stock' },
+              { id: 'all', label: 'All' },
               { id: 'raw', label: 'Raw' },
               { id: 'made', label: 'Made' },
             ]}
@@ -100,21 +101,27 @@ export function GoodsTab() {
           />
         </div>
         {ids.length === 0 ? (
-          <Empty icon="stores">{wanted ? 'Nothing is called that.' : 'This store is empty.'}</Empty>
+          <Empty icon="stores">
+            {held.length === 0
+              ? store
+                ? 'This store is empty.'
+                : 'You have no goods yet.'
+              : wanted
+                ? 'You have nothing called that.'
+                : `There are no ${filter === 'raw' ? 'raw materials' : 'made goods'} here.`}
+          </Empty>
         ) : (
           <div className="slot-grid roomy">
             {ids.map((id) => {
-              const n = goods[id] ?? 0;
               const source = sourceOf(id);
               return (
                 <Slot
                   key={id}
                   id={id}
                   name={assetName(id)}
-                  count={n}
-                  empty={n === 0}
+                  count={goods[id] ?? 0}
                   selected={id === item}
-                  {...(n > 0 && stores.length > 1 && { drag: { kind: 'goods', source } })}
+                  {...(stores.length > 1 && { drag: { kind: 'goods', source } })}
                   {...(game.pinned.pins.includes(id) && { badge: <Icon name="pin" size={12} /> })}
                   onClick={() => setItem(id === item ? null : id)}
                 />
