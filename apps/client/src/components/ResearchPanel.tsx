@@ -137,9 +137,7 @@ function ResearchOption({
   const { busy, error, run } = useCommand();
   const done = completed.has(definition.id);
   const missing = missingPrerequisites(definitions, definition.id, completed);
-  const affordable = Object.entries(definition.cost).every(
-    ([id, n]) => (game.balances[id] ?? 0) >= n,
-  );
+  const affordable = Object.entries(definition.cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
   return (
     <li className={done || missing.length > 0 ? 'build-option unavailable' : 'build-option'}>
       <div className="build-heading">
@@ -159,7 +157,7 @@ function ResearchOption({
       )}
       {!done && !inProgress && missing.length === 0 && (
         <div className="build-footer">
-          <AmountList amounts={definition.cost} balances={game.balances} />
+          <AmountList amounts={definition.cost} balances={game.purse} />
           <button
             type="button"
             disabled={busy || blocked || !affordable}

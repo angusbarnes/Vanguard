@@ -25,7 +25,12 @@
       "gold": 2,
       "wood": 3,
       "crude_oil": 4,
-      "food": 5
+      "food": 5,
+      "potatoes": 6,
+      "fish": 7,
+      "wheat": 8,
+      "corn": 9,
+      "sunflowers": 10
     }
   },
   "items": {
@@ -38,7 +43,12 @@
       "engines": 2,
       "explosives": 3,
       "ammunition": 4,
-      "shells": 5
+      "shells": 5,
+      "coins": 6,
+      "eggs": 7,
+      "chicks": 8,
+      "poultry": 9,
+      "steak": 10
     }
   },
   "units": {
@@ -77,7 +87,12 @@
       "builders_hut": 12,
       "watchtower": 13,
       "bunker": 14,
-      "bank": 15
+      "bank": 15,
+      "chicken_farm": 16,
+      "cow_farm": 17,
+      "fishery": 18,
+      "warehouse": 19,
+      "trading_post": 20
     }
   },
   "armies": {
@@ -122,6 +137,14 @@
       "victory_medal": 0,
       "victory_cup": 1,
       "captured_standard": 2
+    }
+  },
+  "convoys": {
+    "image": "convoys/convoys.png",
+    "frameWidth": 32,
+    "frameHeight": 32,
+    "frames": {
+      "convoy": 0
     }
   }
 }

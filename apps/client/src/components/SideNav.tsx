@@ -1,11 +1,14 @@
-export type NavSection = 'map' | 'inventory' | 'research' | 'military' | 'trade';
+export type NavSection =
+  'map' | 'inventory' | 'research' | 'military' | 'logistics' | 'trade' | 'market';
 
 const SECTIONS: readonly { id: NavSection; label: string }[] = [
   { id: 'map', label: 'World map' },
   { id: 'inventory', label: 'Inventory' },
   { id: 'research', label: 'Research' },
   { id: 'military', label: 'Military' },
+  { id: 'logistics', label: 'Logistics' },
   { id: 'trade', label: 'Trade' },
+  { id: 'market', label: 'Market' },
 ];
 
 /** Main menu (spec 17.1). */

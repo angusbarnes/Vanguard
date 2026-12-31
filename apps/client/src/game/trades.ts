@@ -14,11 +14,14 @@ export const unitHolders = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
 export const garrisons = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
   own.filter((b) => b.status === 'active' && definitions.buildings.get(b.buildingType)?.garrison);
 
-export const hasTradingPost = (own: readonly OwnedBuilding[]): boolean =>
+/** Whether the player has a building with this ability that works: finished and undamaged. */
+const hasWorking = (own: readonly OwnedBuilding[], ability: 'trading' | 'market'): boolean =>
   own.some(
     (b) =>
-      b.status === 'active' && !b.damagedAt && definitions.buildings.get(b.buildingType)?.trading,
+      b.status === 'active' && !b.damagedAt && definitions.buildings.get(b.buildingType)?.[ability],
   );
+export const hasTradingPost = (own: readonly OwnedBuilding[]) => hasWorking(own, 'trading');
+export const hasBank = (own: readonly OwnedBuilding[]) => hasWorking(own, 'market');
 
 /** A first choice of where the units asked for could come from: in order, until there are enough. */
 export function suggestSources(

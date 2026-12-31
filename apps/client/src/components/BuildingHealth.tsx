@@ -70,7 +70,7 @@ function Repair({
   const definition = buildingDefinition(building.buildingType);
   if (!definition) return null;
   const cost = repairCost(definitions, definition, building.health);
-  const affordable = Object.entries(cost).every(([id, n]) => (game.balances[id] ?? 0) >= n);
+  const affordable = Object.entries(cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
   return (
     <>
       <p className="muted">
@@ -78,7 +78,7 @@ function Repair({
         {formatDuration(minutesToMs(definitions.config.construction.repairMinutes))}.
       </p>
       <div className="build-footer">
-        <AmountList amounts={cost} balances={game.balances} />
+        <AmountList amounts={cost} balances={game.purse} />
         <button
           type="button"
           disabled={busy || besieged || !affordable}

@@ -798,3 +798,28 @@ progress.health {
   width: auto;
   margin: 0;
 }
+
+/* Logistics and the market */
+form .inline-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspector details {
+  margin: 8px 0;
+}
+.inspector details > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.inspector details[open] > summary {
+  margin-bottom: 8px;
+}
+.store-choice {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.data-table tr.selected td {
+  background: rgba(255, 255, 255, 0.05);
+}

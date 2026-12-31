@@ -1,4 +1,10 @@
-import { splitContents } from '@vanguard/game-engine';
+import {
+  distanceBetween,
+  isWithinRadius,
+  splitContents,
+  travelTime,
+  warehousesAround,
+} from '@vanguard/game-engine';
 import type { AssetAmounts, AssetBalances, OwnedBuilding } from '@vanguard/shared';
 import { buildingName, definitions } from './definitions';
 
@@ -38,3 +44,48 @@ export const storesOf = (balances: AssetBalances, own: readonly OwnedBuilding[])
     freeSpace: b.freeSpace,
   })),
 ];
+
+/** All goods of the player that are in a store: the main inventory and every warehouse. */
+export function everythingIn(
+  balances: AssetBalances,
+  own: readonly OwnedBuilding[],
+): Record<string, number> {
+  return sum([balances, ...warehousesOf(own).map(goodsIn)]);
+}
+
+/** What a building can use: the main inventory, and the warehouses around it that supply it. */
+export function suppliesAt(
+  balances: AssetBalances,
+  own: readonly OwnedBuilding[],
+  building: { x: number; y: number },
+): Record<string, number> {
+  const suppliers = warehousesOf(own)
+    .filter((b) => b.autoSupply && b.damagedAt === null)
+    .map((b) => ({ id: b.id, buildingType: b.buildingType, tileX: b.x, tileY: b.y, stock: b }));
+  const near = warehousesAround(definitions, suppliers, { tileX: building.x, tileY: building.y });
+  return sum([balances, ...near.map((w) => goodsIn(w.stock))]);
+}
+
+function sum(all: readonly AssetAmounts[]): Record<string, number> {
+  const total: Record<string, number> = {};
+  for (const amounts of all) {
+    for (const [id, n] of Object.entries(amounts)) total[id] = (total[id] ?? 0) + n;
+  }
+  return total;
+}
+
+/** Finished capitals, where the main inventory is. */
+export const capitalsOf = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
+  own.filter((b) => b.status === 'active' && definitions.buildings.get(b.buildingType)?.effects);
+
+/** Whether goods can be carried between a capital and this place by hand. */
+export const isServedBy = (capital: OwnedBuilding, place: { x: number; y: number }): boolean =>
+  isWithinRadius(
+    capital,
+    place,
+    definitions.buildings.get(capital.buildingType)?.effects?.collectionRadius ?? 0,
+  );
+
+/** How long a convoy takes from one building to another, in game time (ms). */
+export const convoyTime = (from: { x: number; y: number }, to: { x: number; y: number }): number =>
+  travelTime(distanceBetween(from, to), definitions.config.convoy.speed);

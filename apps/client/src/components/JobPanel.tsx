@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { jobTotals, recipesFor, type GameClock } from '@vanguard/game-engine';
-import type { OwnedBuilding, RecipeDefinition } from '@vanguard/shared';
+import { jobTotals, recipesFor, timesAffordable, type GameClock } from '@vanguard/game-engine';
+import type { AssetBalances, OwnedBuilding, RecipeDefinition } from '@vanguard/shared';
 import { isStopped } from '../game/contents';
 import { buildingDefinition, definitions, researchName } from '../game/definitions';
 import { formatAmounts, formatDuration, minutesToMs } from '../game/format';
+import { suppliesAt } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { AmountList, AssetIcon } from './Assets';
@@ -19,10 +20,50 @@ export function JobPanel({
   game: GameState;
   clock: GameClock;
 }) {
-  const { job } = building;
-  if (buildingDefinition(building.buildingType)?.recipeMode === 'continuous') {
+  const mode = buildingDefinition(building.buildingType)?.recipeMode ?? 'batch';
+  if (mode === 'continuous') {
     return <ContinuousPanel building={building} game={game} clock={clock} />;
   }
+  if (mode === 'either') return <EitherPanel building={building} game={game} clock={clock} />;
+  return <BatchPanel building={building} game={game} clock={clock} />;
+}
+
+interface Props {
+  building: OwnedBuilding;
+  game: GameState;
+  clock: GameClock;
+}
+
+/** A building that takes batches, or repeats one recipe if the player prefers that. */
+function EitherPanel(props: Props) {
+  const { building, game } = props;
+  const [wanted, setWanted] = useState(false);
+  const { busy, error, run } = useCommand();
+  const continuous = wanted || building.continuousRecipeId !== null;
+  return (
+    <>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={continuous}
+          disabled={busy}
+          onChange={(e) => {
+            setWanted(e.target.checked);
+            if (!e.target.checked && building.continuousRecipeId) {
+              void run(() => game.setRecipe(building.id, null));
+            }
+          }}
+        />
+        Continuous production
+      </label>
+      {error && <p className="form-error">{error}</p>}
+      {continuous ? <ContinuousPanel {...props} /> : <BatchPanel {...props} />}
+    </>
+  );
+}
+
+function BatchPanel({ building, game, clock }: Props) {
+  const { job } = building;
   const recruits = buildingDefinition(building.buildingType)?.garrison !== undefined;
   if (job) {
     const name = definitions.recipes.get(job.recipeId)?.name ?? job.recipeId;
@@ -47,6 +88,7 @@ export function JobPanel({
           key={recipe.id}
           recipe={recipe}
           buildingId={building.id}
+          supplies={suppliesAt(game.balances, game.ownBuildings, building)}
           verb={recruits ? 'Recruit' : 'Make'}
           game={game}
         />
@@ -56,16 +98,9 @@ export function JobPanel({
 }
 
 /** A building that repeats one recipe: what it is set to, and what else it could make. */
-function ContinuousPanel({
-  building,
-  game,
-  clock,
-}: {
-  building: OwnedBuilding;
-  game: GameState;
-  clock: GameClock;
-}) {
+function ContinuousPanel({ building, game, clock }: Props) {
   const { busy, error, run } = useCommand();
+  const supplies = suppliesAt(game.balances, game.ownBuildings, building);
   const { job, continuousRecipeId } = building;
   const chosen = definitions.recipes.get(continuousRecipeId ?? '');
   const making = job && (definitions.recipes.get(job.recipeId)?.name ?? job.recipeId);
@@ -74,7 +109,7 @@ function ContinuousPanel({
     <>
       {job && (
         <ProgressLine
-          label={`Making ${making}`}
+          label={`Making ${job.quantity > 1 ? `${job.quantity} × ` : ''}${making}`}
           startedAt={job.startedAt}
           completesAt={job.completesAt}
           clock={clock}
@@ -103,7 +138,7 @@ function ContinuousPanel({
               ) : (
                 <div className="build-footer">
                   <span className="recipe-line">
-                    <AmountList amounts={recipe.inputs} balances={game.balances} />
+                    <AmountList amounts={recipe.inputs} balances={supplies} />
                     <span className="recipe-result">
                       <span aria-label="makes">→</span>
                       <AmountList amounts={recipe.outputs} />
@@ -151,11 +186,14 @@ function RecipeHeading({ recipe, duration }: { recipe: RecipeDefinition; duratio
 function RecipeOption({
   recipe,
   buildingId,
+  supplies,
   verb,
   game,
 }: {
   recipe: RecipeDefinition;
   buildingId: string;
+  /** What the building can use. */
+  supplies: AssetBalances;
   verb: string;
   game: GameState;
 }) {
@@ -168,10 +206,7 @@ function RecipeOption({
 
   const { requiresResearch } = recipe;
   const locked = !isUnlocked(recipe, game);
-  const affordable = Math.min(
-    max,
-    ...Object.entries(recipe.inputs).map(([id, n]) => Math.floor((game.balances[id] ?? 0) / n)),
-  );
+  const affordable = timesAffordable(definitions, recipe.inputs, supplies, max);
 
   return (
     <li className={locked ? 'build-option unavailable' : 'build-option'}>
@@ -181,7 +216,7 @@ function RecipeOption({
       ) : (
         <>
           <p className="recipe-line">
-            <AmountList amounts={inputs} balances={game.balances} />
+            <AmountList amounts={inputs} balances={supplies} />
             <span className="recipe-result">
               <span aria-label="makes">→</span>
               <AmountList amounts={outputs} />

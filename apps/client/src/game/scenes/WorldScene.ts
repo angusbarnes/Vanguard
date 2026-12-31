@@ -12,6 +12,7 @@ import { CameraController } from '../camera/CameraController';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
 import { BattleLayer } from '../rendering/BattleLayer';
+import { ConvoyLayer } from '../rendering/ConvoyLayer';
 import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
 import { NamePlates } from '../rendering/NamePlates';
@@ -36,19 +37,21 @@ const DEPTH = {
   graves: 33,
   /** Below the armies, which often stand beside a capital. */
   names: 35,
+  convoys: 37,
   armies: 40,
   battles: 50,
 } as const;
 
 const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
+const STORE_COLOUR = 0xf2d58a;
 const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c, repair: 0x9fc4e8 } as const;
 const MIN_FLAG_PIXELS = 9;
 const MIN_ALERT_PIXELS = 11;
 
 /**
  * The world map: terrain tilemap, resource deposit markers, buildings, capital
- * regions, builders, armies, battles, graves, name plates, hover and selection highlights. Purely
+ * regions, builders, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
  */
@@ -69,11 +72,13 @@ export class WorldScene extends Phaser.Scene {
   private selected: TileCoordinate | null = null;
   private namePlates!: NamePlates;
   private armyLayer!: ArmyLayer;
+  private convoyLayer!: ConvoyLayer;
   private battleLayer!: BattleLayer;
   private builderLayer!: BuilderLayer;
   private graveLayer!: GraveLayer;
   private selectedBattle: string | null = null;
   private selectedArmy: string | null = null;
+  private selectedConvoy: string | null = null;
   /** To be shown as soon as the map hears about it: it may be brand new. */
   private awaitedArmy: string | null = null;
   private targeting = false;
@@ -104,6 +109,7 @@ export class WorldScene extends Phaser.Scene {
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
     this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
+    this.convoyLayer = new ConvoyLayer(this, manifest, DEPTH.convoys);
     this.battleLayer = new BattleLayer(this, manifest, DEPTH.battles);
     this.builderLayer = new BuilderLayer(this, manifest, DEPTH.builders);
     this.graveLayer = new GraveLayer(this, manifest, DEPTH.graves);
@@ -155,6 +161,10 @@ export class WorldScene extends Phaser.Scene {
         if (!this.armyLayer.get(this.selectedArmy)) this.selectedArmy = null;
         if (this.awaitedArmy) this.showArmy(this.awaitedArmy);
       }),
+      this.bridge.on('view.convoys', (convoys) => {
+        this.convoyLayer.setConvoys(convoys);
+        if (!this.convoyLayer.get(this.selectedConvoy)) this.selectedConvoy = null;
+      }),
       this.bridge.on('view.battles', (battles) => this.battleLayer.setBattles(battles)),
       this.bridge.on('view.graves', (graves) => this.graveLayer.setGraves(graves)),
       this.bridge.on('view.targeting', (targeting) => {
@@ -163,6 +173,12 @@ export class WorldScene extends Phaser.Scene {
         this.input.setDefaultCursor(targeting ? 'crosshair' : 'default');
       }),
       this.bridge.on('view.selectArmy', (id) => this.showArmy(id)),
+      this.bridge.on('view.selectConvoy', (id) => {
+        const convoy = this.convoyLayer.get(id);
+        if (!convoy) return;
+        this.selectConvoy(id, false);
+        this.reveal(positionAt(convoy.leg, this.now()));
+      }),
       this.bridge.on('view.selectBattle', ({ id, location }) => {
         this.selectBattle(id, false);
         this.cameraController.centreOn({
@@ -188,6 +204,7 @@ export class WorldScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
     if (this.clock) {
+      this.convoyLayer.draw(this.now(), this.selectedConvoy);
       this.armyLayer.draw(this.now(), this.selectedArmy, this.aim);
       this.builderLayer.draw(this.now(), this.clock.paused);
     }
@@ -285,6 +302,9 @@ export class WorldScene extends Phaser.Scene {
       if (b.defensiveRadius !== null && sameTile(b, this.selected)) {
         circle(b, b.defensiveRadius, DEFENCE_COLOUR);
       }
+      if (b.storeRadius !== null && sameTile(b, this.selected)) {
+        circle(b, b.storeRadius, STORE_COLOUR);
+      }
     }
   }
 
@@ -365,7 +385,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * Battles, armies and graves come before the tile beneath them. Several can be in one
+   * Battles, armies, convoys and graves come before the tile beneath them. Several can be in one
    * place, on top of a building, so clicking there again goes on to the next
    * one and finally to the tile.
    */
@@ -381,9 +401,12 @@ export class WorldScene extends Phaser.Scene {
       ...this.armyLayer
         .at(p, this.now())
         .map(({ id }) => ({ id, select: () => this.selectArmy(id) })),
+      ...this.convoyLayer
+        .at(p, this.now())
+        .map(({ id }) => ({ id, select: () => this.selectConvoy(id) })),
       ...this.graveLayer.at(p).map(({ id }) => ({ id, select: () => this.selectBattle(id) })),
     ];
-    const current = this.selectedBattle ?? this.selectedArmy;
+    const current = this.selectedBattle ?? this.selectedArmy ?? this.selectedConvoy;
     const next = here[here.findIndex((h) => h.id === current) + 1];
     if (next) next.select();
     else this.select(this.tileAt(p.x, p.y));
@@ -423,6 +446,12 @@ export class WorldScene extends Phaser.Scene {
     if (notify) this.bridge.emit('army.selected', id);
   }
 
+  private selectConvoy(id: string, notify = true): void {
+    this.select(null, false);
+    this.selectedConvoy = id;
+    if (notify) this.bridge.emit('convoy.selected', id);
+  }
+
   private selectBattle(id: string, notify = true): void {
     this.select(null, false);
     this.selectedBattle = id;
@@ -432,9 +461,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private select(tile: TileCoordinate | null, notify = true): void {
-    const hadOther = this.selectedArmy !== null || this.selectedBattle !== null;
+    const hadOther =
+      this.selectedArmy !== null || this.selectedBattle !== null || this.selectedConvoy !== null;
     this.awaitedArmy = null;
     this.selectedArmy = null;
+    this.selectedConvoy = null;
     this.selectedBattle = null;
     this.battleLayer.select(null);
     this.graveLayer.select(null);

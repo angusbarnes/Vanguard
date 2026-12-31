@@ -10,6 +10,7 @@ import {
   resourceName,
 } from '../game/definitions';
 import { formatAmounts, formatDuration } from '../game/format';
+import { isWarehouse } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -55,7 +56,9 @@ export function BuildingsTab({
         </thead>
         <tbody>
           {sorted.map((b) => {
-            const goods = b.status === 'active' ? totalOf(contentsNow(b, now).goods) : 0;
+            // What is in a warehouse is where it should be.
+            const goods =
+              b.status === 'active' && !isWarehouse(b) ? totalOf(contentsNow(b, now).goods) : 0;
             const { text, attention } = b.damagedAt ? damage(b, now) : activity(b, game, now);
             return (
               <tr key={b.id}>
@@ -122,6 +125,14 @@ function activity(
     return { text, attention: stored >= p.capacity };
   }
   const definition = buildingDefinition(b.buildingType);
+  if (definition?.storage) {
+    const { capacity } = definition.storage;
+    const used = capacity - (b.freeSpace ?? capacity);
+    return {
+      text: `${used.toLocaleString()} / ${capacity.toLocaleString()} goods`,
+      attention: used >= capacity,
+    };
+  }
   if (definition?.research) {
     return game.research?.project
       ? { text: `Researching ${researchName(game.research.project.researchId)}` }

@@ -37,6 +37,8 @@ export interface MapBuilding extends TileCoordinate {
   radius: number | null;
   /** How far its units attack, in tiles. Shown while the building is selected. */
   defensiveRadius: number | null;
+  /** How far a warehouse reaches, in tiles. Shown while the building is selected. */
+  storeRadius: number | null;
   /** When its storage is full and production stops (game time, ms); own producers only. */
   fullAt: number | null;
 }
@@ -51,6 +53,15 @@ export interface MapArmy {
   leg: MovementLeg;
   /** Drawn as part of the battle, unless it is on its way out. */
   inBattle: boolean;
+}
+
+/** What the map needs to draw a convoy. */
+export interface MapConvoy {
+  id: string;
+  own: boolean;
+  /** Of its owner, as 0xRRGGBB. */
+  colour: number;
+  leg: MovementLeg;
 }
 
 /** What the map needs to draw a battle in progress. */
@@ -72,6 +83,7 @@ export interface BridgeEvents {
   'tile.hovered': TileCoordinate | null;
   'tile.selected': TileCoordinate | null;
   'army.selected': string;
+  'convoy.selected': string;
   /** A battle in progress, or the grave of one that is over. */
   'battle.selected': string;
   /** While choosing a destination: where the pointer is, in tiles. */
@@ -84,6 +96,7 @@ export interface BridgeEvents {
   'view.buildings': readonly MapBuilding[];
   'view.clock': GameClock;
   'view.armies': readonly MapArmy[];
+  'view.convoys': readonly MapConvoy[];
   'view.battles': readonly MapBattle[];
   'view.graves': readonly MapGrave[];
   /** Whether the next click chooses a destination for the selected army. */
@@ -93,6 +106,8 @@ export interface BridgeEvents {
   'view.select': TileCoordinate | null;
   /** Selects an army and shows where it is. */
   'view.selectArmy': string;
+  /** The same for a convoy. */
+  'view.selectConvoy': string;
   /** The same for a battle. The point is for one whose grave has been cleared. */
   'view.selectBattle': { id: string; location: MapPoint };
 }
@@ -109,6 +124,7 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.buildings',
   'view.clock',
   'view.armies',
+  'view.convoys',
   'view.battles',
   'view.graves',
   'view.targeting',

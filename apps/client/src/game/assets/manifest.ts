@@ -26,6 +26,8 @@ export const assetManifestSchema = z.object({
   buildings: sheetSchema,
   /** One frame per army tier: armyFrame. Drawn in the colour of the owner. */
   armies: sheetSchema,
+  /** Goods on their way: CONVOY_FRAME. Drawn in the colour of the owner. */
+  convoys: sheetSchema,
   /** The people at building sites: builderFrame. Drawn in the colour of the owner. */
   builders: sheetSchema,
   /** The marker of a battle in progress, and the grave it leaves: BATTLE_FRAMES. */
@@ -44,6 +46,9 @@ export const armyFrame = (size: number) => `army_${armyTier(definitions, size).i
 
 export const builderFrame = (pose: 'stand' | 'walk' | 'work') => `builder_${pose}`;
 
+/** They all look the same: what is inside is a secret. */
+export const CONVOY_FRAME = 'convoy';
+
 export const BATTLE_FRAMES = { battle: 'battle', grave: 'grave' } as const;
 
 export const ASSET_BASE = '/assets/';
@@ -53,6 +58,7 @@ export const TEXTURES = {
   resources: 'resource-icons',
   buildings: 'building-sprites',
   armies: 'army-sprites',
+  convoys: 'convoy-sprites',
   builders: 'builders',
   battles: 'battle-markers',
 } as const;

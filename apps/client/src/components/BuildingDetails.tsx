@@ -1,5 +1,6 @@
 import {
   amountMeeting,
+  cropsOf,
   isWithinRadius,
   recipesFor,
   yieldsGoods,
@@ -21,6 +22,7 @@ import {
 } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { populationSummary } from '../game/population';
+import { suppliesAt } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -32,6 +34,7 @@ import { NameForm } from './NameForm';
 import { OwnedBy } from './PlayerName';
 import { ProjectLine } from './Projects';
 import { UnitTransfer } from './UnitTransfer';
+import { CapitalConvoys, WarehouseDetails } from './WarehouseDetails';
 
 /** A building in the tile inspector: full details for its owner, the public view for others. */
 export function BuildingDetails({
@@ -94,8 +97,14 @@ function ActiveBuilding({
   const { units } = contentsNow(building, 0);
   return (
     <>
-      {building.production && <Storage building={building} clock={clock} collect={collect} />}
-      {definition?.effects && (
+      {building.production && (
+        <>
+          <CropChoice building={building} game={game} />
+          <Storage building={building} clock={clock} collect={collect} />
+        </>
+      )}
+      {definition?.storage && <WarehouseDetails building={building} game={game} />}
+      {(definition?.effects || definition?.storage) && (
         <>
           <NameForm
             key={building.name}
@@ -104,7 +113,12 @@ function ActiveBuilding({
             placeholder="Unnamed"
             onSave={(name) => game.nameBuilding(building.id, name)}
           />
+        </>
+      )}
+      {definition?.effects && (
+        <>
           <CapitalRegion capital={building} game={game} />
+          <CapitalConvoys capital={building} game={game} />
         </>
       )}
       {definition?.housesBuilders && !isStopped(building) && (
@@ -128,7 +142,9 @@ function ActiveBuilding({
       {recipesFor(definitions, building.buildingType).length > 0 && (
         <JobPanel building={building} game={game} clock={clock} />
       )}
-      {!building.production && <FinishedGoods building={building} collect={collect} />}
+      {!building.production && !definition?.storage && (
+        <FinishedGoods building={building} collect={collect} />
+      )}
       {definition?.garrison ? (
         <Garrison
           building={building}
@@ -160,7 +176,11 @@ function Homes({
   game: GameState;
 }) {
   const { people, foodPerHour } = populationSummary(game.ownBuildings);
-  const stored = amountMeeting(definitions, definitions.config.population.eats, game.balances);
+  const stored = amountMeeting(
+    definitions,
+    definitions.config.population.eats,
+    suppliesAt(game.balances, game.ownBuildings, building),
+  );
   return (
     <div>
       <p>
@@ -168,11 +188,48 @@ function Homes({
       </p>
       <progress max={capacity} value={building.population} />
       <p className="muted">
-        Your {people} people eat {foodPerHour} food an hour, from your inventory ({stored} held) and
-        then from your farms. Fed houses fill up; hungry ones empty.
+        Your {people} people eat {foodPerHour} food an hour: anything that counts as food, from
+        warehouses that supply this house, your inventory ({stored} in all) and then your farms. Fed
+        houses fill up; hungry ones empty.
         {building.damagedAt !== null && ' Nobody moves in while this house is damaged.'}
       </p>
     </div>
+  );
+}
+
+/** What a farm grows. Whatever has grown already stays. */
+function CropChoice({ building, game }: { building: OwnedBuilding; game: GameState }) {
+  const { busy, error, run } = useCommand();
+  const definition = buildingDefinition(building.buildingType);
+  const crops = definition ? cropsOf(definition) : [];
+  if (crops.length === 0) return null;
+  const seasonal = definition?.production?.seasonal;
+  return (
+    <>
+      <label>
+        Grows
+        <select
+          value={building.production?.assetId}
+          disabled={busy}
+          onChange={(e) => {
+            const { value } = e.target;
+            void run(() => game.setCrop(building.id, value));
+          }}
+        >
+          {crops.map((id) => (
+            <option key={id} value={id}>
+              {resourceName(id)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {seasonal && (
+        <p className="muted">
+          Every {seasonal.everyMonths} months also {formatAmounts(seasonal.yields)}.
+        </p>
+      )}
+      {error && <p className="form-error">{error}</p>}
+    </>
   );
 }
 
@@ -216,6 +273,10 @@ function Storage({
   if (!p) return null;
   const stored = estimateStored(building, now);
   const full = stored >= p.capacity;
+  // Other crops from before, and seasonal harvests.
+  const others = Object.fromEntries(
+    Object.entries(contentsNow(building, now).goods).filter(([id, n]) => id !== p.assetId && n > 0),
+  );
   return (
     <div>
       <p>
@@ -230,12 +291,21 @@ function Storage({
         )}
       </p>
       <progress max={p.capacity} value={stored} />
+      {totalOf(others) > 0 && (
+        <p>
+          Also holds <AmountList amounts={others} />
+        </p>
+      )}
       <div className="build-footer">
         <span className={full ? 'form-error' : 'muted'}>
           {stored} / {p.capacity} {!isStopped(building) && full && 'Full, production stopped'}
           {isStopped(building) && 'Production stopped'}
         </span>
-        <button type="button" disabled={busy || stored === 0} onClick={() => run(collect)}>
+        <button
+          type="button"
+          disabled={busy || stored + totalOf(others) === 0}
+          onClick={() => run(collect)}
+        >
           Collect
         </button>
       </div>

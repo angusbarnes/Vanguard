@@ -12,14 +12,20 @@ import type {
   ClockTimeline,
   CollectResponse,
   ConstructBuildingRequest,
+  Convoy,
   CreateArmyRequest,
   CreateTradeRequest,
   JoinBattleRequest,
+  MarketListing,
+  MarketOrderRequest,
   MoveArmyRequest,
+  MoveStockRequest,
   OwnedBuilding,
   PublicBuilding,
   RealtimeEvent,
   ResearchResponse,
+  SendConvoyRequest,
+  SetLogisticsRequest,
   StartJobRequest,
   Trade,
   TransferArmyUnitsRequest,
@@ -28,9 +34,11 @@ import type {
 import * as armyApi from '../api/armies';
 import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
+import * as logisticsApi from '../api/logistics';
 import * as tradeApi from '../api/trades';
 import { fetchTimeline, fetchWorldBuildings } from '../api/world';
 import { formatAmounts } from '../game/format';
+import { everythingIn } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
 import { usePinnedResources, type PinnedResources } from './usePinnedResources';
@@ -47,7 +55,10 @@ export interface GameState {
   clock: GameClock | null;
   /** Tells when things happened in the real world. Null until loaded. */
   timeline: Timeline | null;
+  /** The main inventory. */
   balances: AssetBalances;
+  /** The main inventory and all warehouses: what construction, repairs and research are paid from. */
+  purse: AssetBalances;
   /** Every building in the world, as any player sees it. */
   worldBuildings: readonly PublicBuilding[];
   ownBuildings: readonly OwnedBuilding[];
@@ -56,6 +67,10 @@ export interface GameState {
   research: ResearchResponse | null;
   /** Every army in the world; `units` is set for the player's own only. */
   armies: readonly Army[];
+  /** Every convoy on its way; what it carries is known for the player's own only. */
+  convoys: readonly Convoy[];
+  /** What the market trades in. */
+  market: readonly MarketListing[];
   /** Battles in progress, then finished ones of anyone, newest first. */
   battles: readonly Battle[];
   /** The player's own, the latest first. */
@@ -81,6 +96,15 @@ export interface GameState {
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
   /** What a continuous building makes from now on; null to stop it. */
   setRecipe: (buildingId: string, recipeId: string | null) => Promise<void>;
+  /** What a farm grows from now on. */
+  setCrop: (buildingId: string, cropId: string) => Promise<void>;
+  setLogistics: (warehouseId: string, settings: SetLogisticsRequest) => Promise<void>;
+  moveStock: (warehouseId: string, request: MoveStockRequest) => Promise<void>;
+  sendConvoy: (request: SendConvoyRequest) => Promise<void>;
+  /** Returns the coins that were paid, by either side. */
+  placeOrder: (request: MarketOrderRequest) => Promise<number>;
+  raidConvoy: (armyId: string, convoyId: string) => Promise<void>;
+  setRaiding: (armyId: string, raiding: boolean) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
   startResearch: (researchId: string) => Promise<void>;
   /** Returns the id of the new army. */
@@ -163,6 +187,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [research, setResearch] = useState<ResearchResponse | null>(null);
   const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
   const [armies, setArmies] = useState<readonly Army[]>([]);
+  const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
+  const [market, setMarket] = useState<readonly MarketListing[]>([]);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
@@ -176,6 +202,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestAssets = useLatest();
   const latestResearch = useLatest();
   const latestArmies = useLatest();
+  const latestConvoys = useLatest();
+  const latestMarket = useLatest();
   const latestBattles = useLatest();
   const latestTrophies = useLatest();
   const latestTrades = useLatest();
@@ -217,6 +245,17 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestArmies],
   );
 
+  const refreshConvoys = useCallback(
+    () =>
+      latestConvoys(logisticsApi.fetchConvoys, (r) => setConvoys(r.convoys)).catch(console.warn),
+    [latestConvoys],
+  );
+
+  const refreshMarket = useCallback(
+    () => latestMarket(logisticsApi.fetchMarket, (r) => setMarket(r.listings)).catch(console.warn),
+    [latestMarket],
+  );
+
   const refreshBattles = useCallback(
     () => latestBattles(battleApi.fetchBattles, (r) => setBattles(r.battles)).catch(console.warn),
     [latestBattles],
@@ -245,6 +284,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshWorld();
         void refreshResearch();
         void refreshArmies();
+        void refreshConvoys();
+        void refreshMarket();
         void refreshBattles();
         void refreshTrophies();
         void refreshTrades();
@@ -298,6 +339,17 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'world.army.removed':
         setArmies((all) => all.filter((a) => a.id !== payload.armyId));
         void refreshArmies();
+        return;
+      case 'world.convoy.changed':
+        void refreshConvoys();
+        return;
+      case 'world.convoy.removed':
+        setConvoys((all) => all.filter((c) => c.id !== payload.convoyId));
+        void refreshConvoys();
+        void refreshTrophies(); // It may have brought one.
+        return;
+      case 'world.market.changed':
+        setMarket((all) => all.map((l) => (l.assetId === payload.assetId ? payload : l)));
         return;
       case 'world.battle.changed':
         void refreshBattles();
@@ -362,6 +414,36 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       setRecipe: async (buildingId: string, recipeId: string | null) => {
         setBalances((await gameApi.setRecipe(buildingId, recipeId)).balances);
         await refreshOwn();
+      },
+      setCrop: async (buildingId: string, cropId: string) => {
+        await logisticsApi.setCrop(buildingId, cropId);
+        await refreshOwn();
+      },
+      setLogistics: async (warehouseId: string, settings: SetLogisticsRequest) => {
+        await logisticsApi.setLogistics(warehouseId, settings);
+        await refreshOwn();
+      },
+      moveStock: async (warehouseId: string, request: MoveStockRequest) => {
+        setBalances((await logisticsApi.moveStock(warehouseId, request)).balances);
+        await Promise.all([refreshOwn(), refreshTrophies()]);
+      },
+      sendConvoy: async (request: SendConvoyRequest) => {
+        await logisticsApi.sendConvoy(request);
+        await Promise.all([refreshConvoys(), refreshOwn(), refreshTrophies()]);
+      },
+      placeOrder: async (request: MarketOrderRequest) => {
+        const { coins, balances } = await logisticsApi.placeOrder(request);
+        setBalances(balances);
+        await refreshOwn();
+        return coins;
+      },
+      raidConvoy: async (id: string, convoyId: string) => {
+        await armyApi.raidConvoy(id, convoyId);
+        await refreshArmies();
+      },
+      setRaiding: async (id: string, raiding: boolean) => {
+        await armyApi.setRaiding(id, raiding);
+        await refreshArmies();
       },
       transferUnits: async (buildingId: string, request: TransferUnitsRequest) => {
         await gameApi.transferUnits(buildingId, request);
@@ -439,21 +521,27 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     refreshWorld,
     refreshResearch,
     refreshArmies,
+    refreshConvoys,
     refreshTrades,
     refreshTrophies,
     latestAssets,
   ]);
+
+  const purse = useMemo(() => everythingIn(balances, own.buildings), [balances, own.buildings]);
 
   return {
     connection,
     clock,
     timeline,
     balances,
+    purse,
     worldBuildings,
     ownBuildings: own.buildings,
     freeConstructions: own.freeConstructions,
     research,
     armies,
+    convoys,
+    market,
     battles,
     trophies,
     trades,

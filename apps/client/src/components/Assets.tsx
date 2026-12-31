@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { amountMeeting, assetsMeeting, needName } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { loadIcons, type Icon } from '../game/assets/icons';
 import { cssColour } from '../game/colours';
-import { assetName, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import { assetName, definitions, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
 
 /** The icon of a resource, item, unit, building or army. Decorative: name it nearby. */
 export function AssetIcon({
@@ -92,7 +93,10 @@ export function ResourceBar({
   );
 }
 
-/** Amounts with icons. With `balances`, those the player cannot afford are highlighted. */
+/**
+ * Amounts with icons. With `balances`, those the player cannot afford are
+ * highlighted. What several goods can meet, such as animal feed, is named as well.
+ */
 export function AmountList({
   amounts,
   balances,
@@ -102,17 +106,24 @@ export function AmountList({
 }) {
   return (
     <span className="amount-list">
-      {Object.entries(amounts).map(([id, n]) => (
-        <span
-          key={id}
-          className={balances && (balances[id] ?? 0) < n ? 'amount short' : 'amount'}
-          title={assetName(id)}
-        >
-          <AssetIcon id={id} />
-          <span className="visually-hidden">{assetName(id)}</span>
-          {n.toLocaleString()}
-        </span>
-      ))}
+      {Object.entries(amounts).map(([id, n]) => {
+        const name = needName(definitions, id);
+        const members = assetsMeeting(definitions, id);
+        const several = members[0] !== id;
+        const short = balances && amountMeeting(definitions, id, balances) < n;
+        return (
+          <span
+            key={id}
+            className={short ? 'amount short' : 'amount'}
+            title={several ? `${name}: ${members.map(assetName).join(' or ').toLowerCase()}` : name}
+          >
+            <AssetIcon id={members[0] ?? id} />
+            {!several && <span className="visually-hidden">{name}</span>}
+            {n.toLocaleString()}
+            {several && ` ${name.toLowerCase()}`}
+          </span>
+        );
+      })}
     </span>
   );
 }

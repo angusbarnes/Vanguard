@@ -7,6 +7,7 @@ import type { AssetManifest } from './manifest';
  */
 export const TINTED_SHEETS = [
   'armies',
+  'convoys',
   'builders',
 ] as const satisfies readonly (keyof AssetManifest)[];
 

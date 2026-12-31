@@ -62,6 +62,35 @@ export function Stance({ army, game }: Pick<Props, 'army' | 'game'>) {
   );
 }
 
+/** Whether it raids convoys that pass by. */
+export function Raiding({ army, game }: Pick<Props, 'army' | 'game'>) {
+  const { busy, error, run } = useCommand();
+  const { raidRange, plunderPerUnit } = definitions.config.convoy;
+  return (
+    <>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={army.raiding ?? false}
+          disabled={busy}
+          onChange={(e) => {
+            const { checked } = e.target;
+            void run(() => game.setRaiding(army.id, checked));
+          }}
+        />
+        Raid convoys that come within {raidRange} {raidRange === 1 ? 'tile' : 'tiles'}
+      </label>
+      {army.raiding && (
+        <p className="muted">
+          It takes up to {(army.size * plunderPerUnit).toLocaleString()} goods from each, and sends
+          them to your nearest store.
+        </p>
+      )}
+      {error && <p className="form-error">{error}</p>}
+    </>
+  );
+}
+
 /** Digging in, wounds and supplies. */
 export function Condition({ army, now }: Pick<Props, 'army' | 'now'>) {
   const moving = isMoving(legOf(army), now);
@@ -101,9 +130,9 @@ export function Condition({ army, now }: Pick<Props, 'army' | 'now'>) {
             ))}
           </ul>
           <p className="muted">
-            Loaded from your inventory beside your garrisons and around your capital. Without
-            ammunition units deal {withoutAmmunition * 100}%, vehicles without fuel are slow, and
-            guns without shells stay silent.
+            Loaded beside your garrisons and around your capital, from your inventory, and beside
+            warehouses that supply. Without ammunition units deal {withoutAmmunition * 100}%,
+            vehicles without fuel are slow, and guns without shells stay silent.
           </p>
         </>
       )}

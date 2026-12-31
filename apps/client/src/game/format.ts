@@ -1,5 +1,12 @@
-import { gameDayAt, HOUR_MS, MINUTE_MS, realTimeAt, type Timeline } from '@vanguard/game-engine';
-import { assetName } from './definitions';
+import {
+  gameDayAt,
+  HOUR_MS,
+  MINUTE_MS,
+  needName,
+  realTimeAt,
+  type Timeline,
+} from '@vanguard/game-engine';
+import { definitions } from './definitions';
 
 /** "2d 3h", "2h 05m", "4m 09s", "12s" */
 export function formatDuration(ms: number): string {
@@ -34,10 +41,10 @@ export function formatGameDay(worldStart: number, gameTime: number): string {
   return `Day ${day}, ${pad(time / HOUR_MS)}:${pad((time % HOUR_MS) / MINUTE_MS)}`;
 }
 
-/** "120 iron, 30 wood" */
+/** "120 iron, 30 wood", or "2 animal feed" for a need that several goods can meet. */
 export const formatAmounts = (amounts: Readonly<Record<string, number>>) =>
   Object.entries(amounts)
-    .map(([id, n]) => `${n.toLocaleString()} ${assetName(id).toLowerCase()}`)
+    .map(([id, n]) => `${n.toLocaleString()} ${needName(definitions, id).toLowerCase()}`)
     .join(', ');
 
 export const minutesToMs = (minutes: number) => minutes * MINUTE_MS;

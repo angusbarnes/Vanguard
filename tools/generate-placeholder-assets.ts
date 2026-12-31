@@ -10,6 +10,7 @@
  *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
  *   apps/client/public/assets/armies/armies.png     one 32x32 sprite per army tier, in grey
+ *   apps/client/public/assets/convoys/convoys.png   32x32 cart with a horse, in grey
  *   apps/client/public/assets/builders/builders.png  16x16 people in three poses, in grey
  *   apps/client/public/assets/battles/battles.png   32x32 markers: a battle in progress, and a grave
  *   apps/client/public/assets/trophies/trophies.png  one 32x32 sprite per kind of trophy
@@ -110,6 +111,63 @@ const resourceColours: Record<string, string> = {
   food: '#f2d25c',
 };
 
+/** Crops and catches, on a disc of soil or water. */
+const foodPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
+  potatoes: (c, ox) => {
+    c.fillCircle(ox + 8, 8, 6, hex('#5a4128'));
+    c.fillCircle(ox + 6, 7, 3, hex('#d9b27a'));
+    c.fillCircle(ox + 10, 10, 2.5, hex('#c99a5c'));
+    for (const [x, y] of [
+      [5, 6],
+      [7, 8],
+      [10, 9],
+    ] as const) {
+      c.set(ox + x, y, hex('#7d5a34'));
+    }
+  },
+  fish: (c, ox) => {
+    c.fillCircle(ox + 8, 8, 6, hex('#3f78a8'));
+    c.fillCircle(ox + 7, 8, 3, hex('#d5dde4'));
+    c.fillRect(ox + 4, 7, 7, 3, hex('#d5dde4'));
+    c.fillTriangle(ox + 9, 8, ox + 13, 5, ox + 13, 11, hex('#a9b8c4'));
+    c.set(ox + 5, 7, hex('#1b1a12'));
+  },
+  wheat: (c, ox) => {
+    c.fillCircle(ox + 8, 8, 6, hex('#6b4a2b'));
+    for (const x of [5, 8, 11]) {
+      c.fillRect(ox + x, 4, 1, 9, hex('#c9a13c'));
+      for (const y of [4, 6, 8]) c.fillRect(ox + x - 1, y, 3, 1, hex('#f2d25c'));
+    }
+  },
+  corn: (c, ox) => {
+    c.fillCircle(ox + 8, 8, 6, hex('#4f6b32'));
+    c.fillRect(ox + 6, 3, 4, 9, hex('#f7c331'));
+    for (const y of [4, 6, 8]) {
+      c.set(ox + 7, y, hex('#d99a1e'));
+      c.set(ox + 9, y + 1, hex('#d99a1e'));
+    }
+    c.fillTriangle(ox + 3, 7, ox + 8, 14, ox + 7, 12, hex('#93c26b'));
+    c.fillTriangle(ox + 13, 7, ox + 8, 14, ox + 9, 12, hex('#93c26b'));
+  },
+  sunflowers: (c, ox) => {
+    c.fillCircle(ox + 8, 8, 6, hex('#4f7f45'));
+    for (const [x, y] of [
+      [8, 3],
+      [12, 5],
+      [13, 8],
+      [12, 11],
+      [8, 13],
+      [4, 11],
+      [3, 8],
+      [4, 5],
+    ] as const) {
+      c.fillCircle(ox + x, y, 1.5, hex('#ffd23c'));
+    }
+    c.fillCircle(ox + 8, 8, 4, hex('#ffd23c'));
+    c.fillCircle(ox + 8, 8, 2.5, hex('#5a3620'));
+  },
+};
+
 interface Sheet {
   image: string;
   frameWidth: number;
@@ -194,6 +252,8 @@ ensureSheet('resources', 'icons/resources.png', ICON, ids(RESOURCE_DEFINITIONS),
       c.fillRect(ox + 5, y, 3, 2, hex(colour));
       c.fillRect(ox + 9, y, 3, 2, hex(colour));
     }
+  } else if (foodPainters[id]) {
+    foodPainters[id](c, ox);
   } else if (resource.category === 'organic') {
     c.fillCircle(ox + 8, 8, 6, hex(colour));
     c.fillCircle(ox + 8, 8, 3, hex('#c8955a'));
@@ -209,6 +269,57 @@ type IconPainter = (c: PixelCanvas, ox: number) => void;
 const INK = hex('#1b1a12');
 
 const itemPainters: Record<string, IconPainter> = {
+  coins: (c, ox) => {
+    for (const [x, y] of [
+      [5, 11],
+      [11, 11],
+      [8, 6],
+    ] as const) {
+      c.fillCircle(ox + x, y, 4.5, INK);
+      c.fillCircle(ox + x, y, 3.5, hex('#f2c94c'));
+      c.fillRect(ox + x, y - 2, 1, 4, hex('#b8862a'));
+    }
+  },
+  eggs: (c, ox) => {
+    for (const [x, y, colour] of [
+      [5, 9, '#f4e6d0'],
+      [11, 10, '#e0b48c'],
+    ] as const) {
+      c.fillCircle(ox + x, y, 4.5, INK);
+      c.fillCircle(ox + x, y - 2, 3.5, INK);
+      c.fillCircle(ox + x, y, 3.5, hex(colour));
+      c.fillCircle(ox + x, y - 2, 2.5, hex(colour));
+    }
+  },
+  chicks: (c, ox) => {
+    // A baby chicken, yellow all over.
+    c.fillCircle(ox + 7, 10, 5.5, INK);
+    c.fillCircle(ox + 10, 5, 4, INK);
+    c.fillCircle(ox + 7, 10, 4.5, hex('#ffd94f'));
+    c.fillCircle(ox + 10, 5, 3, hex('#ffd94f'));
+    c.fillRect(ox + 13, 5, 2, 2, hex('#e8842c'));
+    c.set(ox + 11, 4, INK);
+    c.fillRect(ox + 4, 9, 4, 2, hex('#e8b52e'));
+    for (const x of [6, 9]) c.fillRect(ox + x, 14, 1, 2, hex('#e8842c'));
+  },
+  poultry: (c, ox) => {
+    // A roast leg.
+    c.fillCircle(ox + 6, 6, 5.5, INK);
+    c.fillCircle(ox + 6, 6, 4.5, hex('#c07a3a'));
+    c.fillCircle(ox + 5, 5, 2, hex('#d99a58'));
+    for (let i = 0; i < 4; i++) c.fillRect(ox + 9 + i, 9 + i, 3, 3, INK);
+    for (let i = 0; i < 4; i++) c.fillRect(ox + 10 + i, 10 + i, 1, 1, hex('#f1ecdc'));
+    c.fillCircle(ox + 14, 14, 1.5, hex('#f1ecdc'));
+  },
+  steak: (c, ox) => {
+    c.fillCircle(ox + 6, 7, 5.5, INK);
+    c.fillCircle(ox + 10, 9, 5.5, INK);
+    c.fillCircle(ox + 6, 7, 4.5, hex('#f0d5c0'));
+    c.fillCircle(ox + 10, 9, 4.5, hex('#f0d5c0'));
+    c.fillCircle(ox + 6, 7, 3.5, hex('#b8433a'));
+    c.fillCircle(ox + 10, 9, 3.5, hex('#b8433a'));
+    c.fillCircle(ox + 5, 6, 1.5, hex('#f0d5c0'));
+  },
   firearms: (c, ox) => {
     c.fillRect(ox + 1, 4, 14, 4, INK);
     c.fillRect(ox + 2, 5, 12, 2, hex('#9aa3ad'));
@@ -450,6 +561,82 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
       for (let x = 3; x < 29; x += 4) c.fillRect(ox + x, y, 2, 2, hex('#f2d25c'));
     }
   },
+  chicken_farm: (c, ox) => {
+    // A coop with a ramp, and hens in front of it.
+    c.fillRect(ox + 5, 8, 18, 13, hex('#2b2620'));
+    c.fillRect(ox + 6, 9, 16, 11, hex('#c8955a'));
+    c.fillTriangle(ox + 3, 9, ox + 14, 1, ox + 25, 9, hex('#8c3b3b'));
+    c.fillRect(ox + 11, 12, 6, 8, hex('#4a2f1a'));
+    c.fillRect(ox + 2, 21, 28, 9, hex('#7fae5b'));
+    for (let i = 0; i < 5; i++) c.fillRect(ox + 11 - i, 20 + i, 6, 1, hex('#8b5a2b'));
+    for (const [x, y] of [
+      [20, 23],
+      [26, 26],
+      [5, 26],
+    ] as const) {
+      c.fillCircle(ox + x, y, 2.5, hex('#2b2620'));
+      c.fillCircle(ox + x, y, 1.5, hex('#f4f0e6'));
+      c.set(ox + x + 1, y - 3, hex('#c4513c'));
+    }
+  },
+  cow_farm: (c, ox) => {
+    // A long stable, and a spotted cow behind a fence.
+    c.fillRect(ox + 2, 7, 28, 10, hex('#2b2620'));
+    c.fillRect(ox + 3, 8, 26, 9, hex('#a35240'));
+    c.fillTriangle(ox + 1, 8, ox + 16, 1, ox + 31, 8, hex('#5a5f66'));
+    c.fillRect(ox + 13, 10, 6, 7, hex('#4a2f1a'));
+    c.fillRect(ox + 1, 17, 30, 13, hex('#7fae5b'));
+    c.fillRect(ox + 9, 18, 13, 7, hex('#2b2620'));
+    c.fillRect(ox + 10, 19, 11, 5, hex('#f4f0e6'));
+    c.fillRect(ox + 12, 19, 3, 3, hex('#2b2620'));
+    c.fillRect(ox + 17, 21, 3, 2, hex('#2b2620'));
+    c.fillRect(ox + 21, 17, 4, 4, hex('#d8a894'));
+    for (const x of [10, 19]) c.fillRect(ox + x, 24, 2, 3, hex('#2b2620'));
+    c.fillRect(ox + 1, 27, 30, 1, hex('#8b5a2b'));
+    for (let x = 2; x < 31; x += 6) c.fillRect(ox + x, 25, 2, 5, hex('#8b5a2b'));
+  },
+  fishery: (c, ox) => {
+    // A hut on a jetty with a boat.
+    c.fillRect(ox + 1, 18, 21, 3, hex('#6b4a2b'));
+    for (const x of [3, 11, 19]) c.fillRect(ox + x, 20, 2, 8, hex('#4a2f1a'));
+    c.fillRect(ox + 4, 9, 13, 10, hex('#2b2620'));
+    c.fillRect(ox + 5, 10, 11, 8, hex('#7fa3b8'));
+    c.fillTriangle(ox + 2, 10, ox + 10, 3, ox + 19, 10, hex('#8c3b3b'));
+    c.fillRect(ox + 9, 12, 4, 6, hex('#4a2f1a'));
+    c.fillTriangle(ox + 18, 23, ox + 31, 23, ox + 25, 30, hex('#2b2620'));
+    c.fillRect(ox + 19, 23, 11, 3, hex('#c8955a'));
+    c.fillRect(ox + 24, 12, 1, 11, hex('#2b2620'));
+    c.fillTriangle(ox + 25, 13, ox + 30, 20, ox + 25, 21, hex('#f1ecdc'));
+  },
+  warehouse: (c, ox) => {
+    // A wide hall with a rolling door, and crates in front of it.
+    c.fillRect(ox + 1, 11, 30, 18, hex('#2b2620'));
+    c.fillRect(ox + 2, 12, 28, 16, hex('#8a97a0'));
+    c.fillTriangle(ox, 12, ox + 16, 3, ox + 32, 12, hex('#4a5a66'));
+    c.fillRect(ox + 8, 15, 14, 13, hex('#2b2620'));
+    for (let y = 16; y < 27; y += 2) c.fillRect(ox + 9, y, 12, 1, hex('#c9ced2'));
+    for (const [x, y] of [
+      [22, 22],
+      [26, 22],
+      [24, 17],
+    ] as const) {
+      c.fillRect(ox + x, y, 6, 6, hex('#2b2620'));
+      c.fillRect(ox + x + 1, y + 1, 4, 4, hex('#c8955a'));
+    }
+  },
+  trading_post: (c, ox) => {
+    // A market stall with a striped awning.
+    for (const x of [4, 26]) c.fillRect(ox + x, 9, 2, 20, hex('#5a3620'));
+    c.fillRect(ox + 2, 5, 28, 9, hex('#2b2620'));
+    for (let i = 0; i < 7; i++) {
+      c.fillRect(ox + 2 + i * 4, 6, 4, 7, hex(i % 2 === 0 ? '#c4513c' : '#f1ecdc'));
+    }
+    c.fillRect(ox + 3, 20, 26, 9, hex('#2b2620'));
+    c.fillRect(ox + 4, 21, 24, 7, hex('#a8733f'));
+    c.fillCircle(ox + 9, 18, 3, hex('#7fae5b'));
+    c.fillCircle(ox + 16, 18, 3, hex('#f2c94c'));
+    c.fillCircle(ox + 23, 18, 3, hex('#d97a3a'));
+  },
   house: (c, ox) => {
     // Two cottages with smoke.
     for (const [x, y] of [
@@ -628,6 +815,28 @@ ensureSheet(
     }
   },
 );
+
+// --- Convoys: a covered cart behind a horse (facing right) ---
+ensureSheet('convoys', 'convoys/convoys.png', TILE, ['convoy'], (c, ox) => {
+  // The canvas over the load gets the colour of the owner.
+  c.fillCircle(ox + 10, 15, 9, INK);
+  c.fillCircle(ox + 10, 15, 8, hex(CLOTH));
+  c.fillRect(ox + 1, 16, 19, 8, INK);
+  c.fillRect(ox + 2, 17, 17, 5, hex('#8a8a8a'));
+  for (const x of [6, 10, 14]) c.fillRect(ox + x, 8, 1, 9, hex(SHADE));
+  for (const x of [5, 15]) {
+    c.fillCircle(ox + x, 25, 4, INK);
+    c.fillCircle(ox + x, 25, 2.5, hex('#a0a0a0'));
+    c.fillCircle(ox + x, 25, 1, INK);
+  }
+  c.fillRect(ox + 19, 20, 4, 1, INK);
+  c.fillRect(ox + 21, 17, 9, 6, INK); // The horse.
+  c.fillRect(ox + 22, 18, 7, 4, hex('#707070'));
+  c.fillRect(ox + 27, 11, 4, 8, INK);
+  c.fillRect(ox + 28, 12, 2, 7, hex('#707070'));
+  c.fillRect(ox + 29, 13, 3, 3, INK);
+  for (const x of [22, 25, 28]) c.fillRect(ox + x, 22, 2, 7, INK);
+});
 
 // --- Battle markers: crossed swords on a red disc, and a gravestone ---
 const battlePainters: Record<string, IconPainter> = {

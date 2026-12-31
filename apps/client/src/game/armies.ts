@@ -9,7 +9,13 @@ export const ownArmies = (armies: readonly Army[]) =>
     .flatMap((army) => (army.units ? [{ army, units: army.units }] : []))
     .sort((a, b) => a.army.name.localeCompare(b.army.name, undefined, { numeric: true }));
 
-export const legOf = ({ start, destination, departureAt, arrivalAt }: Army): MovementLeg => ({
+/** The way of an army, or of a convoy. */
+export const legOf = ({
+  start,
+  destination,
+  departureAt,
+  arrivalAt,
+}: Pick<Army, 'start' | 'destination' | 'departureAt' | 'arrivalAt'>): MovementLeg => ({
   start,
   destination,
   departureAt: Date.parse(departureAt),

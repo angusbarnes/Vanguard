@@ -2,6 +2,7 @@ import type { GameClock } from '@vanguard/game-engine';
 import type { TileCoordinate } from '../game/bridge';
 import { contentsNow } from '../game/contents';
 import { assetName, buildingDefinition, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
+import { isWarehouse, warehousesOf } from '../game/stores';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -70,6 +71,7 @@ export function InventoryPanel({
           <TrophiesTab
             trophies={game.trophies}
             timeline={game.timeline}
+            buildings={game.ownBuildings}
             onShowBattle={onShowBattle}
           />
         )}
@@ -86,7 +88,7 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
   const uncollected: Record<string, number> = {};
   const income: Record<string, number> = {};
   for (const b of game.ownBuildings) {
-    if (b.status !== 'active') continue;
+    if (b.status !== 'active' || isWarehouse(b)) continue;
     for (const [id, n] of Object.entries(contentsNow(b, now).goods)) {
       uncollected[id] = (uncollected[id] ?? 0) + n;
     }
@@ -95,6 +97,7 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
     const daily = buildingDefinition(b.buildingType)?.incomePerDay ?? {};
     for (const [id, n] of Object.entries(daily)) income[id] = (income[id] ?? 0) + n / 24;
   }
+  const hasWarehouses = warehousesOf(game.ownBuildings).length > 0;
   const section = (title: string, ids: readonly string[]) => (
     <>
       <tr>
@@ -102,6 +105,7 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
           {title}
         </th>
         <th className="numeric">Held</th>
+        {hasWarehouses && <th className="numeric">Warehouses</th>}
         <th className="numeric">Per hour</th>
         <th className="numeric">Top bar</th>
       </tr>
@@ -114,6 +118,11 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
             </span>
           </td>
           <td className="numeric">{(game.balances[id] ?? 0).toLocaleString()}</td>
+          {hasWarehouses && (
+            <td className="numeric">
+              {((game.purse[id] ?? 0) - (game.balances[id] ?? 0)).toLocaleString()}
+            </td>
+          )}
           <td className="numeric">
             {income[id]
               ? `${income[id] > 0 ? '+' : ''}${income[id].toLocaleString(undefined, { maximumFractionDigits: 1 })}`

@@ -28,6 +28,14 @@ export const moveArmy = (id: string, destination: MoveArmyRequest) =>
 export const pursueArmy = (id: string, targetArmyId: string) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/pursue`, { targetArmyId });
 
+/** Sends an army to raid a convoy. */
+export const raidConvoy = (id: string, convoyId: string) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/raid`, { convoyId });
+
+/** Whether an army raids every convoy of others that comes close. */
+export const setRaiding = (id: string, raiding: boolean) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/raiding`, { raiding });
+
 /** Sends an army into an own building. */
 export const stationArmy = (id: string, buildingId: string) =>
   apiRequest<StationArmyResponse>('POST', `/api/armies/${id}/station`, { buildingId });

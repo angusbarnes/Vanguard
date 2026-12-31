@@ -121,7 +121,7 @@ function BuildOption({
   const profile = productionProfile(definitions, definition, { deposit });
   const free = game.freeConstructions.includes(definition.id);
   const { cost, durationMinutes } = definition.construction;
-  const affordable = free || Object.entries(cost).every(([id, n]) => (game.balances[id] ?? 0) >= n);
+  const affordable = free || Object.entries(cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
 
   return (
     <li className="build-option">
@@ -161,6 +161,14 @@ function BuildOption({
           {definition.peopleRequired && `, once ${definition.peopleRequired} people run it`}
         </p>
       )}
+      {definition.storage && (
+        <p className="note">
+          Stores {definition.storage.capacity.toLocaleString()} goods, and can collect from and
+          supply buildings within {definition.storage.radius} tiles
+        </p>
+      )}
+      {definition.trading && <p className="note">Opens trade with other players</p>}
+      {definition.market && <p className="note">Opens the commodities market</p>}
       {definition.housing && <p className="note">Room for {definition.housing.capacity} people</p>}
       {definition.cover && (
         <p className="note">Your armies beside it take {definition.cover}% less damage</p>
@@ -176,7 +184,7 @@ function BuildOption({
         {free ? (
           <span className="grade-rich">Your first is free</span>
         ) : (
-          <AmountList amounts={cost} balances={game.balances} />
+          <AmountList amounts={cost} balances={game.purse} />
         )}
         <button
           type="button"

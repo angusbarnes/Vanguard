@@ -38,6 +38,7 @@ export class BootScene extends Phaser.Scene {
       'resources',
       'buildings',
       'armies',
+      'convoys',
       'builders',
       'battles',
     ] as const) {
@@ -54,7 +55,7 @@ export class BootScene extends Phaser.Scene {
     this.load.start();
   }
 
-  /** The armies and builders get the colour of their owner instead. */
+  /** The armies, convoys and builders get the colour of their owner instead. */
   private removeColours(manifest: AssetManifest): void {
     for (const sheet of TINTED_SHEETS) {
       const key = TEXTURES[sheet];

@@ -4,9 +4,12 @@ import type { CurrentPlayer } from '@vanguard/shared';
 import { ArmyPanel } from '../components/ArmyPanel';
 import { ResourceBar } from '../components/Assets';
 import { BattlePanel } from '../components/BattlePanel';
+import { ConvoyPanel } from '../components/ConvoyPanel';
 import { GameClockDisplay } from '../components/GameClockDisplay';
 import { InventoryPanel, type InventoryTab } from '../components/InventoryPanel';
+import { LogisticsPanel } from '../components/LogisticsPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
+import { MarketPanel } from '../components/MarketPanel';
 import { MilitaryPanel } from '../components/MilitaryPanel';
 import { PlayerMark } from '../components/PlayerName';
 import { ResearchPanel } from '../components/ResearchPanel';
@@ -157,7 +160,12 @@ interface WorldViewProps {
 }
 
 /** What the inspector shows. */
-type Selection = { tile: TileCoordinate } | { armyId: string } | { battleId: string } | null;
+type Selection =
+  | { tile: TileCoordinate }
+  | { armyId: string }
+  | { convoyId: string }
+  | { battleId: string }
+  | null;
 
 /** Map, panels and status bar, wired together through the GameBridge. */
 function WorldView(props: WorldViewProps) {
@@ -169,9 +177,13 @@ function WorldView(props: WorldViewProps) {
   const [aim, setAim] = useState<MapPoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [showResources, setShowResources] = useState(true);
-  const { worldBuildings, ownBuildings, armies, battles, clock, notify, isHonored } = game;
+  const { worldBuildings, ownBuildings, armies, convoys, battles, clock, notify, isHonored } = game;
   const selectedArmyId = selection && 'armyId' in selection ? selection.armyId : null;
   const selectedArmy = armies.find((a) => a.id === selectedArmyId);
+  const selectedConvoy =
+    selection && 'convoyId' in selection
+      ? convoys.find((c) => c.id === selection.convoyId)
+      : undefined;
   const selectedBattleId = selection && 'battleId' in selection ? selection.battleId : null;
   const selectedBattle = useBattle(battles, selectedBattleId);
   // There is room for one panel at a time on a phone: opening a menu hides the
@@ -190,6 +202,7 @@ function WorldView(props: WorldViewProps) {
       bridge.on('tile.hovered', setHovered),
       bridge.on('tile.selected', (tile) => onMapSelection(tile && { tile })),
       bridge.on('army.selected', (armyId) => onMapSelection({ armyId })),
+      bridge.on('convoy.selected', (convoyId) => onMapSelection({ convoyId })),
       bridge.on('battle.selected', (battleId) => onMapSelection({ battleId })),
       bridge.on('army.aimed', setAim),
       bridge.on('camera.zoomed', setZoom),
@@ -237,6 +250,8 @@ function WorldView(props: WorldViewProps) {
           (b.status === 'active' &&
             buildingDefinition(b.buildingType)?.effects?.protectionRadius) ||
           null,
+        storeRadius:
+          (b.status === 'active' && buildingDefinition(b.buildingType)?.storage?.radius) || null,
         health: healthOf(b),
         ...privateView(b.id),
       })),
@@ -260,6 +275,18 @@ function WorldView(props: WorldViewProps) {
       })),
     );
   }, [bridge, armies, playerId]);
+
+  useEffect(() => {
+    bridge.emit(
+      'view.convoys',
+      convoys.map((c) => ({
+        id: c.id,
+        own: c.ownerId === playerId,
+        colour: playerColour(c.ownerColour),
+        leg: legOf(c),
+      })),
+    );
+  }, [bridge, convoys, playerId]);
 
   useEffect(() => {
     bridge.emit(
@@ -317,6 +344,10 @@ function WorldView(props: WorldViewProps) {
     select({ armyId });
     bridge.emit('view.selectArmy', armyId);
   };
+  const selectConvoy = (convoyId: string) => {
+    select({ convoyId });
+    bridge.emit('view.selectConvoy', convoyId);
+  };
   const selectBattle = (battleId: string) => {
     select({ battleId });
     const location =
@@ -361,6 +392,16 @@ function WorldView(props: WorldViewProps) {
           onClose={onClosePanel}
         />
       )}
+      {section === 'market' && <MarketPanel game={game} onClose={onClosePanel} />}
+      {section === 'logistics' && (
+        <LogisticsPanel
+          game={game}
+          playerId={playerId}
+          onShowTile={selectTile}
+          onShowConvoy={selectConvoy}
+          onClose={onClosePanel}
+        />
+      )}
       {section === 'military' && (
         <MilitaryPanel
           game={game}
@@ -382,6 +423,16 @@ function WorldView(props: WorldViewProps) {
           aim={aim}
           onShowArmy={selectArmy}
           onShowBattle={selectBattle}
+          onClose={() => selectTile(null)}
+        />
+      )}
+      {inspecting && selectedConvoy && clock && (
+        <ConvoyPanel
+          key={selectedConvoy.id}
+          convoy={selectedConvoy}
+          game={game}
+          clock={clock}
+          playerId={playerId}
           onClose={() => selectTile(null)}
         />
       )}

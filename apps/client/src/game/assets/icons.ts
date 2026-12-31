@@ -23,6 +23,7 @@ const SHEETS = [
   'units',
   'buildings',
   'armies',
+  'convoys',
   'battles',
   'trophies',
 ] as const;

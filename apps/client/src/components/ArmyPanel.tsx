@@ -21,7 +21,7 @@ import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { outOfFuel } from '../game/military';
-import { Bombard, Condition, Stance } from './ArmyCombat';
+import { Bombard, Condition, Raiding, Stance } from './ArmyCombat';
 import { ArmyIcon, ArmyLink, ArmyStatus } from './ArmyParts';
 import { NameForm } from './NameForm';
 import { OwnedBy } from './PlayerName';
@@ -153,6 +153,7 @@ function OwnArmy({
         </p>
       )}
       {army.joiningBattleId && <p>On its way to join a battle</p>}
+      {army.raidingConvoyId && <p>On its way to raid a convoy</p>}
       {army.safeConductFrom && (
         <p className="note">
           Delivering a trade. {nameOfPlayer(game, army.safeConductFrom)} leaves it alone until it
@@ -206,6 +207,7 @@ function OwnArmy({
       <p className="muted">Speed: {speed.toFixed(1)} tiles per hour</p>
       <Condition army={army} now={now} />
       <Stance army={army} game={game} />
+      <Raiding army={army} game={game} />
       <Bombard army={army} units={units} game={game} now={now} />
       <h3>Reorganise</h3>
       {army.battleId ? (
