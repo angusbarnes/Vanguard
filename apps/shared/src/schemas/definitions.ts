@@ -182,6 +182,14 @@ export const buildingDefinitionSchema = z.object({
    * this many housed people of its own.
    */
   peopleRequired: z.number().int().positive().optional(),
+  /**
+   * Set for warehouses (spec 8.9). They hold `capacity` goods and trophies in all.
+   * If their owner wants it, they collect from the buildings within `radius` tiles,
+   * and supply those buildings with what they need.
+   */
+  storage: z
+    .object({ capacity: z.number().int().positive(), radius: z.number().positive() })
+    .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
   trading: z.boolean().optional(),
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */

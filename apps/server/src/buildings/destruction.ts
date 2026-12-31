@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { buildings, productionJobs, type Transaction } from '@vanguard/db';
+import { assetInstances, buildings, productionJobs, type Transaction } from '@vanguard/db';
 import {
   instanceTransferEntries,
   spoilsOf,
@@ -58,6 +58,12 @@ export async function destroyBuilding(
   const goods = by.loot ? spoilsOf(ctx.definitions, contents).goods : {};
   const lost = subtractUnits(subtractUnits(contents, goods), by.captured);
 
+  // Trophies are nobody's loot. Their owner gets them back.
+  const trophies = await tx
+    .select()
+    .from(assetInstances)
+    .where(eq(assetInstances.accountId, inventoryAccountId));
+
   const graveyard = await getSystemAccountId(tx, worldId, 'battle');
   await postTransaction(tx, {
     worldId,
@@ -75,6 +81,9 @@ export async function destroyBuilding(
       ...transferEntries(inventoryAccountId, destroyerAccountId, goods),
       ...transferEntries(inventoryAccountId, by.armyAccountId, by.captured),
       ...transferEntries(inventoryAccountId, graveyard, lost),
+      ...trophies.flatMap((t) =>
+        instanceTransferEntries(inventoryAccountId, ownerAccountId, t.assetDefinitionId, t.id),
+      ),
       ...instanceTransferEntries(
         ownerAccountId,
         graveyard,

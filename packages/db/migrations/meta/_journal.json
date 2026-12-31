@@ -169,6 +169,13 @@
       "when": 1798696228439,
       "tag": "0023_farming",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798696677291,
+      "tag": "0024_warehouses",
+      "breakpoints": true
     }
   ]
 }

@@ -67,6 +67,8 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
         and (i.status <> 'destroyed' or a.account_type <> 'SYSTEM'
              or exists (select 1 from asset_balances v
                         where v.account_id = b.inventory_account_id and v.quantity > 0)
+             or exists (select 1 from asset_instances k
+                        where k.account_id = b.inventory_account_id)
              or exists (select 1 from production_jobs j
                         where j.building_id = b.id and j.status = 'in_progress'))`,
     sql`

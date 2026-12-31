@@ -49,7 +49,7 @@ it('refuses rivals, other buildings and unsuitable names', async () => {
   expect((await rename(alice, 'x'.repeat(25))).statusCode).toBe(400);
   expect((await rename(alice, 'line\u0007bell')).statusCode).toBe(400);
   const { building } = await alice.mustBuild({ buildingType: 'outpost', x: 7, y: 7 });
-  expect((await rename(alice, 'Fort', building.id)).json().error.code).toBe('NOT_A_CAPITAL');
+  expect((await rename(alice, 'Fort', building.id)).json().error.code).toBe('NOT_NAMEABLE');
   expect(await nameSeenBy(alice)).toBeNull();
 });
 

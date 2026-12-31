@@ -5,6 +5,7 @@ import { distanceBetween, isMoving, positionAt, standingAt, type MapPoint } from
 import {
   changeCourse,
   combatantOf,
+  depotsAround,
   deployGuards,
   effectsOf,
   endBombardment,
@@ -350,9 +351,11 @@ function fireGuns(
     .sort((a, b) => distanceTo(a) - distanceTo(b) || (a.id < b.id ? -1 : 1));
   if (!target) return;
   if (guns.shells > 0) {
-    const store = state.stores.get(building.ownerId);
-    if (!store || store.shells < guns.shells) return;
-    store.shells -= guns.shells;
+    const main = state.stores.get(building.ownerId);
+    const depots = depotsAround(ctx, state, building.ownerId, [building.position], at);
+    const source = [...depots, ...(main ? [main] : [])].find((s) => s.shells >= guns.shells);
+    if (!source) return;
+    source.shells -= guns.shells;
   }
   const fire: Fire = {
     count: 1,

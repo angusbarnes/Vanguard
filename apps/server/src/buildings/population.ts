@@ -22,6 +22,7 @@ import {
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
+import { suppliesFor } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
@@ -50,8 +51,9 @@ export async function feedPopulations(
 }
 
 /**
- * Takes food from the main inventory first and then from the stores of the
- * player's own farms, so that a player who grows enough need not be there.
+ * Takes food from the warehouses that supply the house, then from the main
+ * inventory, and then from what lies in the player's own farms, so that a
+ * player who grows enough need not be there.
  */
 async function feedPlayer(
   ctx: GameContext,
@@ -80,13 +82,22 @@ async function feedPlayer(
 
   const playerAccountId = await findPlayerAccountId(tx, worldId, playerId);
   if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
-  const larder: Source[] = [
-    { accountId: playerAccountId, holds: await getBalances(tx, playerAccountId) },
-    ...(await openFarms(ctx, tx, worldId, owned, now)),
-  ];
+  const farms = await openFarms(ctx, tx, worldId, owned, now);
+  // Where each house eats from. A place that several share is one object in all of them.
+  const larders = new Map<string, Source[]>();
+  const places = new Map<string, Source>();
+  for (const house of houses) {
+    const supplies = await suppliesFor(ctx.definitions, tx, house, now);
+    larders.set(
+      house.id,
+      [...supplies, ...farms].map((s) => places.get(s.accountId) ?? s),
+    );
+    for (const s of larders.get(house.id) ?? []) places.set(s.accountId, s);
+  }
   const sink = await getSystemAccountId(tx, worldId, 'consumption');
   const entries: JournalEntry[] = [];
-  const meal = feedHouseholds(rules, households, (_, wanted) => {
+  const meal = feedHouseholds(rules, households, (house, wanted) => {
+    const larder = larders.get(house.id) ?? [];
     const { taken, missing } = drawFrom(ctx.definitions, { [rules.eats]: wanted }, larder);
     for (const [accountId, amounts] of taken) {
       entries.push(...transferEntries(accountId, sink, amounts));

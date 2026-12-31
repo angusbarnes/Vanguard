@@ -192,6 +192,8 @@ export interface MilitaryState {
   research: ReadonlyMap<string, readonly CompletedResearch[]>;
   /** The supplies in each player's central inventory, from which armies load. */
   stores: Map<string, Supplies>;
+  /** The supplies in each warehouse that is set to supply what is around it, by building. */
+  depots: Map<string, Supplies>;
   /** Ids of what changed, for the caller to store. */
   changedArmies: Set<string>;
   changedBattles: Set<string>;
@@ -423,16 +425,19 @@ export const effectsOf = (
   at: number,
 ) => researchEffects(ctx.registry, state.research.get(playerId) ?? [], at);
 
-/** An army takes its supplies from a garrison next to it, or anywhere around an own capital. */
-function atDepot(
+/**
+ * The buildings at which an army can load: a garrison next to it, or an own
+ * capital that it is anywhere around.
+ */
+function loadingPlaces(
   ctx: SimulationContext,
   state: MilitaryState,
   army: ArmyState,
   at: number,
-): boolean {
+): BuildingState[] {
   const position = positionAt(army.leg, at);
   const { interactionRange } = ctx.registry.config.army;
-  return [...state.buildings.values()].some((b) => {
+  return [...state.buildings.values()].filter((b) => {
     const definition = ctx.registry.buildings.get(b.type);
     if (b.ownerId !== army.ownerId || b.activeFrom > at || !definition) return false;
     const distance = distanceBetween(b.position, position);
@@ -443,24 +448,56 @@ function atDepot(
   });
 }
 
-/** Fills an army's wagons from its owner's inventory, as far as both allow. */
+/**
+ * The warehouses of a player that supply one of these places by themselves
+ * (spec 8.9), the nearest to any of them first.
+ */
+export function depotsAround(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  ownerId: string,
+  places: readonly MapPoint[],
+  at: number,
+): Supplies[] {
+  const found: { id: string; distance: number; supplies: Supplies }[] = [];
+  for (const [id, supplies] of state.depots) {
+    const building = state.buildings.get(id);
+    const radius = building && ctx.registry.buildings.get(building.type)?.storage?.radius;
+    if (!radius || building.ownerId !== ownerId) continue;
+    if (building.activeFrom > at || building.damagedAt !== null) continue;
+    const distance = Math.min(...places.map((p) => distanceBetween(building.position, p)));
+    if (distance <= radius) found.push({ id, distance, supplies });
+  }
+  return found
+    .sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : 1))
+    .map((d) => d.supplies);
+}
+
+/**
+ * Fills an army's wagons as far as possible: from warehouses around it or around
+ * the garrison it is at, and then, at a garrison, from its owner's inventory.
+ */
 export function resupply(
   ctx: SimulationContext,
   state: MilitaryState,
   army: ArmyState,
   at: number,
 ): void {
-  const store = state.stores.get(army.ownerId);
-  if (!store || SUPPLY_RESOURCES.every((r) => store[r] === 0)) return;
-  if (!atDepot(ctx, state, army, at)) return;
+  const places = loadingPlaces(ctx, state, army, at);
+  const main = places.length > 0 ? state.stores.get(army.ownerId) : undefined;
+  const around = [positionAt(army.leg, at), ...places.map((b) => b.position)];
+  const sources = [...depotsAround(ctx, state, army.ownerId, around, at), ...(main ? [main] : [])];
+  if (sources.every((s) => SUPPLY_RESOURCES.every((r) => s[r] === 0))) return;
   const { supplyCapacityPercent } = effectsOf(ctx, state, army.ownerId, at);
   const capacity = supplyCapacity(ctx.registry, army.units, supplyCapacityPercent);
   for (const resource of SUPPLY_RESOURCES) {
-    const taken = Math.min(capacity[resource] - army.supplies[resource], store[resource]);
-    if (taken <= 0) continue;
-    army.supplies = { ...army.supplies, [resource]: army.supplies[resource] + taken };
-    store[resource] -= taken;
-    state.changedArmies.add(army.id);
+    for (const source of sources) {
+      const taken = Math.min(capacity[resource] - army.supplies[resource], source[resource]);
+      if (taken <= 0) continue;
+      army.supplies = { ...army.supplies, [resource]: army.supplies[resource] + taken };
+      source[resource] -= taken;
+      state.changedArmies.add(army.id);
+    }
   }
 }
 

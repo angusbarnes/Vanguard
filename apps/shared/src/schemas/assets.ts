@@ -14,6 +14,8 @@ export const uniqueAssetSchema = z.object({
   assetId: z.string(),
   /** What makes this one unique; its shape depends on the kind of asset. */
   properties: z.record(z.string(), z.unknown()),
+  /** The warehouse it is kept in; null for the main inventory. */
+  buildingId: z.string().uuid().nullable(),
 });
 
 /**

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import {
   armies,
   battleParticipants,
@@ -88,7 +88,12 @@ export interface Military {
    * The supplies as the ledger has them. The simulation moves them about in its
    * state; what differs is posted after each run.
    */
-  posted: { armies: Map<string, Supplies>; stores: Map<string, Supplies> };
+  posted: {
+    armies: Map<string, Supplies>;
+    stores: Map<string, Supplies>;
+    /** By building, with the account of each. */
+    depots: Map<string, { accountId: string; ownerId: string; supplies: Supplies }>;
+  };
   /** The central inventory of each player whose armies can load from it. */
   storeAccounts: Map<string, string>;
 }
@@ -209,6 +214,7 @@ async function loadMilitary(
       now: updatedAt?.getTime() ?? 0,
       research: new Map(owners.map((id) => [id, knownCompletions(research.get(id))])),
       stores: new Map(),
+      depots: new Map(),
       changedArmies: new Set(),
       changedBattles: new Set(),
       changedBuildings: new Set(),
@@ -217,6 +223,7 @@ async function loadMilitary(
     posted: {
       armies: new Map(loaded.map(({ army, supplies }) => [army.id, supplies])),
       stores: new Map(),
+      depots: new Map(),
     },
     storeAccounts: new Map(),
   };
@@ -272,7 +279,40 @@ async function loadStores(tx: Transaction, military: Military): Promise<void> {
   }
 }
 
-/** Puts the loading, use and capture of supplies since the last time into the ledger. */
+/** Reads what there is in the warehouses that supply what is around them (spec 8.9). */
+async function loadDepots(tx: Transaction, { state, worldId, posted }: Military): Promise<void> {
+  state.depots.clear();
+  posted.depots.clear();
+  const open = await tx
+    .select({
+      id: buildings.id,
+      ownerId: buildings.ownerPlayerId,
+      accountId: buildings.inventoryAccountId,
+    })
+    .from(buildings)
+    .where(
+      and(
+        eq(buildings.worldId, worldId),
+        eq(buildings.autoSupply, true),
+        ne(buildings.status, 'destroyed'),
+      ),
+    );
+  const balances = await getBalancesByAccount(
+    tx,
+    open.map((b) => b.accountId),
+  );
+  for (const { id, ownerId, accountId } of open) {
+    const supplies = suppliesIn(balances.get(accountId) ?? {});
+    state.depots.set(id, { ...supplies });
+    posted.depots.set(id, { accountId, ownerId, supplies });
+  }
+}
+
+/**
+ * Puts the loading, use and capture of supplies since the last time into the
+ * ledger. This comes before everything else that happened: where supplies were
+ * taken from, there may be nothing any more.
+ */
 async function postSupplies(tx: Transaction, military: Military): Promise<void> {
   const { state, worldId, posted, storeAccounts } = military;
   const entries: JournalEntry[] = [];
@@ -298,6 +338,13 @@ async function postSupplies(tx: Transaction, military: Military): Promise<void> 
     if (SUPPLY_RESOURCES.some((r) => before[r] !== after[r])) drawn.push([playerId, accountId]);
     change(accountId, before, after);
     posted.stores.set(playerId, { ...after });
+  }
+  for (const [id, depot] of posted.depots) {
+    const after = state.depots.get(id) ?? depot.supplies;
+    if (SUPPLY_RESOURCES.every((r) => depot.supplies[r] === after[r])) continue;
+    change(depot.accountId, depot.supplies, after);
+    depot.supplies = { ...after };
+    await publishToPlayer(tx, depot.ownerId, 'player.building.changed', { buildingId: id });
   }
   if (entries.length === 0) return;
   // What is left over has been shot off, burnt, or lost with an army.
@@ -391,12 +438,14 @@ async function catchUp(
 ): Promise<void> {
   const { state, simulation } = military;
   await loadStores(tx, military);
+  await loadDepots(tx, military);
   const log = advanceMilitary(simulation, state, until);
   // New armies first: battles refer to them.
   for (const occurrence of log) {
     if (occurrence.type === 'guards_deployed') await insertGuards(tx, military, occurrence);
   }
   await storeBattles(tx, military);
+  await postSupplies(tx, military);
   for (const occurrence of log) {
     switch (occurrence.type) {
       case 'building_fired':
@@ -409,7 +458,6 @@ async function catchUp(
         else await record(tx, military, occurrence);
     }
   }
-  await postSupplies(tx, military);
   await storeArmies(tx, military);
   await storeGuns(tx, military);
   state.changedArmies.clear();

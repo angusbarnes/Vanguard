@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, isNotNull, lt, or } from 'drizzle-orm';
 import {
   assetAccounts,
   assetInstances,
@@ -38,9 +38,24 @@ export async function getPlayerAssets(
         instanceId: assetInstances.id,
         assetId: assetInstances.assetDefinitionId,
         properties: assetInstances.instanceProperties,
+        // Set for trophies that are kept in a warehouse.
+        buildingId: buildings.id,
       })
       .from(assetInstances)
-      .where(and(eq(assetInstances.accountId, accountId), eq(assetInstances.status, 'active')))
+      .leftJoin(
+        buildings,
+        and(
+          eq(buildings.inventoryAccountId, assetInstances.accountId),
+          eq(buildings.ownerPlayerId, playerId),
+          eq(buildings.worldId, world.id),
+        ),
+      )
+      .where(
+        and(
+          or(eq(assetInstances.accountId, accountId), isNotNull(buildings.id)),
+          eq(assetInstances.status, 'active'),
+        ),
+      )
       .orderBy(assetInstances.createdAt),
   ]);
   return { accountId, balances, uniqueAssets };

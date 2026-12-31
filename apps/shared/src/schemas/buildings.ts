@@ -20,7 +20,7 @@ export const publicBuildingSchema = z.object({
   x: z.number().int(),
   y: z.number().int(),
   status: buildingStatusSchema,
-  /** Capitals can be named. */
+  /** Capitals and warehouses can be named. */
   name: z.string().nullable(),
   /** In the future while it waits for a builder. */
   constructionStartedAt: z.string(),
@@ -75,6 +75,11 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   continuousRecipeId: z.string().nullable(),
   /** Whether the units inside attack enemies who come close. */
   defensive: z.boolean(),
+  /** For a warehouse: whether it collects from the buildings around it, and supplies them. */
+  autoCollect: z.boolean(),
+  autoSupply: z.boolean(),
+  /** For a warehouse: how much more fits, with room kept for what is on its way. Null for others. */
+  freeSpace: z.number().int().nonnegative().nullable(),
   /** People living here; 0 for buildings that nobody lives in. */
   population: z.number().int().nonnegative(),
 });
@@ -163,6 +168,23 @@ export const setDefensiveRequestSchema = z.object({ defensive: z.boolean() });
 /** The answer to a command that changes the settings of one building. */
 export const ownedBuildingResponseSchema = z.object({ building: ownedBuildingSchema });
 
+/** What a warehouse does by itself. Settings that are left out stay as they are. */
+export const setLogisticsRequestSchema = z.object({
+  autoCollect: z.boolean().optional(),
+  autoSupply: z.boolean().optional(),
+});
+
+/** Goods and trophies, to be moved between stores. */
+export const cargoSchema = z.object({
+  goods: assetAmountsSchema.default({}),
+  trophyIds: z.array(z.string().uuid()).max(100).default([]),
+});
+
+/** Puts things from the main inventory into a warehouse, or takes them out. */
+export const moveStockRequestSchema = cargoSchema.extend({
+  direction: z.enum(['in', 'out']),
+});
+
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
 export type BuildingStatus = z.infer<typeof buildingStatusSchema>;
@@ -177,6 +199,9 @@ export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
 export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
 export type NameBuildingResponse = z.infer<typeof nameBuildingResponseSchema>;
 export type OwnedBuildingResponse = z.infer<typeof ownedBuildingResponseSchema>;
+export type SetLogisticsRequest = z.infer<typeof setLogisticsRequestSchema>;
+export type Cargo = z.infer<typeof cargoSchema>;
+export type MoveStockRequest = z.input<typeof moveStockRequestSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;
 export type PublicBuildingListResponse = z.infer<typeof publicBuildingListResponseSchema>;
 export type BuildingDetailResponse = z.infer<typeof buildingDetailResponseSchema>;

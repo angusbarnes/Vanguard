@@ -64,6 +64,9 @@ export const buildings = pgTable(
     destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),
     /** The units inside attack enemies who come close (spec 16.4). */
     defensive: boolean('defensive').notNull().default(false),
+    /** For a warehouse: collects from the buildings around it, and supplies them (spec 8.9). */
+    autoCollect: boolean('auto_collect').notNull().default(false),
+    autoSupply: boolean('auto_supply').notNull().default(false),
     /** What it grows, if its owner can choose (spec 8.7). Null until they have. */
     cropId: text('crop_id'),
     /** What it makes over and over, in a building that works continuously (spec 11.2). */
@@ -74,7 +77,7 @@ export const buildings = pgTable(
     constructionCompletesAt: timestamp('construction_completes_at', {
       withTimezone: true,
     }).notNull(),
-    /** Given by the owner; capitals only. */
+    /** Given by the owner; capitals and warehouses only. */
     name: text('name'),
     /** Production is accounted for up to this moment; null until construction completes. */
     lastProductionAt: timestamp('last_production_at', { withTimezone: true }),

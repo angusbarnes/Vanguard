@@ -52,6 +52,7 @@ beforeEach(() => {
     now: 0,
     research: new Map(),
     stores: new Map(),
+    depots: new Map(),
     changedArmies: new Set(),
     changedBattles: new Set(),
     changedBuildings: new Set(),
@@ -201,6 +202,34 @@ describe('supplies', () => {
     expect(state.stores.get('bob')!.ammunition).toBe(28);
   });
 
+  it('are loaded from warehouses first, also by those who stand around one', () => {
+    building('outpost', 0);
+    const store = building('warehouse', 3);
+    const home = army('home', 'bob', -1, { infantry: 30 });
+    const field = army('field', 'bob', 6, { infantry: 30 });
+    home.supplies = empty();
+    field.supplies = empty();
+    state.stores.set('bob', { ammunition: 10, fuel: 0, shells: 0 });
+    state.depots.set(store.id, { ammunition: 100, fuel: 0, shells: 0 });
+    // The outpost is within its radius, though the army beside that is not.
+    advance(MINUTE_MS);
+    expect(home.supplies.ammunition + field.supplies.ammunition).toBe(110);
+    expect(state.depots.get(store.id)!.ammunition).toBe(0);
+    expect(state.stores.get('bob')!.ammunition).toBe(0);
+  });
+
+  it('do not come from a damaged warehouse, nor from that of another player', () => {
+    building('warehouse', 1, { id: 'hit', damagedAt: 0 });
+    building('warehouse', 2, { id: 'theirs', ownerId: 'alice' });
+    const field = army('field', 'bob', 1, { infantry: 30 });
+    field.supplies = empty();
+    for (const id of ['hit', 'theirs']) {
+      state.depots.set(id, { ammunition: 100, fuel: 0, shells: 0 });
+    }
+    advance(MINUTE_MS);
+    expect(field.supplies).toEqual(empty());
+  });
+
   it('are used up in battle, and half are taken from a beaten army', () => {
     const winner = army('a', 'alice', 0, { infantry: 60 });
     const loser = army('b', 'bob', 1, { infantry: 10 });
@@ -242,6 +271,16 @@ describe('guns on buildings', () => {
     building('watchtower', 0, { damagedAt: 0 });
     army('a', 'alice', 2, { infantry: 2 });
     expect(advance(DAY)).toEqual([]);
+  });
+
+  it('take the shells of a bunker from a warehouse close by', () => {
+    building('bunker', 0, { units: { infantry: 1 } });
+    const store = building('warehouse', -2);
+    army('a', 'alice', 3, { infantry: 100 });
+    state.depots.set(store.id, { ammunition: 0, fuel: 0, shells: 2 });
+    state.stores.set('bob', { ammunition: 0, fuel: 0, shells: 1 });
+    expect(all(advance(HOUR_MS), 'building_fired')).toHaveLength(3);
+    expect(state.depots.get(store.id)!.shells).toBe(0);
   });
 
   it('need soldiers and shells in a bunker', () => {

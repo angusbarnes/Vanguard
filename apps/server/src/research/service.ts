@@ -11,7 +11,6 @@ import {
   missingPrerequisites,
   researchCompletesAt,
   researchProgressAt,
-  transferEntries,
   type CompletedResearch,
   type DefinitionRegistry,
   type ResearchProject,
@@ -25,6 +24,7 @@ import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { payFrom, purseOf } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
@@ -249,10 +249,11 @@ export async function startResearch(
         })
         .returning();
       if (!row) throw new Error('Research insert returned no row');
-      const cost = transferEntries(
-        playerAccountId,
-        await getSystemAccountId(tx, world.id, 'research'),
+      const cost = payFrom(
+        ctx.definitions,
+        await purseOf(ctx.definitions, tx, world.id, playerId, now),
         definition.cost,
+        await getSystemAccountId(tx, world.id, 'research'),
       );
       if (cost.length > 0) {
         await postTransaction(tx, {

@@ -41,6 +41,7 @@ export type TransactionType =
   | 'ARMY_UNITS_MOVED'
   | 'BATTLE_LOSSES'
   | 'SUPPLY'
+  | 'STOCK_MOVED'
   | 'TROPHY'
   | 'TRADE_OFFER'
   | 'TRADE_ACCEPT'

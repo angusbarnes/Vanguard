@@ -19,6 +19,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld, type Military } from '../battles/military';
 import type { GameContext } from '../context';
+import { payFrom, purseOf } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
@@ -118,10 +119,11 @@ export async function repairBuilding(
       throw new AppError(409, 'UNDER_SIEGE', 'Drive the attackers away first.');
     }
 
-    const payment = transferEntries(
-      playerAccountId,
-      await getSystemAccountId(tx, world.id, 'construction'),
+    const payment = payFrom(
+      ctx.definitions,
+      await purseOf(ctx.definitions, tx, world.id, playerId, now),
       repairCost(ctx.definitions, definition, building.health),
+      await getSystemAccountId(tx, world.id, 'construction'),
     );
     if (payment.length > 0)
       await postTransaction(tx, {

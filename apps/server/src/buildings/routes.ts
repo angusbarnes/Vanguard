@@ -4,9 +4,11 @@ import {
   collectAllRequestSchema,
   collectRequestSchema,
   constructBuildingRequestSchema,
+  moveStockRequestSchema,
   nameBuildingRequestSchema,
   setCropRequestSchema,
   setDefensiveRequestSchema,
+  setLogisticsRequestSchema,
   setRecipeRequestSchema,
   startJobRequestSchema,
   transferUnitsRequestSchema,
@@ -23,6 +25,7 @@ import {
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
+import { moveStock, setLogistics } from '../logistics/stock';
 import { getWorldByKey } from '../world/service';
 import { collectFromAllBuildings, collectFromBuilding } from './collection';
 import { constructBuilding } from './construction';
@@ -105,6 +108,20 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const { cropId } = parseInput(setCropRequestSchema, request.body);
     return { building: await setCrop(ctx, await currentWorld(), player.id, id, cropId) };
+  });
+
+  app.post('/api/buildings/:id/logistics', async (request): Promise<OwnedBuildingResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const input = parseInput(setLogisticsRequestSchema, request.body);
+    return { building: await setLogistics(ctx, await currentWorld(), player.id, id, input) };
+  });
+
+  app.post('/api/buildings/:id/stock', async (request): Promise<BuildingCommandResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const input = parseInput(moveStockRequestSchema, request.body);
+    return moveStock(ctx, await currentWorld(), player.id, id, input);
   });
 
   // Manufacturing and recruitment.

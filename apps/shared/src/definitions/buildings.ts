@@ -200,6 +200,18 @@ export const BUILDING_DEFINITIONS = [
     health: 200,
   },
   {
+    id: 'warehouse',
+    name: 'Warehouse',
+    description:
+      'Stores up to 100,000 goods. Can collect from your buildings within 3 tiles, and supply them with what they need. Convoys leave from here and arrive here.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 90, freeFirst: false },
+    production: null,
+    effects: null,
+    storage: { capacity: 100_000, radius: 3 },
+    health: 200,
+  },
+  {
     id: 'bank',
     name: 'Bank',
     description: 'Lets you make and accept trade offers while it stands whole.',

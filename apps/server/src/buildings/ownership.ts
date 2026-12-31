@@ -61,7 +61,13 @@ export async function changeOwner(
   const update = async () => {
     await tx
       .update(buildings)
-      .set({ ownerPlayerId: toPlayerId, defensive: false, continuousRecipeId: null })
+      .set({
+        ownerPlayerId: toPlayerId,
+        defensive: false,
+        autoCollect: false,
+        autoSupply: false,
+        continuousRecipeId: null,
+      })
       .where(eq(buildings.id, id));
   };
   if (ctx.definitions.buildings.get(building.buildingType)?.research) {

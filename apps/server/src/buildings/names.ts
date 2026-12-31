@@ -8,7 +8,7 @@ import { publishToWorld } from '../realtime/publish';
 import { loadBuildings, toPublicBuilding } from './records';
 
 /**
- * Names a capital (spec 7.2). Everyone sees the name, so administrators may
+ * Names a capital or a warehouse (spec 7.2). Everyone sees the name, so administrators may
  * change it too. An empty name removes it.
  */
 export async function nameBuilding(
@@ -29,8 +29,9 @@ export async function nameBuilding(
       { lock: true },
     );
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-    if (!ctx.definitions.buildings.get(building.buildingType)?.effects) {
-      throw new AppError(409, 'NOT_A_CAPITAL', 'Only capitals can be named.');
+    const definition = ctx.definitions.buildings.get(building.buildingType);
+    if (!definition?.effects && !definition?.storage) {
+      throw new AppError(409, 'NOT_NAMEABLE', 'Only capitals and warehouses can be named.');
     }
     const change = { name: name || null };
     await tx.update(buildings).set(change).where(eq(buildings.id, building.id));

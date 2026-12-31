@@ -19,7 +19,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
-import { mainInventory, payFrom } from '../logistics/sources';
+import { payFrom, suppliesFor } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
@@ -189,7 +189,7 @@ async function beginJob(
   const jobId = randomUUID();
   const payment = payFrom(
     ctx.definitions,
-    [await mainInventory(tx, worldId, building.ownerPlayerId)],
+    await suppliesFor(ctx.definitions, tx, building, at),
     inputs,
     await getSystemAccountId(tx, worldId, 'manufacturing'),
   );
@@ -242,7 +242,7 @@ async function continueProduction(
 ): Promise<ProductionJobRow | null> {
   const recipe = ctx.definitions.recipes.get(building.continuousRecipeId ?? '');
   if (!recipe || workedAt(ctx.definitions, building, at) < at) return null;
-  const sources = [await mainInventory(tx, building.worldId, building.ownerPlayerId)];
+  const sources = await suppliesFor(ctx.definitions, tx, building, at);
   const { missing } = drawFrom(ctx.definitions, recipe.inputs, sources);
   if (Object.keys(missing).length > 0) return null;
   return beginJob(ctx, tx, building, recipe, { quantity: 1, at, actorPlayerId: null });

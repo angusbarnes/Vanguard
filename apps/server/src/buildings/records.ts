@@ -28,6 +28,7 @@ import type {
 } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 import type { GameContext } from '../context';
+import { loadFreeSpace } from '../logistics/space';
 import { knownCompletions, loadResearch } from '../research/service';
 
 /** A building row together with its owner's name and colour, and the deposit it works. */
@@ -107,6 +108,8 @@ export interface BuildingState {
   job: ProductionJobRow | null;
   /** Research of the owner, including the predicted completion of the current project. */
   research: readonly CompletedResearch[];
+  /** How much more a warehouse can take; null for other buildings. */
+  freeSpace: number | null;
 }
 
 /** Until when a building has done its work: damage stops most of them. */
@@ -161,10 +164,12 @@ export async function loadBuildingStates(
   const research = await loadResearch(ctx.definitions, db, worldId, [
     ...new Set(records.map((b) => b.ownerPlayerId)),
   ]);
+  const space = await loadFreeSpace(ctx.definitions, db, records);
   return new Map(
     records.map((b) => [
       b.id,
       {
+        freeSpace: space.get(b.id) ?? null,
         inventory: inventories.get(b.inventoryAccountId) ?? {},
         job: jobs.get(b.id) ?? null,
         research: knownCompletions(research.get(b.ownerPlayerId)),
@@ -261,6 +266,9 @@ export function toOwnedBuilding(
         : null,
     continuousRecipeId: b.continuousRecipeId,
     defensive: b.defensive,
+    autoCollect: b.autoCollect,
+    autoSupply: b.autoSupply,
+    freeSpace: state.freeSpace,
     population: b.population,
   };
 }

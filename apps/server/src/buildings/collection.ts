@@ -2,10 +2,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
+  countOf,
+  fitInto,
   isCollectedFor,
+  isWarehouse,
   isWithinRadius,
   splitContents,
+  subtractUnits,
   transferEntries,
+  warehousesAround,
   yieldsGoods,
   type JournalEntry,
 } from '@vanguard/game-engine';
@@ -25,6 +30,8 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
+import { isAtWork } from '../logistics/sources';
+import { loadFreeSpace } from '../logistics/space';
 import { loadAbsences } from '../realtime/presence';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
@@ -50,9 +57,20 @@ interface CollectInput {
   buildings: readonly BuildingRecord[];
   /** Specific amounts to take; everything if omitted. */
   amounts?: AssetAmounts | undefined;
+  /**
+   * Where the goods of a building go: as much as fits into the first, the rest
+   * into the next, and what is left stays. Without it, to the main inventory.
+   */
+  destinationsOf?: (building: BuildingRecord) => readonly Destination[];
   automatic: boolean;
   /** Game time, ms. */
   now: number;
+}
+
+interface Destination {
+  accountId: string;
+  /** How much more fits. It goes down as things arrive. */
+  room: number;
 }
 
 /**
@@ -65,6 +83,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   const states = await loadBuildingStates(ctx, tx, input.worldId, settled);
   const productionAccountId = await getSystemAccountId(tx, input.worldId, 'production');
 
+  const main: Destination = { accountId: playerAccountId, room: Infinity };
   const entries: JournalEntry[] = [];
   const collected: AssetBalances = {};
   const sources: BuildingRecord[] = [];
@@ -101,9 +120,16 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
           `This building only holds ${available[assetId] ?? 0} ${assetName(ctx.definitions, assetId).toLowerCase()}.`,
         );
       }
-      collected[assetId] = (collected[assetId] ?? 0) + quantity;
     }
-    const moved = transferEntries(accountId, playerAccountId, taken);
+    let left: AssetBalances = taken;
+    const moved: JournalEntry[] = [];
+    for (const destination of input.destinationsOf?.(building) ?? [main]) {
+      const part = fitInto(left, destination.room);
+      destination.room -= countOf(part);
+      moved.push(...transferEntries(accountId, destination.accountId, part));
+      for (const [id, n] of Object.entries(part)) collected[id] = (collected[id] ?? 0) + n;
+      left = subtractUnits(left, part);
+    }
     if (moved.length > 0) sources.push(building);
     entries.push(...moved);
   }
@@ -151,6 +177,9 @@ export async function collectFromBuilding(
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (statusAt(building, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
+    }
+    if (isWarehouse(ctx.definitions, building.buildingType)) {
+      throw new AppError(409, 'IS_A_WAREHOUSE', 'Take goods out of a warehouse instead.');
     }
     return collect(ctx, tx, {
       worldId: world.id,
@@ -219,10 +248,11 @@ export const runOfflineCollection = (ctx: GameContext, tx: Transaction, event: D
   collectAutomatically(ctx, tx, event, event.entityId);
 
 /**
- * Automatic collection (spec 8.3): every building within the collection radius
- * of one of its owner's active capitals is collected, unless the owner has been
- * away for too long. Capitals pay their income (spec 8.6) in any case. Writes
- * at most two ledger transactions per player.
+ * Automatic collection (spec 8.3): every building close to a warehouse of its
+ * owner that collects, or within the collection radius of one of their active
+ * capitals, is collected, unless the owner has been away for too long. The
+ * nearest warehouse with room comes first. Capitals pay their income (spec 8.6)
+ * in any case. Writes at most two ledger transactions per player.
  */
 async function collectAutomatically(
   ctx: GameContext,
@@ -239,10 +269,19 @@ async function collectAutomatically(
     ),
   );
   const absences = await loadAbsences(tx, event.worldId);
+  const collectors = all.filter(
+    (b) => b.autoCollect && isAtWork(b) && statusAt(b, now) === 'active',
+  );
+  const warehousesFor = (b: BuildingRecord) =>
+    warehousesAround(
+      ctx.definitions,
+      collectors.filter((w) => w.ownerPlayerId === b.ownerPlayerId),
+      b,
+    );
   const isServed = (b: BuildingRecord) =>
     isCollectable(ctx, b, now) &&
     isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, now) &&
-    isServedBy(ctx, b, all, now);
+    (warehousesFor(b).length > 0 || isServedBy(ctx, b, all, now));
   const relevant = all.filter((b) => isServed(b) || hasIncome(ctx, b));
   if (relevant.length === 0) return;
 
@@ -263,7 +302,21 @@ async function collectAutomatically(
     // Check again after waiting for the locks: a building may have changed hands.
     const served = owned.filter(isServed);
     if (served.length > 0) {
-      await collect(ctx, tx, { ...target, buildings: served, automatic: true });
+      const own = collectors.filter((w) => w.ownerPlayerId === playerId);
+      const space = await loadFreeSpace(ctx.definitions, tx, own);
+      const stores = new Map(
+        own.map((w) => [w.id, { accountId: w.inventoryAccountId, room: space.get(w.id) ?? 0 }]),
+      );
+      const main = { accountId: playerAccountId, room: Infinity };
+      await collect(ctx, tx, {
+        ...target,
+        buildings: served,
+        destinationsOf: (b) => [
+          ...warehousesFor(b).flatMap((w) => stores.get(w.id) ?? []),
+          ...(isServedBy(ctx, b, all, now) ? [main] : []),
+        ],
+        automatic: true,
+      });
     }
     await payIncome(ctx, tx, { ...target, buildings: owned.filter((b) => hasIncome(ctx, b)) });
   }
