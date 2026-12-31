@@ -181,8 +181,14 @@ game/
 │   │       │   ├── camera/
 │   │       │   └── rendering/
 │   │       │
+│   │       ├── ui/
+│   │       ├── hud/
+│   │       ├── cards/
+│   │       ├── windows/
+│   │       ├── dialogs/
 │   │       ├── components/
 │   │       ├── screens/
+│   │       ├── styles/
 │   │       ├── api/
 │   │       ├── sockets/
 │   │       └── state/
@@ -2590,25 +2596,23 @@ Phaser owns the world canvas.
 
 React owns the management interfaces.
 
-Suggested layout:
+The map fills the screen and everything else floats over it. On a large screen:
 
 ```text
-┌────────────────────────────────────────────┐
-│ Resource bar / Player information          │
-├──────────────┬─────────────────────────────┤
-│              │                             │
-│ Main menu    │                             │
-│              │         WORLD MAP           │
-│ Buildings    │                             │
-│ Military     │      Armies / Buildings     │
-│ Economy      │      Terrain / Battles      │
-│ Research     │                             │
-│ Trading      │                             │
-│              │                             │
-├──────────────┴─────────────────────────────┤
-│ Notifications / Event log                  │
-└────────────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│ Pinned goods / Builders      Collect / Clock │
+├──────┬────────────────┬───────────┬──────────┤
+│Build │                │           │ Overview │
+│Bldgs │  One window    │    MAP    │ or what  │
+│Stores│  (if opened)   │           │ is       │
+│Army  │                │           │ selected │
+│Resrch│                │           │          │
+│Trade │                │           │ Map      │
+│      │                │           │ buttons  │
+└──────┴────────────────┴───────────┴──────────┘
 ```
+
+The layout for phones and tablets, and the rules that all panels follow, are in 17.18.
 
 ## 17.2 Map functionality
 
@@ -2655,7 +2659,7 @@ Army icons should support:
 - Current status indicators.
 - Owner identification.
 
-Clicking an army opens a composition panel. How this was built is in 17.10.
+Clicking an army opens its card. How this was built is in 17.10 and 17.18.
 
 The icon also shows the size tier of 12.3, as a crowd that grows with it: two soldiers for a team, four for a squad, and further on more soldiers and more flags. The number of figures is a symbol, not a count.
 
@@ -2734,15 +2738,9 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.7 Map client implementation (Milestone 2)
 
-- **Layout** (section 17.1):
-  - player bar on top;
-  - main menu on the left (placeholders labelled with the milestone that delivers them);
-  - Phaser map in the centre;
-  - a floating tile inspector on the right, overlaid so it never resizes the canvas;
-  - a status bar underneath.
 - **React ↔ Phaser** communicate only through a typed `GameBridge` event channel.
-  - Phaser → React: `tile.hovered`, `tile.selected`, `camera.zoomed`.
-  - React → Phaser: `view.showResources`, `view.zoomStep`, `view.reset`, `view.select`.
+  - Phaser → React says what the player points at, selects or aims at (`tile.*`, `army.*`, `order.*`, `place.chosen`), and the zoom.
+  - React → Phaser says what to draw and where to look (`view.*`).
   - Phaser decides nothing about game state. It renders the server snapshot and reports what the player points at.
 - **Loading:** after login the client fetches `/api/world` and the full `/api/world/tiles` snapshot (128×128, about 210 KB before compression, most of it deposits), then builds a Phaser tilemap from it. Bounding-box loading is available for larger worlds.
 - **Camera:**
@@ -2756,74 +2754,62 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   The camera maths (screen ↔ world, zoom-at-point, clamping) is pure and unit-tested.
 - **Low-zoom simplification** (section 17.2): resource icons are hidden below 50% zoom. Tiles with several deposits show their icons in quadrants.
 - **Selection:**
-  - Clicking a tile outlines it in gold and opens the inspector. Since Milestone 3 it reads the snapshot and live building list the client already has, so it opens instantly.
-  - The inspector shows the terrain, its construction rule and the deposits with their grade multipliers.
-  - Hovering shows a white outline and a status-bar readout taken from the local snapshot.
+  - Clicking a tile outlines it in gold and opens its card. Since Milestone 3 it reads the snapshot and live building list the client already has, so it opens instantly.
+  - The card shows the terrain, its construction rule and the deposits with their grade multipliers.
+  - Hovering shows a white outline and a readout in the corner, taken from the local snapshot.
 
 ## 17.8 Economy and building client (Milestone 3)
 
-- **Top bar:** the player's resources and the game clock. Speed and pause state are shown when not normal. Administrators get speed and pause controls here until the Milestone 9 interface.
-- **Tile inspector:**
-  - an empty tile lists every building with its cost, time and expected output, or the reason it cannot be built there;
-  - an own building shows construction progress, or its rate, contents and Collect; a capital adds "Collect all in range";
-  - another player's building shows only its type, owner and construction progress.
-- **Panels** open over the left of the map: *Buildings* (all own buildings, collection, click to find on the map) and *Economy* (balances and ledger history).
+- **Top bar:** pinned goods, builders and the game clock (17.18). Administrators get speed and pause controls in the player menu until the Milestone 9 interface.
+- **Building card:** an own building shows construction progress, or its rate, contents and Collect; a capital collects from everything in range. Another player's building shows only its type, owner and construction progress.
 - **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
 - **GameBridge** gained `view.buildings` and `view.clock`. State events are replayed to late listeners, so it does not matter whether React or the map is ready first.
 
 ## 17.9 Research and manufacturing client (Milestone 4)
 
-- **Inventory** replaces the *Buildings* and *Economy* panels of Milestone 3. It has four tabs:
-  - *Resources*: raw materials and manufactured goods, with the amount held, waiting to be collected and produced per hour, and Collect all;
-  - *Buildings*: every own building with its contents and what it is doing;
-  - *Units*: totals and statistics per unit type, and where they are;
-  - *History*: the ledger, newest first.
-- **Research** shows the current project with its progress, and every project with its cost, estimated time, effect and what it still needs.
-- **Tile inspector:** a factory or barracks lists its recipes with a quantity field and a Max button, or shows the running job. A factory holding units offers to move them to a garrison in range. On an empty tile, buildings that cannot stand there are folded away under "Not possible here".
+- **Research** shows the current project with its progress, and every project with its cost, estimated time, effect and what it still needs, as a tree (17.18).
+- **Production:** the card of a factory or barracks shows its recipes as slots with a quantity, or the running job. A factory holding units offers to move them to a garrison in range.
 - Progress bars and estimates run on the game clock in the browser. They use the engine's own functions, and the server still decides every command.
 
 ## 17.10 Armies, resource bar and storage alerts (Milestone 5)
 
 - **Armies on the map** (`game/rendering/ArmyLayer.ts`) are drawn by size tier, in the colour of their owner (17.3). Each keeps its sprite and is moved every frame. Size grows with the logarithm of the unit count, with a minimum on screen so that armies stay visible when zoomed out.
 - **Routes** are lines to the destination, shown for all own moving armies and for any selected one.
-- **Selecting:** armies come before the tile beneath them. Several can stand in one place, so clicking again goes to the next army and finally to the tile. The inspector of a tile also lists the armies on it.
-- **Orders:** press Move and click the map, or right-click the map with an own army selected. While choosing, a line follows the pointer and the panel shows distance and travel time. Escape cancels. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
-- **Army panel:** name with a form to change it, units, speed, time left, and one form that splits, merges or stations. Other players' armies show owner, size and route.
-- **Garrison:** the inspector of a barracks or outpost sends units out as a new army or as reinforcements, and shows the speed of the result.
-- **Military** in the main menu lists the player's armies. The Units tab of the inventory includes them in its totals.
-- **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
+- **Selecting:** armies come before the tile beneath them. Several can stand in one place, so clicking again goes to the next army and finally to the tile. The card of a tile also lists the armies on it.
+- **Orders** are described in 17.18. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
+- **Army card:** name, status, orders, units, speed and time left. One dialog deploys, splits, merges and stations. Other players' armies show owner, size and route.
+- **Resource bar:** three resources that the player pins in Stores, starting with wood, iron and copper. Clicking one opens it there. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
 - **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed.
-- **GameBridge** gained `view.armies`, `view.targeting`, `view.selectArmy`, `army.selected`, `army.aimed` and `army.targeted`.
 
 ## 17.11 Battles and capital names (Milestone 6)
 
 - **Battles on the map** (`game/rendering/BattleLayer.ts`): one marker per battle in progress, with a bar that compares the two forces. It stands for every army fighting in it. Retreating armies are drawn as usual. The marker never gets smaller than 26 px on screen.
 - **Colours:** a side has the colour of the player's own armies if they are on it, and otherwise that of the owner of its first army (`sideColour`).
 - **Selecting:** a battle comes before armies, and armies before the tile. Clicking again goes to the next.
-- **Battle panel:** time to the next round, both sides with their armies, losses, the latest rounds, and sending one's own armies. Players who are not involved choose a side; participants can only reinforce their own.
-- **Army panel:** Retreat (choose a destination, or right-click the map) and "Turn and fight" in a battle. On another player's army: Pursue. A truce is shown with its remaining time.
-- **Military menu:** also lists all battles in progress and the player's last 20 finished ones.
+- **Battle card:** time to the next round, both sides with their armies, losses, the latest rounds, and sending one's own armies. Players who are not involved choose a side; participants can only reinforce their own.
+- **Army card:** Retreat (choose a destination, or right-click the map) and "Turn and fight" in a battle. On another player's army: Pursue. A truce is shown with its remaining time.
+- **Army section:** also lists all battles in progress and the player's last 20 finished ones.
 - **Capital names** (`game/rendering/NamePlates.ts`): a plate above each named capital that is the same size at every zoom level. Plates are drawn below armies, which often stand beside a capital. Plates of capitals close together can overlap when zoomed out.
 - **GameBridge** gained `view.battles`, `view.selectBattle` and `battle.selected`.
 
 ## 17.12 Graves, trophies and small screens
 
 - **Graves** (`game/rendering/GraveLayer.ts`): every finished battle leaves a gravestone on the map, visible to everyone. The server lists the latest 50, so older graves disappear by themselves.
-- Selecting a grave opens the battle record, and the record leads back to the grave. **"Honor the fallen"** takes the grave off that player's own map. For now it does nothing else. The record stays available in the Military menu and through the trophy.
+- Selecting a grave opens the battle record, and the record leads back to the grave. **"Honor the fallen"** takes the grave off that player's own map. For now it does nothing else. The record stays available in the Army section and through the trophy.
 - **Clearing is private.** The server remembers honored graves per player (`honored_graves`, since Milestone 7), so they are gone on every device of that player and stay on everyone else's map.
 - **Selecting:** a battle comes first, then armies, graves and the tile.
-- **Trophies** have a tab in the inventory, with their story and a link to the battle record. Records too old to be listed are fetched when opened.
-- **One panel at a time on small screens** (up to 820 px, `useIsNarrow`). Opening a menu hides the inspector, and selecting something on the map or in a menu closes the menu. "World map" returns to what was selected.
+- **Trophies** have a tab in Stores, with their story and a link to the battle record. Records too old to be listed are fetched when opened.
+- **Small screens** have a layout of their own (17.18).
 
 ## 17.13 Sieges, damage and guards (Milestone 7)
 
 - **Health bars** (`WorldScene.drawBar`): a bar at the foot of every damaged building, drawn like the construction bar and visible to everyone. It is green above 60%, orange above 30% and red below. On a building under construction it sits above the construction bar.
-- **Orders by destination** (`game/orders.ts`): with an own army selected, the chosen tile decides the order. An own garrison means going inside, a rival's building means attacking it, and anything else means walking there. Before the click the panel says which it will be, and how long the journey and the siege take.
-- **Building panel:** health, who is attacking, the cost of repair with its button, and for a rival's building an Attack button with a choice of army and the time it would need. Barracks and outposts have the switch "Attack every enemy within 2 tiles".
+- **Orders by destination** (`game/orders.ts`): with an own army selected, the chosen tile decides the order. An own garrison means going inside, a rival's building means attacking it, and anything else means walking there. Before the click the banner says which it will be, and how long the journey and the siege take.
+- **Building card:** health, who is attacking, the cost of repair with its button, and for a rival's building an Attack button with a choice of army and the time it would need. Barracks and outposts have the switch "Attack every enemy within 2 tiles".
 - **Defensive radius:** drawn like the capital's, but only for the selected building and only while the switch is on.
-- **Buildings tab:** damaged buildings are marked, and those that stand still say so.
-- **Battle panel:** "+20% defence near a capital" beside the armies that have it.
+- **Buildings section:** damaged buildings come first, and those that stand still say so.
+- **Battle card:** "+20% defence near a capital" beside the armies that have it.
 
 ## 17.14 Builders and projects (2026-12-31)
 
@@ -2831,32 +2817,95 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **What they do:** leave the owner's nearest capital when the project starts, walk straight to it, and go round the corners of the tile, one every 3 minutes. Afterwards they go to the nearest project of the same owner that has no builder, or home, where they disappear. Without a capital they appear at the site.
 - **They move in game time**, so they keep up with a faster clock and stand still during a pause. Because the walk begins at the start of the project, a player who logs in later finds them already at work.
 - They are hidden below 50% zoom, where they would be specks.
-- **Projects** show their progress, or when a builder will be free, in the building panel and the buildings tab. Both that tab and the build menu say how many builders are at work. On the map, a blue bar shows the progress of repairs.
+- **Projects** show their progress, or when a builder will be free, on the building's card and in the Buildings section. The top bar and the Build section say how many builders are at work. On the map, a blue bar shows the progress of repairs.
 
 ## 17.15 Trading, farming and battle depth (Milestone 8)
 
-- **Trade panel** in the side navigation, with a badge for offers that wait for an answer: incoming offers (with a choice of where units come from and go to), own open offers, the last closed ones, and a form for a new offer.
-- A house shows its people and whether they are fed; the build menu says what a building needs and what cover or fire it gives.
-- The army panel has the stance, supplies and wounds of an army, and a bombard order for artillery. The battle panel lists the conditions of the last round.
+- **Trade** section, with a badge for offers that wait for an answer: incoming offers (with a choice of where units come from and go to), own open offers, the last closed ones, and a form for a new offer.
+- A house shows its people and whether they are fed; the Build section says what a building needs and what cover or fire it gives.
+- The army card has the stance, supplies and wounds of an army, and a bombard order for artillery. The battle card lists the conditions of the last round.
 - Enemy compositions, supplies and stances are not sent to the client.
 
 ## 17.16 Logistics and the market (2026-12-31)
 
-- **Logistics panel** in the side navigation: every warehouse with what is in it, and own convoys with their load and time left.
-- **Warehouse panel:** contents, room, name, the two switches, and forms to send goods out or bring them in. Each destination says whether it takes a convoy and how long.
+- **Stores** section: every warehouse with what is in it, shipping between them, and own convoys with their load and time left (17.18).
+- **Warehouse card:** contents, room, name, the two switches, and Ship and Fill, which open the shipping tab with this warehouse on one side.
 - **The warehouse's circle** is drawn only while it is selected.
-- **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army panel has the switch for raiding whatever comes close.
-- **Market panel:** prices, stock and holdings, and an order form that lists every store with what it has. The client works out the total with the same rules as the server.
-- **Trade panel:** open listings of other players, "Anyone" as the recipient, and the store on each side.
+- **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army card has the switch for raiding whatever comes close.
+- **Market tab:** prices, stock and holdings, and an order form that lists every store with what it has. The client works out the total with the same rules as the server.
+- **Trade offers:** open listings of other players, "Anyone" as the recipient, and the store on each side.
 - **Tags in recipes** show as the picture of their first member with the name of the tag; the tooltip lists what counts.
 
 ## 17.17 Abilities of buildings (2026-12-31)
 
-- **Abilities describe themselves** (`game/abilities.ts`): the build menu and the building panel derive their lines from the definition, so a new building with a new mixture of abilities needs no work in the client except a picture.
+- **Abilities describe themselves** (`game/abilities.ts`): the Build section and the building card derive their lines from the definition, so a new building with a new mixture of abilities needs no work in the client except a picture.
 - **A building lists the help it gets**, such as "+25% production (Apiary)", but only help that makes a difference to it. Durations and rates include it.
 - **The circle of a selected building** shows how far its ability reaches.
-- **What a radio tower hears** appears in the panels of foreign armies, garrisons and convoys, and says where it comes from.
+- **What a radio tower hears** appears on the cards of foreign armies, garrisons and convoys, and says where it comes from.
 - The museum has forms to put trophies on display and to take them back.
+
+## 17.18 Interface overhaul (2027-01-01)
+
+The whole interface was redesigned at the owner's request, first of all inventories, logistics and army management, and for phones. The reasons per feature are in [ui-plan.md](ui-plan.md). No rule, route or event of the server changed. This section describes the frame that everything in 17.8 to 17.17 now stands in.
+
+### Principles
+
+1. **The map stays usable.** Whatever has to be chosen on the map takes the panels away and leaves one banner, which says what a click will do.
+2. **One anatomy.** Whatever is selected has the same card (`ui/Card.tsx`): picture, name, status, a row of orders, then details. Every section is the same window with tabs (`ui/Window.tsx`).
+3. **Things are slots.** Goods, units and trophies are the same square with a number (`ui/Slot.tsx`): press to choose an amount, double-click or drag to move all of it.
+4. **Act where you look.** A list has the obvious order in its row, such as Collect, Repair or March.
+5. **Rules on request.** Explanations are behind an "i". Numbers that matter to the decision stay in sight.
+6. **Dragging is never the only way.** Everything that can be dragged can also be pressed, and reached with the keyboard.
+
+### Sections
+
+Six, with the keys 1 to 6, instead of a menu for every subsystem:
+
+| Section | Holds |
+|---|---|
+| Build | Every building by purpose, with cost and time. Those that cannot be built say why |
+| Buildings | Every own building and what it is doing. Damaged, full and idle ones first, counted in a badge |
+| Stores | Goods by store, Ship, Convoys, Trophies, History |
+| Army | Armies and garrisons, unit statistics, battles |
+| Research | A tree that is laid out from the prerequisites (`game/techTree.ts`); a grouped list on small screens |
+| Trade | Market, Offers, New offer (a table with two sides), Past |
+
+### Layouts
+
+`state/useLayout.ts` and `styles/layout.css` share one media query.
+
+- **Large screens:** a rail on the left, the window beside it, and the card of what is selected at the right. With nothing selected, the right side has the **overview**: what needs the player, armies, and what is under way. A wide window and a card stand side by side from 1360 px; below that, opening one puts the other away.
+- **Compact** (up to 640 px wide, or up to 1023 px if the screen is higher than 520 px): the sections are a bar at the thumb, windows cover the map, and the card is a **sheet** at the bottom. The sheet first shows only name, status and orders; it is pulled or tapped open for the rest.
+- **Phones on their side** are wide but low. They keep the arrangement of large screens, with narrow bars.
+- **Insets** (`state/useInsets.ts`): the panels tell the map how much of each edge they cover, so that "show on the map" puts things in the middle of what is left, and the map moves only if something is hidden.
+
+### Orders on the map
+
+- March, a drag from the army to the target, or a right-click with an army selected.
+- The target decides the order (`orderFor`), and the banner says which it is, how far, how long, and for a siege how long that takes (`previewOrder`).
+- **A mouse click gives the order at once,** because the preview followed the pointer. **A finger cannot hover, so a tap only sets the target** and a button gives the order. A drag, and a battle where the side is still open, are confirmed as well.
+- From the other end, "Attack", "Raid", "Pursue" and "Join" on a target list the own armies, soonest first (`MissionDialog`).
+
+### Building
+
+- **The building comes first, then the tile.** While choosing, everything that is not possible is dark, and the deposits show by themselves. A tile that is refused says why. The browser checks each tile with the engine's `validatePlacement`; the server decides.
+- Tile first still works: the card of an empty tile offers what can stand on it.
+- Deposits are hidden otherwise. A map button shows them for prospecting.
+- A player without buildings sees one banner: found your capital.
+
+### Stores and shipping
+
+- Goods of all stores together, or of one. The details of a good say where it is, what it is used for and how fast it comes in.
+- **Ship** has the store of departure on one side and the shipment on the other. The footer says whether the goods are carried over at once or take a convoy, how long it takes, and whether there is room.
+- The deploy, split, merge and station forms became one dialog with a row per kind of unit (`TroopsDialog`).
+
+### Look
+
+Ink-blue slate and brass, so that the interface stands apart from the green and sand of the map. All colours are variables in `styles/theme.css`. Fonts are those of the system, with a narrow DIN-like one for headings and numbers. No dependency was added.
+
+### Keys
+
+1 to 6 open the sections, M chooses where the selected army goes, Enter confirms what was chosen on the map, and Escape goes one step back: out of a choice, then the window, then the selection.
 
 # 18. Database design
 
@@ -4491,6 +4540,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 17.1, 17.7 to 17.17, 17.18 (new), 3.3 | New interface: six sections, cards and sheets, slots with dragging, orders and placement on an uncovered map, and a layout for phones (owner's request, design by Claude). Client only. |
 | 2026-12-31 | After M8 | 7.2, 7.6, 7.7, 9.7, 11.1, 18.12 | Ten new buildings and nine research projects; auras, upkeep, limits and tags on buildings (owner's request, design by Claude). |
 | 2026-12-31 | After M8 | 8.10 to 8.12, 14.7, 20.3 | Railways, tolls on convoys, and museums that earn coins with trophies. |
 | 2026-12-31 | After M8 | 12.1, 12.7, 14.13, 17.17, 20.12, 21 | Radio towers, decoys, hospitals and scrapyards; how the client describes abilities. |

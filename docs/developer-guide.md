@@ -151,7 +151,7 @@ There is **no build step** between packages. They export TypeScript source direc
 | See what happens when resources move                 | [assets/ledger.ts](../apps/server/src/assets/ledger.ts)                                                              |
 | See how trading works                                | [apps/server/src/trade/](../apps/server/src/trade)                                                                   |
 | Add something that happens later                     | [scheduler/](../apps/server/src/scheduler)                                                                           |
-| Change a panel or button                             | [apps/client/src/components/](../apps/client/src/components)                                                         |
+| Change a panel or button                             | [cards/](../apps/client/src/cards), [windows/](../apps/client/src/windows), then [ui/](../apps/client/src/ui) for the pieces |
 | Change how the map is drawn                          | [scenes/WorldScene.ts](../apps/client/src/game/scenes/WorldScene.ts)                                                 |
 | Replace art                                          | [apps/client/public/assets/](../apps/client/public/assets) and its `manifest.json`                                   |
 | Understand _why_ something is the way it is          | [specification.md](specification.md), starting from the edit log in section 30                                       |
@@ -1117,7 +1117,12 @@ All go from server to client. The contents are defined in [socket.ts](../apps/sh
 apps/client/src/
   main.tsx, App.tsx   Startup; chooses the login or game screen
   screens/            AuthScreen, GameScreen
-  components/         Panels, menus and other pieces of interface
+  ui/                 Building blocks without game knowledge: Window, Card, Slot, Quantity, dragging, icons
+  hud/                What is always there: top bar, sections, map buttons, overview, banner
+  cards/              What is selected on the map: tile, building, army, convoy, battle
+  windows/            The six sections and their tabs
+  dialogs/            Moving units, and choosing an army for a target
+  components/         Pieces with game knowledge that several of these share
   state/              Hooks that load and hold data
   api/                One function per server route
   sockets/            The live connection
@@ -1128,18 +1133,20 @@ apps/client/src/
     bridge.ts         Connects React and Phaser
     definitions.ts    Names and rules, from the shared definitions
     format.ts         Durations, amounts and dates as text
-  styles.css          All styles; colours are variables at the top
+  styles/             theme.css (colours, fonts), controls.css, layout.css (where things are), panels.css
 ```
 
-| Component                                                                                                                                  | Shows                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| [GameScreen.tsx](../apps/client/src/screens/GameScreen.tsx)                                                                                | The whole game screen. Start here           |
-| [TilePanel.tsx](../apps/client/src/components/TilePanel.tsx)                                                                               | The selected tile                           |
-| [BuildMenu.tsx](../apps/client/src/components/BuildMenu.tsx)                                                                               | What can be built, and why not              |
-| [BuildingDetails.tsx](../apps/client/src/components/BuildingDetails.tsx)                                                                   | A building's progress, contents and buttons |
-| [BuildingsPanel.tsx](../apps/client/src/components/BuildingsPanel.tsx), [EconomyPanel.tsx](../apps/client/src/components/EconomyPanel.tsx) | The panels on the left                      |
-| [GameClockDisplay.tsx](../apps/client/src/components/GameClockDisplay.tsx)                                                                 | Game time, and the admin speed control      |
-| [SideNav.tsx](../apps/client/src/components/SideNav.tsx)                                                                                   | The main menu                               |
+| File                                                                | Shows                                                          |
+| ------------------------------------------------------------------- | -------------------------------------------------------------- |
+| [GameScreen.tsx](../apps/client/src/screens/GameScreen.tsx)         | The whole game screen. Start here                              |
+| [SectionWindow.tsx](../apps/client/src/windows/SectionWindow.tsx)   | Which window and tab is open                                   |
+| [SelectionCard.tsx](../apps/client/src/cards/SelectionCard.tsx)     | Which card belongs to what is selected                         |
+| [BuildingCard.tsx](../apps/client/src/cards/BuildingCard.tsx)       | A building's progress, contents and orders                     |
+| [BuildWindow.tsx](../apps/client/src/windows/BuildWindow.tsx)       | What can be built, and why not                                 |
+| [ModeBanner.tsx](../apps/client/src/hud/ModeBanner.tsx)             | What the player is choosing on the map: a target, or a place   |
+| [layout.css](../apps/client/src/styles/layout.css)                  | Where everything stands, on large screens and on phones        |
+
+Why it is arranged like this is in [spec 17.18](specification.md#1718-interface-overhaul-2027-01-01).
 
 ### 10.2 State
 
@@ -1152,8 +1159,12 @@ There is no state library, only a few hooks:
 | `useGame()`          | Balances, buildings, clock and messages, plus `build`, `collect`, `collectAll` |
 | `useGameTime(clock)` | The current game time, updated about once a second                             |
 | `useCommand()`       | `busy` and `error` for a button that calls the server                          |
+| `usePlay()`          | What `useGame` returned, with the clock, the map and the player's id           |
+| `useNow()`           | The current game time, for anything that counts down                           |
+| `useAct()`           | Like `useCommand()`, but an error appears as a message at the edge             |
+| `useUi()`            | Which section, selection, dialog or map mode is open, and functions to change it |
 
-`useGame` is called once, in `GameScreen`, and passed down as the `game` prop. It works like this:
+`useGame` is called once, in `GameScreen`. Components get it from `usePlay()`. It works like this:
 
 ```mermaid
 flowchart LR
@@ -1168,14 +1179,15 @@ flowchart LR
 A typical button:
 
 ```tsx
-function CollectButton({ id, game }: { id: string; game: GameState }) {
+function CollectButton({ id }: { id: string }) {
+  const { game } = usePlay();
   const { busy, error, run } = useCommand();
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => run(() => game.collect(id))}>
+      <button type="button" className="btn" disabled={busy} onClick={() => run(() => game.collect(id))}>
         Collect
       </button>
-      {error && <p className="form-error">{error}</p>}
+      <Failure message={error} />
     </>
   );
 }
@@ -1183,7 +1195,7 @@ function CollectButton({ id, game }: { id: string; game: GameState }) {
 
 The error text comes from the server's `AppError`, which is why those messages should be written for players.
 
-Moving numbers, such as a filling mine, are calculated in the browser with the engine's own `accrueProduction`. See `estimateAvailable` in `BuildingDetails.tsx`.
+Moving numbers, such as a filling mine, are calculated in the browser with the engine's own `accrueProduction`. See `contentsNow` in `game/contents.ts`.
 
 ### 10.3 The map (Phaser)
 
@@ -1192,7 +1204,7 @@ Moving numbers, such as a filling mine, are calculated in the browser with the e
 | Layer                                  | Drawn by                    |
 | -------------------------------------- | --------------------------- |
 | Terrain                                | `createTerrain`             |
-| Resource icons (hidden below 50% zoom) | `createResources`           |
+| Resource icons (only when asked for)   | `createResources`           |
 | Capital circles                        | `drawRegions`               |
 | Building sprites                       | `drawBuildings`             |
 | Owner flags, progress bars             | `drawFlags`, `drawProgress` |
@@ -1208,8 +1220,8 @@ React and Phaser never call each other. They exchange typed events through [brid
 
 | Direction      | Events                                                                                             |
 | -------------- | -------------------------------------------------------------------------------------------------- |
-| Phaser → React | `tile.hovered`, `tile.selected`, `camera.zoomed`                                                   |
-| React → Phaser | `view.showResources`, `view.buildings`, `view.clock`, `view.zoomStep`, `view.reset`, `view.select` |
+| Phaser → React | `tile.hovered`, `tile.selected`, `army.selected`, `order.aimed`, `order.targeted`, `place.chosen`, … |
+| React → Phaser | `view.buildings`, `view.armies`, `view.mode`, `view.insets`, `view.select`, `view.focus`, … |
 
 ```ts
 // React: move the map to a tile and select it
@@ -1220,6 +1232,8 @@ this.bridge.on('view.select', (tile) => {
   /* ... */
 });
 ```
+
+`view.mode` tells the map what a click means: selecting, giving an army an order, or placing a building.
 
 Events that describe a _state_, such as `view.buildings`, are remembered and replayed to new listeners. It does not matter which side starts first. If you add one, list it in `STATE_EVENTS`.
 
