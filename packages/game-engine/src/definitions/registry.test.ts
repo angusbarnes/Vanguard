@@ -10,6 +10,7 @@ import {
   RECIPE_DEFINITIONS,
   RESEARCH_DEFINITIONS,
   RESOURCE_DEFINITIONS,
+  TAG_DEFINITIONS,
   TERRAIN_DEFINITIONS,
   TROPHY_DEFINITIONS,
   UNIT_DEFINITIONS,
@@ -25,6 +26,7 @@ const base = {
   resources: RESOURCE_DEFINITIONS,
   abundanceGrades: ABUNDANCE_GRADE_DEFINITIONS,
   items: ITEM_DEFINITIONS,
+  tags: TAG_DEFINITIONS,
   units: UNIT_DEFINITIONS,
   buildings: BUILDING_DEFINITIONS,
   recipes: RECIPE_DEFINITIONS,
@@ -40,7 +42,7 @@ describe('definition registry', () => {
   it('loads the shipped definitions', () => {
     const registry = loadDefaultDefinitions();
     expect(registry.terrain.size).toBe(6);
-    expect(registry.resources.size).toBe(6);
+    expect(registry.resources.size).toBe(11);
     expect(registry.terrain.get('water')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('mountains')?.constructionPolicy).toBe('restricted');
     expect(registry.terrain.get('forest')?.naturalResources).toContain('wood');

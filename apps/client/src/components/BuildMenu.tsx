@@ -118,7 +118,7 @@ function BuildOption({
   const { busy, error, run } = useCommand();
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const deposit = options.find((d) => depositKey(d) === chosenKey) ?? options[0] ?? null;
-  const profile = productionProfile(definitions, definition, deposit);
+  const profile = productionProfile(definitions, definition, { deposit });
   const free = game.freeConstructions.includes(definition.id);
   const { cost, durationMinutes } = definition.construction;
   const affordable = free || Object.entries(cost).every(([id, n]) => (game.balances[id] ?? 0) >= n);
@@ -205,6 +205,6 @@ function BuildOption({
 const bestFirst = <T extends PositionedDeposit>(definition: BuildingDefinition, deposits: T[]) =>
   [...deposits].sort(
     (a, b) =>
-      (productionProfile(definitions, definition, b)?.ratePerHour ?? 0) -
-      (productionProfile(definitions, definition, a)?.ratePerHour ?? 0),
+      (productionProfile(definitions, definition, { deposit: b })?.ratePerHour ?? 0) -
+      (productionProfile(definitions, definition, { deposit: a })?.ratePerHour ?? 0),
   );

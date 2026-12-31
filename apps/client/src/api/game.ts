@@ -10,7 +10,7 @@ import type {
   PlayerAssetsResponse,
   Preferences,
   ResearchResponse,
-  SetDefensiveResponse,
+  OwnedBuildingResponse,
   StartJobRequest,
   StartResearchResponse,
   TransactionsResponse,
@@ -52,7 +52,9 @@ export const repairBuilding = (buildingId: string) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/repair`);
 
 export const setDefensive = (buildingId: string, defensive: boolean) =>
-  apiRequest<SetDefensiveResponse>('POST', `/api/buildings/${buildingId}/defensive`, { defensive });
+  apiRequest<OwnedBuildingResponse>('POST', `/api/buildings/${buildingId}/defensive`, {
+    defensive,
+  });
 
 export const transferUnits = (buildingId: string, request: TransferUnitsRequest) =>
   apiRequest<TransferUnitsResponse>('POST', `/api/buildings/${buildingId}/transfer-units`, request);

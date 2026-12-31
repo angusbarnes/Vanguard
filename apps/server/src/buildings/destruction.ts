@@ -52,8 +52,7 @@ export async function destroyBuilding(
   }
 
   // What it had produced before the damage is part of the contents.
-  const produced = productionAt(ctx.definitions, building, state, by.at);
-  const output = produced ? { [produced.profile.assetId]: produced.produced } : {};
+  const output = productionAt(ctx.definitions, building, state, by.at)?.made ?? {};
   const contents = { ...state.inventory };
   for (const [id, n] of Object.entries(output)) contents[id] = (contents[id] ?? 0) + n;
   const goods = by.loot ? spoilsOf(ctx.definitions, contents).goods : {};

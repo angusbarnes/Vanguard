@@ -64,6 +64,8 @@ export const buildings = pgTable(
     destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),
     /** The units inside attack enemies who come close (spec 16.4). */
     defensive: boolean('defensive').notNull().default(false),
+    /** What it grows, if its owner can choose (spec 8.7). Null until they have. */
+    cropId: text('crop_id'),
     /** What it makes over and over, in a building that works continuously (spec 11.2). */
     continuousRecipeId: text('continuous_recipe_id'),
     status: buildingStatusEnum('status').notNull(),

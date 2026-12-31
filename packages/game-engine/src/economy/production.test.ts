@@ -10,21 +10,23 @@ const base = { ratePerHour: 10, capacity: 120, stored: 0, lastProductionAt: 0 };
 describe('production profile', () => {
   it('multiplies the base rate by abundance and efficiency; storage is 12 hours', () => {
     const iron = { resourceId: 'iron', abundanceGradeId: 'moderate' };
-    expect(productionProfile(registry, mine, iron)).toEqual({
+    expect(productionProfile(registry, mine, { deposit: iron })).toEqual({
       assetId: 'iron',
       ratePerHour: 10,
       capacity: 120,
     });
     const richGold = { resourceId: 'gold', abundanceGradeId: 'rich' };
-    expect(productionProfile(registry, mine, richGold)).toMatchObject({
+    expect(productionProfile(registry, mine, { deposit: richGold })).toMatchObject({
       ratePerHour: 4.5,
       capacity: 54,
     });
-    expect(productionProfile(registry, mine, iron, 1.2)?.ratePerHour).toBe(12);
+    expect(productionProfile(registry, mine, { deposit: iron }, 1.2)?.ratePerHour).toBe(12);
   });
 
   it('is null for buildings that do not produce', () => {
-    expect(productionProfile(registry, registry.buildings.get('capital')!, null)).toBeNull();
+    expect(
+      productionProfile(registry, registry.buildings.get('capital')!, { deposit: null }),
+    ).toBeNull();
   });
 });
 
@@ -101,8 +103,9 @@ describe('production across completed research', () => {
     completedAt: Math.round(hours * HOUR_MS),
   });
   const run = (research: ReturnType<typeof improved>[], hours: number, stored = 0, from = 0) =>
-    produce(registry, mine, iron, research, {
+    produce(registry, mine, { deposit: iron }, research, {
       stored,
+      builtAt: 0,
       lastProductionAt: from,
       now: Math.round(hours * HOUR_MS),
     })!;
@@ -111,6 +114,7 @@ describe('production across completed research', () => {
     expect(run([], 3.5)).toEqual({
       profile: { assetId: 'iron', ratePerHour: 10, capacity: 120 },
       ...accrueProduction({ ...base, now: 3.5 * HOUR_MS }),
+      made: { iron: 35 },
     });
   });
 

@@ -44,6 +44,15 @@ export const terrainDefinitionSchema = z.object({
     .optional(),
 });
 
+/** A category of goods, such as food (spec 9.7). */
+export const tagDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  name: z.string().min(1),
+  description: z.string(),
+});
+
+const tagsSchema = z.array(definitionIdSchema).optional();
+
 export const resourceCategorySchema = z.enum(['mineral', 'organic']);
 
 export const resourceDefinitionSchema = z.object({
@@ -51,6 +60,7 @@ export const resourceDefinitionSchema = z.object({
   name: z.string().min(1),
   description: z.string(),
   category: resourceCategorySchema,
+  tags: tagsSchema,
 });
 
 export const abundanceGradeDefinitionSchema = z.object({
@@ -64,6 +74,17 @@ export const abundanceGradeDefinitionSchema = z.object({
 
 /** Positive whole quantities keyed by asset definition id, e.g. `{ wood: 60, iron: 20 }`. */
 export const assetAmountsSchema = z.record(definitionIdSchema, z.number().int().positive());
+
+/**
+ * Something that is needed: an asset, or with a `#` in front any asset that has
+ * the tag, such as `#food` (spec 9.7).
+ */
+export const needIdSchema = z
+  .string()
+  .regex(/^#?[a-z][a-z0-9_]*$/, 'Use a definition id, or # and the id of a tag');
+
+/** Positive whole quantities of what is needed, e.g. `{ eggs: 5, '#animal_feed': 2 }`. */
+export const needsSchema = z.record(needIdSchema, z.number().int().positive());
 
 export const buildingDefinitionSchema = z.object({
   id: definitionIdSchema,
@@ -99,10 +120,18 @@ export const buildingDefinitionSchema = z.object({
   }),
   production: z
     .object({
-      /** Units per game hour by resource, before abundance and efficiency multipliers. */
+      /**
+       * Units per game hour by resource, before abundance and efficiency multipliers.
+       * A building that works a deposit puts out what that holds. For any other, its
+       * owner chooses one of these; the first until they do.
+       */
       baseRatePerHour: z.record(definitionIdSchema, z.number().positive()),
       /** Storage capacity, expressed as hours of production (spec 8.2). */
       storageHours: z.number().positive(),
+      /** A harvest on top, every so many calendar months since it was built (spec 8.7). */
+      seasonal: z
+        .object({ everyMonths: z.number().int().positive(), yields: assetAmountsSchema })
+        .optional(),
     })
     .nullable(),
   /**
@@ -184,6 +213,7 @@ export const itemDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
   description: z.string(),
+  tags: tagsSchema,
 });
 
 /** A kind of trophy: a unique asset awarded for winning a battle. */
@@ -251,7 +281,7 @@ export const recipeDefinitionSchema = z.object({
   name: z.string().min(1),
   /** Building types that can carry out this recipe. */
   madeAt: z.array(definitionIdSchema).min(1),
-  inputs: assetAmountsSchema,
+  inputs: needsSchema,
   outputs: assetAmountsSchema,
   /** Game minutes. */
   durationMinutes: z.number().int().positive(),
@@ -414,8 +444,8 @@ export const gameConfigSchema = z.object({
   repairCostPercent: z.number().nonnegative(),
   /** People and their food (spec 7.5). All amounts are per house and game hour. */
   population: z.object({
-    /** The resource that people eat. */
-    foodResource: definitionIdSchema,
+    /** What people eat: a tag, or one asset. */
+    eats: needIdSchema,
     growthPerHour: z.number().int().positive(),
     declinePerHour: z.number().int().positive(),
     /** How many people one unit of food feeds for an hour. */
@@ -423,6 +453,8 @@ export const gameConfigSchema = z.object({
   }),
 });
 
+export type TagDefinition = z.infer<typeof tagDefinitionSchema>;
+export type Needs = z.infer<typeof needsSchema>;
 export type AssetAmounts = z.infer<typeof assetAmountsSchema>;
 export type BuildingDefinition = z.infer<typeof buildingDefinitionSchema>;
 export type ItemDefinition = z.infer<typeof itemDefinitionSchema>;

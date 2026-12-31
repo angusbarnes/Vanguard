@@ -1,4 +1,10 @@
-import { isWithinRadius, recipesFor, yieldsGoods, type GameClock } from '@vanguard/game-engine';
+import {
+  amountMeeting,
+  isWithinRadius,
+  recipesFor,
+  yieldsGoods,
+  type GameClock,
+} from '@vanguard/game-engine';
 import {
   MAX_BUILDING_NAME_LENGTH,
   type OwnedBuilding,
@@ -154,7 +160,7 @@ function Homes({
   game: GameState;
 }) {
   const { people, foodPerHour } = populationSummary(game.ownBuildings);
-  const stored = game.balances[definitions.config.population.foodResource] ?? 0;
+  const stored = amountMeeting(definitions, definitions.config.population.eats, game.balances);
   return (
     <div>
       <p>

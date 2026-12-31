@@ -11,17 +11,31 @@ export interface ProductionProfile {
   capacity: number;
 }
 
+/** What decides which resource a building puts out. */
+export interface ProductionSite {
+  deposit: { resourceId: string; abundanceGradeId: string } | null;
+  /** Chosen by the owner, for a building that works no deposit. */
+  crop?: string | null;
+}
+
+/** What the owner of a building can have it produce. Empty if there is no choice. */
+export function cropsOf({ placement, production }: BuildingDefinition): string[] {
+  const crops = placement.deposit ? [] : Object.keys(production?.baseRatePerHour ?? {});
+  return crops.length > 1 ? crops : [];
+}
+
 /**
  * The resource a building puts out: that of the deposit it works, or the one
- * it grows by itself. Null if it produces nothing.
+ * its owner has chosen. Null if it produces nothing.
  */
 export function producedResource(
-  definition: BuildingDefinition,
-  deposit: { resourceId: string } | null,
+  { placement, production }: BuildingDefinition,
+  { deposit, crop }: ProductionSite,
 ): string | null {
-  if (!definition.production) return null;
-  if (definition.placement.deposit) return deposit?.resourceId ?? null;
-  return Object.keys(definition.production.baseRatePerHour)[0] ?? null;
+  if (!production) return null;
+  if (placement.deposit) return deposit?.resourceId ?? null;
+  const possible = Object.keys(production.baseRatePerHour);
+  return possible.find((id) => id === crop) ?? possible[0] ?? null;
 }
 
 /**
@@ -31,14 +45,14 @@ export function producedResource(
 export function productionProfile(
   registry: DefinitionRegistry,
   definition: BuildingDefinition,
-  deposit: { resourceId: string; abundanceGradeId: string } | null,
+  site: ProductionSite,
   efficiency = 1,
 ): ProductionProfile | null {
-  const assetId = producedResource(definition, deposit);
+  const assetId = producedResource(definition, site);
   if (!definition.production || assetId === null) return null;
   const baseRate = definition.production.baseRatePerHour[assetId];
   const abundance = definition.placement.deposit
-    ? registry.abundanceGrades.get(deposit?.abundanceGradeId ?? '')?.productionMultiplier
+    ? registry.abundanceGrades.get(site.deposit?.abundanceGradeId ?? '')?.productionMultiplier
     : 1;
   if (baseRate === undefined || abundance === undefined) return null;
   const ratePerHour = Math.round(baseRate * abundance * efficiency * 1000) / 1000;
@@ -97,7 +111,50 @@ export function storageFullAt(input: Omit<AccrualInput, 'now'>): number | null {
   return input.lastProductionAt + Number((space * MILLI_UNIT_HOURS + rate - 1n) / rate);
 }
 
+/** The same day of the month, or the last one if that month is shorter. */
+function addMonths(time: number, months: number): number {
+  const from = new Date(time);
+  const to = new Date(time);
+  to.setUTCDate(1);
+  to.setUTCMonth(to.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() + 1, 0)).getUTCDate();
+  to.setUTCDate(Math.min(from.getUTCDate(), lastDay));
+  return to.getTime();
+}
+
+/** When a building has its next seasonal harvest after `now` (spec 8.7); null if it never does. */
+export function nextHarvest(
+  { production }: BuildingDefinition,
+  builtAt: number,
+  now: number,
+): number | null {
+  const every = production?.seasonal?.everyMonths;
+  if (!every) return null;
+  let n = 1;
+  while (addMonths(builtAt, n * every) <= now) n++;
+  return addMonths(builtAt, n * every);
+}
+
+/** The seasonal harvests after `from`, up to and including `until`. */
+function harvestBetween(
+  definition: BuildingDefinition,
+  builtAt: number,
+  from: number,
+  until: number,
+): Record<string, number> {
+  let harvests = 0;
+  let next = nextHarvest(definition, builtAt, from);
+  while (next !== null && next <= until) {
+    harvests++;
+    next = nextHarvest(definition, builtAt, next);
+  }
+  const yields = harvests > 0 ? (definition.production?.seasonal?.yields ?? {}) : {};
+  return Object.fromEntries(Object.entries(yields).map(([id, n]) => [id, n * harvests]));
+}
+
 export interface ProductionState extends Accrual {
+  /** Everything new since the last time, seasonal harvests included. */
+  made: Record<string, number>;
   /** Rate and capacity that apply at `now`. */
   profile: ProductionProfile;
 }
@@ -111,26 +168,30 @@ export interface ProductionState extends Accrual {
  * whenever one is next looked at, the old rate still counts for the time
  * before. An unfinished unit carries over a change as time, so a change of
  * rate can shift the total by less than one unit.
+ *
+ * Seasonal harvests come on top, whether or not there is storage left. They are
+ * counted up to the same `lastProductionAt`, so that each one counts once.
  */
 export function produce(
   registry: DefinitionRegistry,
   definition: BuildingDefinition,
-  deposit: { resourceId: string; abundanceGradeId: string } | null,
+  site: ProductionSite,
   research: readonly CompletedResearch[],
-  state: { stored: number; lastProductionAt: number; now: number },
+  /** `builtAt` is when construction was completed; harvests are counted from there. */
+  state: { stored: number; builtAt: number; lastProductionAt: number; now: number },
 ): ProductionState | null {
-  const assetId = producedResource(definition, deposit);
+  const assetId = producedResource(definition, site);
   const profileAt = (time: number) =>
     assetId === null
       ? null
       : productionProfile(
           registry,
           definition,
-          deposit,
+          site,
           1 + productionBonusAt(registry, research, assetId, time) / 100,
         );
   const profile = profileAt(state.now);
-  if (!profile) return null;
+  if (!profile || assetId === null) return null;
 
   const changes = research
     .map((r) => r.completedAt)
@@ -156,5 +217,16 @@ export function produce(
     }
     from = until;
   }
-  return { profile, produced, lastProductionAt };
+  const harvest = harvestBetween(
+    definition,
+    state.builtAt,
+    state.lastProductionAt,
+    lastProductionAt,
+  );
+  const made = Object.fromEntries(
+    Object.entries({ ...harvest, [assetId]: produced + (harvest[assetId] ?? 0) }).filter(
+      ([, n]) => n > 0,
+    ),
+  );
+  return { profile, produced, made, lastProductionAt };
 }

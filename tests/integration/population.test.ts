@@ -57,7 +57,7 @@ async function pass(hours: number) {
 const own = async () => (await alice.buildings()).buildings;
 const find = async (id: string): Promise<OwnedBuilding> => (await own()).find((b) => b.id === id)!;
 const people = async () => (await own()).reduce((sum, b) => sum + b.population, 0);
-const food = async () => (await alice.balances()).food ?? 0;
+const food = async () => (await alice.balances()).potatoes ?? 0;
 
 /** A capital, a farm too far from it to be collected, and two houses. */
 async function settle() {
@@ -85,11 +85,11 @@ it('fills houses that are fed from the farm store, and then from the inventory',
   await pass(1);
   expect(await people()).toBe(20);
   // 20 grown, 2 eaten.
-  expect((await find(farm)).contents.food).toBe(18);
+  expect((await find(farm)).contents.potatoes).toBe(18);
 
   for (let hour = 2; hour <= 5; hour++) await pass(1);
   expect(await people()).toBe(100);
-  expect((await find(farm)).contents.food).toBe(70);
+  expect((await find(farm)).contents.potatoes).toBe(70);
   expect(await food()).toBe(0);
 
   expect((await alice.request('POST', `/api/buildings/${farm}/collect`, {})).statusCode).toBe(200);
@@ -119,7 +119,7 @@ it("gives a builder for every 100 people with a hut, and takes it away when they
 
   // Without the farm and its stores, the people leave.
   expect((await alice.request('POST', `/api/buildings/${farm}/collect`, {})).statusCode).toBe(200);
-  await adjust({ food: -(await food()) });
+  await adjust({ potatoes: -(await food()) });
   await t.ctx.db
     .update(buildings)
     .set({ damagedAt: t.clock.now(), health: 50 })

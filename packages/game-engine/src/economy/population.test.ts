@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadDefaultDefinitions } from '../definitions/defaults';
 import { unmetRequirement } from '../buildings/requirements';
-import { produce, productionProfile } from './production';
+import { nextHarvest, produce, productionProfile } from './production';
 import { feedHouseholds, foodDemand, type Household } from './population';
 
 const registry = loadDefaultDefinitions();
@@ -14,9 +14,19 @@ const house = (id: string, population: number, damaged = false): Household => ({
   damaged,
 });
 
+/** One pot of food for all houses. */
+const potOf = (food: number) => {
+  let left = food;
+  return (_: Household, wanted: number) => {
+    const eaten = Math.min(wanted, left);
+    left -= eaten;
+    return eaten;
+  };
+};
+
 /** People in each house after eating. */
 const after = (houses: Household[], food: number) => [
-  ...feedHouseholds(rules, houses, food).people.values(),
+  ...feedHouseholds(rules, houses, potOf(food)).people.values(),
 ];
 
 describe('people and their food', () => {
@@ -24,7 +34,7 @@ describe('people and their food', () => {
     expect(after([house('a', 0)], 100)).toEqual([10]);
     expect(after([house('a', 45)], 100)).toEqual([50]);
     expect(foodDemand(rules, [house('a', 0), house('b', 45), house('c', 50)])).toBe(1 + 5 + 5);
-    expect(feedHouseholds(rules, [house('a', 50)], 100).eaten).toBe(5);
+    expect(feedHouseholds(rules, [house('a', 50)], potOf(100)).eaten).toBe(5);
   });
 
   it('leave a starving house, ten at a time', () => {
@@ -35,7 +45,7 @@ describe('people and their food', () => {
   });
 
   it('serve the first houses first when there is not enough', () => {
-    const meal = feedHouseholds(rules, [house('old', 50), house('new', 50)], 7);
+    const meal = feedHouseholds(rules, [house('old', 50), house('new', 50)], potOf(7));
     expect([...meal.people.values()]).toEqual([50, 40]);
     expect(meal.eaten).toBe(7);
   });
@@ -49,18 +59,37 @@ describe('people and their food', () => {
 describe('a farm', () => {
   const farm = registry.buildings.get('farm')!;
 
-  it('grows food without a deposit', () => {
-    expect(productionProfile(registry, farm, null)).toEqual({
-      assetId: 'food',
+  it('grows the crop its owner chooses, without a deposit', () => {
+    expect(productionProfile(registry, farm, { deposit: null })).toEqual({
+      assetId: 'potatoes',
       ratePerHour: 20,
       capacity: 240,
     });
-    const grown = produce(registry, farm, null, [], {
+    const site = { deposit: null, crop: 'corn' };
+    const grown = produce(registry, farm, site, [], {
       stored: 0,
+      builtAt: 0,
       lastProductionAt: 0,
       now: 3 * 3_600_000,
     });
-    expect(grown?.produced).toBe(60);
+    expect(grown?.made).toEqual({ corn: 60 });
+  });
+
+  it('has sunflowers every three months, each harvest once', () => {
+    const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
+    const between = (from: string, now: string) =>
+      produce(registry, farm, { deposit: null }, [], {
+        stored: 240,
+        builtAt: at('2030-01-31'),
+        lastProductionAt: at(from),
+        now: at(now),
+      })?.made.sunflowers ?? 0;
+    expect(between('2030-01-31', '2030-04-29')).toBe(0);
+    // There is no 31st of April.
+    expect(between('2030-01-31', '2030-04-30')).toBe(200);
+    expect(between('2030-04-30', '2030-07-30')).toBe(0);
+    expect(between('2030-01-31', '2031-01-31')).toBe(800);
+    expect(nextHarvest(farm, at('2030-01-31'), at('2030-04-30'))).toBe(at('2030-07-31'));
   });
 });
 

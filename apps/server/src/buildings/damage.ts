@@ -24,13 +24,12 @@ import { interruptResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
+import { writeDownProduction } from './production';
 import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
 import {
   loadBuildings,
-  loadBuildingStates,
   loadCurrentJobs,
   loadOwnedBuildings,
-  productionAt,
   toPublicBuilding,
   workedAt,
   type BuildingRecord,
@@ -203,23 +202,13 @@ async function finishRepair(
   const stoppedAt = workedAt(ctx.definitions, building, now);
 
   // What it had produced is written down, because its production restarts now.
-  const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);
-  const production = state && productionAt(ctx.definitions, building, state, now);
-  if (production && production.produced > 0) {
-    await postTransaction(tx, {
-      worldId,
-      type: 'PRODUCTION',
-      actorPlayerId: null,
-      reference: { type: 'building', id: building.id },
-      description: `Produced by ${placeName(ctx, building)} before it was damaged`,
-      gameTime: now,
-      entries: transferEntries(
-        await getSystemAccountId(tx, worldId, 'production'),
-        building.inventoryAccountId,
-        { [production.profile.assetId]: production.produced },
-      ),
-    });
-  }
+  const production = await writeDownProduction(
+    ctx,
+    tx,
+    building,
+    now,
+    `Produced by ${placeName(ctx, building)} before it was damaged`,
+  );
 
   const change = {
     ...NO_REPAIR,

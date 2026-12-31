@@ -104,8 +104,6 @@ function ResourcesTab({ game, clock }: { game: GameState; clock: GameClock }) {
   }
   // What people eat comes off what the farms grow.
   const { foodPerHour } = populationSummary(game.ownBuildings);
-  const food = definitions.config.population.foodResource;
-  if (foodPerHour > 0) income[food] = (income[food] ?? 0) - foodPerHour;
   const section = (title: string, ids: readonly string[]) => (
     <>
       <tr>

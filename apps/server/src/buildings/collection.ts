@@ -77,11 +77,10 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
 
     const production = productionAt(ctx.definitions, building, state, now);
     if (production) {
-      const { assetId } = production.profile;
-      available[assetId] = (available[assetId] ?? 0) + production.produced;
-      entries.push(
-        ...transferEntries(productionAccountId, accountId, { [assetId]: production.produced }),
-      );
+      for (const [assetId, n] of Object.entries(production.made)) {
+        available[assetId] = (available[assetId] ?? 0) + n;
+      }
+      entries.push(...transferEntries(productionAccountId, accountId, production.made));
       if (production.lastProductionAt !== building.lastProductionAt?.getTime()) {
         await tx
           .update(buildings)

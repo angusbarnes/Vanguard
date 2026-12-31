@@ -1,4 +1,4 @@
-import type { AssetAmounts, BuildingDefinition, RecipeDefinition } from '@vanguard/shared';
+import type { AssetAmounts, BuildingDefinition, Needs, RecipeDefinition } from '@vanguard/shared';
 import { MINUTE_MS } from '../clock/game-clock';
 import type { DefinitionRegistry } from '../definitions/registry';
 
@@ -19,8 +19,20 @@ export function yieldsGoods(registry: DefinitionRegistry, definition: BuildingDe
   );
 }
 
+/** Whether a building ever makes one of these goods, by itself or from others. */
+export const yieldsAny = (
+  registry: DefinitionRegistry,
+  definition: BuildingDefinition,
+  assets: readonly string[],
+): boolean =>
+  [
+    ...Object.keys(definition.production?.baseRatePerHour ?? {}),
+    ...Object.keys(definition.production?.seasonal?.yields ?? {}),
+    ...recipesFor(registry, definition.id).flatMap((r) => Object.keys(r.outputs)),
+  ].some((id) => assets.includes(id));
+
 export interface JobTotals {
-  inputs: AssetAmounts;
+  inputs: Needs;
   outputs: AssetAmounts;
   durationMs: number;
 }

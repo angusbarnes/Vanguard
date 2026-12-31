@@ -9,6 +9,7 @@ import {
   recipeDefinitionSchema,
   researchDefinitionSchema,
   resourceDefinitionSchema,
+  tagDefinitionSchema,
   terrainDefinitionSchema,
   trophyDefinitionSchema,
   unitDefinitionSchema,
@@ -22,6 +23,7 @@ import {
   type RecipeDefinition,
   type ResearchDefinition,
   type ResourceDefinition,
+  type TagDefinition,
   type TerrainDefinition,
   type TrophyDefinition,
   type UnitDefinition,
@@ -33,6 +35,7 @@ export interface DefinitionSet {
   resources: readonly ResourceDefinition[];
   abundanceGrades: readonly AbundanceGradeDefinition[];
   items: readonly ItemDefinition[];
+  tags: readonly TagDefinition[];
   units: readonly UnitDefinition[];
   buildings: readonly BuildingDefinition[];
   recipes: readonly RecipeDefinition[];
@@ -45,12 +48,18 @@ export interface DefinitionSet {
   config: GameConfig;
 }
 
+/** A category of goods, with the ids of those in it, in the order of their definitions. */
+export interface Tag extends TagDefinition {
+  members: readonly string[];
+}
+
 /** Validated, indexed definitions. Rules look definitions up here by id. */
 export interface DefinitionRegistry {
   terrain: ReadonlyMap<string, TerrainDefinition>;
   resources: ReadonlyMap<string, ResourceDefinition>;
   abundanceGrades: ReadonlyMap<string, AbundanceGradeDefinition>;
   items: ReadonlyMap<string, ItemDefinition>;
+  tags: ReadonlyMap<string, Tag>;
   units: ReadonlyMap<string, UnitDefinition>;
   buildings: ReadonlyMap<string, BuildingDefinition>;
   recipes: ReadonlyMap<string, RecipeDefinition>;
@@ -116,6 +125,22 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     }
   }
 
+  const goods = [...resources.values(), ...items.values()];
+  const tags = new Map<string, Tag>(
+    [...indexById('tag', set.tags, tagDefinitionSchema, issues).values()].map((t) => [
+      t.id,
+      { ...t, members: goods.filter((g) => g.tags?.includes(t.id)).map((g) => g.id) },
+    ]),
+  );
+  for (const g of goods) {
+    for (const tag of g.tags ?? []) {
+      if (!tags.has(tag)) issues.push(`"${g.id}" has unknown tag "${tag}"`);
+    }
+  }
+  for (const t of tags.values()) {
+    if (t.members.length === 0) issues.push(`tag "${t.id}" is on nothing`);
+  }
+
   const trophies = indexById('trophy', set.trophies, trophyDefinitionSchema, issues);
   if (trophies.size === 0) issues.push('there must be at least one trophy');
 
@@ -152,8 +177,11 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
       if (!buildings.has(id)) issues.push(`${where} references unknown building "${id}"`);
     }
     for (const id of [...Object.keys(r.inputs), ...Object.keys(r.outputs)]) {
-      if (!isFungible(id))
+      if (!isFungible(id) && !isKnownTag(id, tags))
         issues.push(`${where} references unknown resource, item or unit "${id}"`);
+    }
+    for (const id of Object.keys(r.outputs)) {
+      if (isKnownTag(id, tags)) issues.push(`${where} cannot make a tag, "${id}"`);
     }
     // Inputs come from the player's central inventory, which never holds units.
     for (const id of Object.keys(r.inputs)) {
@@ -174,8 +202,10 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   for (const id of Object.keys(set.config.startingGrant)) {
     if (!resources.has(id)) issues.push(`starting grant references unknown resource "${id}"`);
   }
-  const food = set.config.population.foodResource;
-  if (!resources.has(food)) issues.push(`people cannot eat unknown resource "${food}"`);
+  const food = set.config.population.eats;
+  if (!resources.has(food) && !items.has(food) && !isKnownTag(food, tags)) {
+    issues.push(`people cannot eat unknown "${food}"`);
+  }
 
   if (issues.length > 0) {
     throw new DefinitionValidationError(issues);
@@ -186,6 +216,7 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     resources,
     abundanceGrades,
     items,
+    tags,
     units,
     buildings,
     recipes,
@@ -197,6 +228,10 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     config: set.config,
   };
 }
+
+/** Whether this is a tag with its `#`, rather than the id of an asset. */
+const isKnownTag = (id: string, tags: ReadonlyMap<string, Tag>) =>
+  id.startsWith('#') && tags.has(id.slice(1));
 
 function checkBattleNames(names: BattleNames): string[] {
   const parsed = battleNamesSchema.safeParse(names);
@@ -273,18 +308,20 @@ function checkBuilding(
   }
   const worked = b.placement.deposit?.resources ?? [];
   const produced = Object.keys(b.production?.baseRatePerHour ?? {});
-  const amounts = [...Object.keys(b.construction.cost), ...Object.keys(b.incomePerDay ?? {})];
+  const amounts = [b.construction.cost, b.incomePerDay, b.production?.seasonal?.yields].flatMap(
+    (a) => Object.keys(a ?? {}),
+  );
   for (const id of new Set([...worked, ...produced, ...amounts])) {
     if (!resources.has(id)) issues.push(`${where} references unknown resource "${id}"`);
   }
   // What works a deposit puts out whatever that holds, so the lists must agree. What
-  // works none, such as a farm, makes one thing.
+  // works none, such as a farm, makes one of those listed, as its owner chooses.
   if (b.placement.deposit) {
     if ([...worked].sort().join() !== [...produced].sort().join()) {
       issues.push(`${where} must have a production rate for exactly the resources it extracts`);
     }
-  } else if (b.production && produced.length !== 1) {
-    issues.push(`${where} must produce exactly one resource, as it works no deposit`);
+  } else if (b.production && produced.length === 0) {
+    issues.push(`${where} produces nothing`);
   }
   return issues;
 }

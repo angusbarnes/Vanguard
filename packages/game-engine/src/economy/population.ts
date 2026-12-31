@@ -35,6 +35,9 @@ export interface Meal {
   eaten: number;
 }
 
+/** Finds food for a house, up to an amount, and returns how much there was. */
+export type Serve = (house: Household, wanted: number) => number;
+
 /**
  * One hour of eating. Houses are served in the order given, so that a shortage
  * empties the newest ones and leaves the others as they are. A house that gets
@@ -44,19 +47,19 @@ export interface Meal {
 export function feedHouseholds(
   rules: PopulationRules,
   houses: readonly Household[],
-  food: number,
+  serve: Serve,
 ): Meal {
   const people = new Map<string, number>();
-  let left = food;
+  let total = 0;
   for (const house of houses) {
     const target = targetOf(rules, house);
-    const eaten = Math.min(foodFor(rules, target), left);
-    left -= eaten;
+    const eaten = serve(house, foodFor(rules, target));
+    total += eaten;
     const fed = eaten * rules.peoplePerFood;
     people.set(
       house.id,
       fed >= target ? target : Math.max(fed, house.population - rules.declinePerHour, 0),
     );
   }
-  return { people, eaten: food - left };
+  return { people, eaten: total };
 }

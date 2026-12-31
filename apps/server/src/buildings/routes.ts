@@ -5,6 +5,7 @@ import {
   collectRequestSchema,
   constructBuildingRequestSchema,
   nameBuildingRequestSchema,
+  setCropRequestSchema,
   setDefensiveRequestSchema,
   setRecipeRequestSchema,
   startJobRequestSchema,
@@ -16,7 +17,7 @@ import {
   type CollectResponse,
   type ConstructBuildingResponse,
   type NameBuildingResponse,
-  type SetDefensiveResponse,
+  type OwnedBuildingResponse,
   type TransferUnitsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -29,6 +30,7 @@ import { repairBuilding } from './damage';
 import { setDefensive } from './defence';
 import { setRecipe, startJob } from './jobs';
 import { nameBuilding } from './names';
+import { setCrop } from './production';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
 import { transferUnits } from './transfers';
 
@@ -91,11 +93,18 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     return repairBuilding(ctx, await currentWorld(), player.id, id);
   });
 
-  app.post('/api/buildings/:id/defensive', async (request): Promise<SetDefensiveResponse> => {
+  app.post('/api/buildings/:id/defensive', async (request): Promise<OwnedBuildingResponse> => {
     const { player } = requireAuth(request);
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const { defensive } = parseInput(setDefensiveRequestSchema, request.body);
     return { building: await setDefensive(ctx, await currentWorld(), player.id, id, defensive) };
+  });
+
+  app.post('/api/buildings/:id/crop', async (request): Promise<OwnedBuildingResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const { cropId } = parseInput(setCropRequestSchema, request.body);
+    return { building: await setCrop(ctx, await currentWorld(), player.id, id, cropId) };
   });
 
   // Manufacturing and recruitment.

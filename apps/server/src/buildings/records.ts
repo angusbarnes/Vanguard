@@ -96,6 +96,11 @@ export function statusAt(b: BuildingRow, now: number): BuildingStatus {
     : b.status;
 }
 
+/** The oldest first, by when they were finished. */
+export const byAge = (a: BuildingRow, b: BuildingRow): number =>
+  a.constructionCompletesAt.getTime() - b.constructionCompletesAt.getTime() ||
+  a.id.localeCompare(b.id);
+
 /** What only the owner may know about a building, as stored. */
 export interface BuildingState {
   inventory: AssetBalances;
@@ -168,6 +173,8 @@ export async function loadBuildingStates(
   );
 }
 
+const siteOf = (b: BuildingRecord) => ({ deposit: b.deposit, crop: b.cropId });
+
 /** Production of a building up to `now`; null if it does not produce or is unfinished. */
 export function productionAt(
   registry: DefinitionRegistry,
@@ -177,9 +184,11 @@ export function productionAt(
 ): ProductionState | null {
   const definition = registry.buildings.get(b.buildingType);
   if (!definition || statusAt(b, now) !== 'active') return null;
-  const output = producedResource(definition, b.deposit);
-  return produce(registry, definition, b.deposit, research, {
+  const site = siteOf(b);
+  const output = producedResource(definition, site);
+  return produce(registry, definition, site, research, {
     stored: output ? (inventory[output] ?? 0) : 0,
+    builtAt: b.constructionCompletesAt.getTime(),
     lastProductionAt: (b.lastProductionAt ?? b.constructionCompletesAt).getTime(),
     now: workedAt(registry, b, now),
   });
@@ -216,13 +225,13 @@ export function toOwnedBuilding(
   const produced = productionAt(registry, b, state, now);
   // An unfinished building already shows the rate it will have.
   const profile =
-    produced?.profile ?? (definition && productionProfile(registry, definition, b.deposit));
+    produced?.profile ?? (definition && productionProfile(registry, definition, siteOf(b)));
 
   const contents: AssetBalances = { ...state.inventory };
   const add = (id: string, n: number) => {
     if (n > 0) contents[id] = (contents[id] ?? 0) + n;
   };
-  if (produced) add(produced.profile.assetId, produced.produced);
+  if (produced) Object.entries(produced.made).forEach(([id, n]) => add(id, n));
   const { job } = state;
   const jobDue = job !== null && isJobDue(registry, b, job, now);
   if (jobDue) Object.entries(job.outputs).forEach(([id, n]) => add(id, n));

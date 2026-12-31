@@ -2,6 +2,7 @@
 export * from './definitions/terrain';
 export * from './definitions/resources';
 export * from './definitions/items';
+export * from './definitions/tags';
 export * from './definitions/units';
 export * from './definitions/buildings';
 export * from './definitions/recipes';

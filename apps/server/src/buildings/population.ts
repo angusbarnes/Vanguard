@@ -1,28 +1,32 @@
 import { and, eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
+  assetsMeeting,
   builderCount,
+  drawFrom,
   feedHouseholds,
   foodDemand,
   populationOf,
-  producedResource,
+  subtractUnits,
   transferEntries,
+  yieldsAny,
   type Household,
   type JournalEntry,
+  type Source,
 } from '@vanguard/game-engine';
-import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
+import {
+  findPlayerAccountId,
+  getBalances,
+  getBalancesByAccount,
+  getSystemAccountId,
+} from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { settleBuildings } from './jobs';
+import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
-import {
-  loadBuildings,
-  loadBuildingStates,
-  productionAt,
-  statusAt,
-  type BuildingRecord,
-} from './records';
+import { byAge, loadBuildings, statusAt, type BuildingRecord } from './records';
 
 /** The hourly meal of the people in all houses (spec 7.5). */
 
@@ -46,7 +50,7 @@ export async function feedPopulations(
 }
 
 /**
- * Takes food from the central inventory first and then from the stores of the
+ * Takes food from the main inventory first and then from the stores of the
  * player's own farms, so that a player who grows enough need not be there.
  */
 async function feedPlayer(
@@ -56,19 +60,14 @@ async function feedPlayer(
   playerId: string,
   now: number,
 ): Promise<void> {
-  const owned = await loadBuildings(
+  const locked = await loadBuildings(
     tx,
     and(eq(buildings.worldId, worldId), eq(buildings.ownerPlayerId, playerId)),
     { lock: true },
   );
+  const owned = await settleBuildings(ctx, tx, locked, now);
   // The oldest houses eat first.
-  const houses = owned
-    .filter((b) => isHouse(ctx, b, now))
-    .sort(
-      (a, z) =>
-        a.constructionCompletesAt.getTime() - z.constructionCompletesAt.getTime() ||
-        a.id.localeCompare(z.id),
-    );
+  const houses = owned.filter((b) => isHouse(ctx, b, now)).sort(byAge);
   const households: Household[] = houses.map((b) => ({
     id: b.id,
     population: b.population,
@@ -76,29 +75,26 @@ async function feedPlayer(
     damaged: b.damagedAt !== null,
   }));
   const rules = ctx.definitions.config.population;
-  const wanted = foodDemand(rules, households);
   const [first] = houses;
-  if (!first || wanted === 0) return;
+  if (!first || foodDemand(rules, households) === 0) return;
 
   const playerAccountId = await findPlayerAccountId(tx, worldId, playerId);
   if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
+  const larder: Source[] = [
+    { accountId: playerAccountId, holds: await getBalances(tx, playerAccountId) },
+    ...(await openFarms(ctx, tx, worldId, owned, now)),
+  ];
   const sink = await getSystemAccountId(tx, worldId, 'consumption');
-  const food = rules.foodResource;
-  const central = Math.min(wanted, (await getBalances(tx, playerAccountId))[food] ?? 0);
-  const entries: JournalEntry[] = transferEntries(playerAccountId, sink, { [food]: central });
-  const fromFarms =
-    central < wanted
-      ? await eatFromFarms(ctx, tx, {
-          worldId,
-          owned,
-          sink,
-          wanted: wanted - central,
-          now,
-          entries,
-        })
-      : 0;
-
-  const meal = feedHouseholds(rules, households, central + fromFarms);
+  const entries: JournalEntry[] = [];
+  const meal = feedHouseholds(rules, households, (_, wanted) => {
+    const { taken, missing } = drawFrom(ctx.definitions, { [rules.eats]: wanted }, larder);
+    for (const [accountId, amounts] of taken) {
+      entries.push(...transferEntries(accountId, sink, amounts));
+      const source = larder.find((s) => s.accountId === accountId);
+      if (source) source.holds = subtractUnits(source.holds, amounts);
+    }
+    return wanted - (missing[rules.eats] ?? 0);
+  });
   const before = builderCountOf(ctx, owned, now);
   for (const house of houses) {
     const population = meal.people.get(house.id) ?? house.population;
@@ -118,7 +114,7 @@ async function feedPlayer(
   }
 
   await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId: first.id });
-  if (central > 0) {
+  if (entries.some((e) => e.accountId === playerAccountId)) {
     const balances = await getBalances(tx, playerAccountId);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
   }
@@ -146,59 +142,30 @@ const builderCountOf = (ctx: GameContext, owned: readonly BuildingRecord[], now:
     now,
   );
 
-/**
- * Adds the ledger entries for food eaten straight from farm stores, writing down
- * what those farms have grown. Returns how much was found.
- */
-async function eatFromFarms(
+/** What there is to eat in the player's own farms, once all they have made is written down. */
+async function openFarms(
   ctx: GameContext,
   tx: Transaction,
-  input: {
-    worldId: string;
-    /** All buildings of the player, locked. */
-    owned: readonly BuildingRecord[];
-    sink: string;
-    wanted: number;
-    now: number;
-    entries: JournalEntry[];
-  },
-): Promise<number> {
-  const { worldId, sink, wanted, now, entries } = input;
-  const food = ctx.definitions.config.population.foodResource;
-  const farms = await settleBuildings(
-    ctx,
+  worldId: string,
+  owned: readonly BuildingRecord[],
+  now: number,
+): Promise<Source[]> {
+  const edible = assetsMeeting(ctx.definitions, ctx.definitions.config.population.eats);
+  const farms = owned.filter((b) => {
+    const definition = ctx.definitions.buildings.get(b.buildingType);
+    return (
+      statusAt(b, now) === 'active' &&
+      !!definition &&
+      yieldsAny(ctx.definitions, definition, edible)
+    );
+  });
+  for (const farm of farms) await writeDownProduction(ctx, tx, farm, now, 'Grown for your people');
+  const contents = await getBalancesByAccount(
     tx,
-    input.owned.filter((b) => {
-      const definition = ctx.definitions.buildings.get(b.buildingType);
-      return (
-        statusAt(b, now) === 'active' &&
-        !!definition &&
-        producedResource(definition, b.deposit) === food
-      );
-    }),
-    now,
+    farms.map((b) => b.inventoryAccountId),
   );
-  const states = await loadBuildingStates(ctx, tx, worldId, farms);
-  const production = await getSystemAccountId(tx, worldId, 'production');
-
-  let found = 0;
-  for (const farm of farms) {
-    const state = states.get(farm.id);
-    if (!state || found >= wanted) continue;
-    const grown = productionAt(ctx.definitions, farm, state, now);
-    const taken = Math.min(wanted - found, (state.inventory[food] ?? 0) + (grown?.produced ?? 0));
-    if (taken === 0) continue;
-    if (grown) {
-      entries.push(
-        ...transferEntries(production, farm.inventoryAccountId, { [food]: grown.produced }),
-      );
-      await tx
-        .update(buildings)
-        .set({ lastProductionAt: new Date(grown.lastProductionAt) })
-        .where(eq(buildings.id, farm.id));
-    }
-    entries.push(...transferEntries(farm.inventoryAccountId, sink, { [food]: taken }));
-    found += taken;
-  }
-  return found;
+  return farms.map(({ inventoryAccountId: accountId }) => ({
+    accountId,
+    holds: contents.get(accountId) ?? {},
+  }));
 }

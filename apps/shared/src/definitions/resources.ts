@@ -36,9 +36,45 @@ export const RESOURCE_DEFINITIONS = [
     category: 'organic',
   },
   {
+    // Farms grew this before they had crops. Nothing makes it any more; it is eaten first.
     id: 'food',
-    name: 'Food',
-    description: 'Grown on farms. The people in your houses eat it every hour.',
+    name: 'Rations',
+    description: 'Stocks from before farms grew crops. The people in your houses eat them first.',
+    category: 'organic',
+    tags: ['food'],
+  },
+  {
+    id: 'potatoes',
+    name: 'Potatoes',
+    description: 'Grown on farms. People eat them as they are.',
+    category: 'organic',
+    tags: ['food'],
+  },
+  {
+    id: 'fish',
+    name: 'Fish',
+    description: 'Caught by fisheries. People eat it.',
+    category: 'organic',
+    tags: ['food'],
+  },
+  {
+    id: 'wheat',
+    name: 'Wheat',
+    description: 'Grown on farms to feed chickens and cows.',
+    category: 'organic',
+    tags: ['animal_feed'],
+  },
+  {
+    id: 'corn',
+    name: 'Corn',
+    description: 'Grown on farms to feed chickens and cows.',
+    category: 'organic',
+    tags: ['animal_feed'],
+  },
+  {
+    id: 'sunflowers',
+    name: 'Sunflowers',
+    description: 'Every farm has a harvest of them once every three months.',
     category: 'organic',
   },
 ] as const satisfies readonly ResourceDefinition[];

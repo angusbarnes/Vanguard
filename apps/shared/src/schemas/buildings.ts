@@ -142,6 +142,8 @@ export const buildingCommandResponseSchema = z.object({
   balances: assetBalancesSchema,
 });
 
+export const setCropRequestSchema = z.object({ cropId: definitionIdSchema });
+
 export const transferUnitsRequestSchema = z.object({
   toBuildingId: z.string().uuid(),
   units: assetAmountsSchema.refine((u) => Object.keys(u).length > 0, 'Choose at least one unit'),
@@ -158,7 +160,8 @@ export const nameBuildingResponseSchema = z.object({ building: publicBuildingSch
 
 export const setDefensiveRequestSchema = z.object({ defensive: z.boolean() });
 
-export const setDefensiveResponseSchema = z.object({ building: ownedBuildingSchema });
+/** The answer to a command that changes the settings of one building. */
+export const ownedBuildingResponseSchema = z.object({ building: ownedBuildingSchema });
 
 export const buildingIdParamsSchema = z.object({ id: z.string().uuid() });
 
@@ -173,7 +176,7 @@ export type BuildingCommandResponse = z.infer<typeof buildingCommandResponseSche
 export type TransferUnitsRequest = z.infer<typeof transferUnitsRequestSchema>;
 export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
 export type NameBuildingResponse = z.infer<typeof nameBuildingResponseSchema>;
-export type SetDefensiveResponse = z.infer<typeof setDefensiveResponseSchema>;
+export type OwnedBuildingResponse = z.infer<typeof ownedBuildingResponseSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;
 export type PublicBuildingListResponse = z.infer<typeof publicBuildingListResponseSchema>;
 export type BuildingDetailResponse = z.infer<typeof buildingDetailResponseSchema>;

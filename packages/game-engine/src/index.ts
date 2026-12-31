@@ -13,6 +13,7 @@ export * from './assets/definitions';
 export * from './assets/journal';
 export * from './economy/production';
 export * from './economy/income';
+export * from './economy/needs';
 export * from './economy/collection';
 export * from './economy/recipes';
 export * from './economy/population';

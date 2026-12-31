@@ -1,0 +1,1 @@
+ALTER TABLE "buildings" ADD COLUMN "crop_id" text;

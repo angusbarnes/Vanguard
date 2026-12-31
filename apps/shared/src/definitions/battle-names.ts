@@ -16,7 +16,7 @@ export const BATTLE_NAMES = {
     'Fight for {adjective} {landmark}',
     'Fight for {adjective} {things}',
     'The {adjective} {things} Incident',
-    'The {adjective} {time}'
+    'The {adjective} {time}',
   ],
   words: {
     things: [
@@ -46,7 +46,7 @@ export const BATTLE_NAMES = {
       'Nipples',
       'Ham',
       'Sleigh',
-      'Table'
+      'Table',
     ],
     adjective: [
       'Lonely',
@@ -72,7 +72,7 @@ export const BATTLE_NAMES = {
       'Horrific',
       'Bloody',
       'Black',
-      'Dark'
+      'Dark',
     ],
     time: [
       'Night',
@@ -86,7 +86,7 @@ export const BATTLE_NAMES = {
       'Sunday',
       'Midnight',
       'Monday',
-      'Wednesday'
+      'Wednesday',
     ],
     place: [
       'Oxford',
@@ -123,7 +123,7 @@ export const BATTLE_NAMES = {
       'Castle',
       'Marsh',
       'Bog',
-      'River'
+      'River',
     ],
   },
 } as const satisfies BattleNames;

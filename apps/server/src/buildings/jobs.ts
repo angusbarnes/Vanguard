@@ -7,7 +7,7 @@ import {
   type Transaction,
   type WorldRow,
 } from '@vanguard/db';
-import { assetName, jobTotals, transferEntries } from '@vanguard/game-engine';
+import { assetName, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
 import type { BuildingCommandResponse, RecipeDefinition, StartJobRequest } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import {
@@ -19,6 +19,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
+import { mainInventory, payFrom } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
@@ -186,10 +187,11 @@ async function beginJob(
   const { quantity, at } = job;
   const { inputs, outputs, durationMs } = jobTotals(recipe, quantity);
   const jobId = randomUUID();
-  const payment = transferEntries(
-    await ownerAccountId(tx, building),
-    await getSystemAccountId(tx, worldId, 'manufacturing'),
+  const payment = payFrom(
+    ctx.definitions,
+    [await mainInventory(tx, worldId, building.ownerPlayerId)],
     inputs,
+    await getSystemAccountId(tx, worldId, 'manufacturing'),
   );
   if (payment.length > 0) {
     await postTransaction(tx, {
@@ -240,8 +242,9 @@ async function continueProduction(
 ): Promise<ProductionJobRow | null> {
   const recipe = ctx.definitions.recipes.get(building.continuousRecipeId ?? '');
   if (!recipe || workedAt(ctx.definitions, building, at) < at) return null;
-  const balances = await getBalances(tx, await ownerAccountId(tx, building));
-  if (Object.entries(recipe.inputs).some(([id, n]) => (balances[id] ?? 0) < n)) return null;
+  const sources = [await mainInventory(tx, building.worldId, building.ownerPlayerId)];
+  const { missing } = drawFrom(ctx.definitions, recipe.inputs, sources);
+  if (Object.keys(missing).length > 0) return null;
   return beginJob(ctx, tx, building, recipe, { quantity: 1, at, actorPlayerId: null });
 }
 

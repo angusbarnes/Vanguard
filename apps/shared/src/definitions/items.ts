@@ -32,6 +32,29 @@ export const ITEM_DEFINITIONS = [
     name: 'Shells',
     description: 'Artillery and bunkers use one for every volley of five guns.',
   },
+  {
+    id: 'eggs',
+    name: 'Eggs',
+    description: 'Laid on chicken farms. People eat them, and chicks hatch from them.',
+    tags: ['food'],
+  },
+  {
+    id: 'chicks',
+    name: 'Baby Chickens',
+    description: 'Hatched on a chicken farm, to be raised on one.',
+  },
+  {
+    id: 'poultry',
+    name: 'Chicken',
+    description: 'What becomes of baby chickens. People eat it.',
+    tags: ['food'],
+  },
+  {
+    id: 'steak',
+    name: 'Steak',
+    description: 'From cow farms. People eat it.',
+    tags: ['food'],
+  },
 ] as const satisfies readonly ItemDefinition[];
 
 export type ItemId = (typeof ITEM_DEFINITIONS)[number]['id'];

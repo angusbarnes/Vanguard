@@ -4,11 +4,11 @@ Scope as asked for by the owner on 2026-12-31, between Milestones 8 and 9. This 
 
 ## 1. Words
 
-| Word               | Meaning                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Main inventory** | The player's central account, as before. It is reached through any own capital.                                                        |
-| **Store**          | A place that goods can leave from and arrive at: a warehouse, or a capital, which stands for the main inventory.                      |
-| **Tag**            | A category of goods, such as `food`. A recipe or a house can ask for `#food` instead of one asset.                                    |
+| Word               | Meaning                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Main inventory** | The player's central account, as before. It is reached through any own capital.                                                          |
+| **Store**          | A place that goods can leave from and arrive at: a warehouse, or a capital, which stands for the main inventory.                         |
+| **Tag**            | A category of goods, such as `food`. A recipe or a house can ask for `#food` instead of one asset.                                       |
 | **Convoy**         | Goods on their way between two stores. Nobody builds or owns convoys as units: one appears when goods are sent and goes when it arrives. |
 
 ## 2. Decisions

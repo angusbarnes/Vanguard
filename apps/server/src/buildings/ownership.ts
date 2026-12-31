@@ -1,21 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
-import { transferEntries } from '@vanguard/game-engine';
-import { findPlayerAccountId, getSystemAccountId } from '../assets/accounts';
-import { postTransaction } from '../assets/ledger';
+import { findPlayerAccountId } from '../assets/accounts';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
+import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
-import {
-  loadBuildings,
-  loadBuildingStates,
-  productionAt,
-  toPublicBuilding,
-  type BuildingRecord,
-} from './records';
+import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records';
 
 /**
  * Gives a building another owner (spec 10.4). The ledger moves the building's
@@ -39,29 +32,7 @@ export async function closeAccounts(
   if (!settled) throw new Error(`Building ${building.id} is gone`);
   const { worldId, ownerPlayerId } = settled;
 
-  const state = (await loadBuildingStates(ctx, tx, worldId, [settled])).get(settled.id);
-  const production = state ? productionAt(ctx.definitions, settled, state, now) : null;
-  if (production && production.produced > 0) {
-    await postTransaction(tx, {
-      worldId,
-      type: 'PRODUCTION',
-      actorPlayerId: null,
-      reference: { type: 'building', id: settled.id },
-      description: 'Produced before changing hands',
-      gameTime: now,
-      entries: transferEntries(
-        await getSystemAccountId(tx, worldId, 'production'),
-        settled.inventoryAccountId,
-        { [production.profile.assetId]: production.produced },
-      ),
-    });
-  }
-  if (production) {
-    await tx
-      .update(buildings)
-      .set({ lastProductionAt: new Date(production.lastProductionAt) })
-      .where(eq(buildings.id, settled.id));
-  }
+  await writeDownProduction(ctx, tx, settled, now, 'Produced before changing hands');
   if (hasIncome(ctx, settled)) {
     const playerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
     if (!playerAccountId) throw new Error(`Player ${ownerPlayerId} has no account`);

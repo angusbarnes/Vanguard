@@ -150,6 +150,42 @@ export const RECIPE_DEFINITIONS = [
     durationMinutes: 360,
     requiresResearch: 'siege_artillery',
   },
+  {
+    id: 'eggs',
+    name: 'Eggs',
+    madeAt: ['chicken_farm'],
+    inputs: { '#animal_feed': 10 },
+    outputs: { eggs: 20 },
+    durationMinutes: 60,
+    requiresResearch: null,
+  },
+  {
+    id: 'chicks',
+    name: 'Baby Chickens',
+    madeAt: ['chicken_farm'],
+    inputs: { eggs: 5, '#animal_feed': 2 },
+    outputs: { chicks: 5 },
+    durationMinutes: 60,
+    requiresResearch: null,
+  },
+  {
+    id: 'poultry',
+    name: 'Chicken',
+    madeAt: ['chicken_farm'],
+    inputs: { chicks: 5, '#animal_feed': 10 },
+    outputs: { poultry: 50 },
+    durationMinutes: 120,
+    requiresResearch: null,
+  },
+  {
+    id: 'steak',
+    name: 'Steak',
+    madeAt: ['cow_farm'],
+    inputs: { '#animal_feed': 20 },
+    outputs: { steak: 50 },
+    durationMinutes: 120,
+    requiresResearch: null,
+  },
 ] as const satisfies readonly RecipeDefinition[];
 
 export type RecipeId = (typeof RECIPE_DEFINITIONS)[number]['id'];

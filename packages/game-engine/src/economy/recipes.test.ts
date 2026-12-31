@@ -33,8 +33,11 @@ describe('recipes', () => {
   it('decide which buildings hold goods to collect', () => {
     const yielding = [...registry.buildings.values()].filter((b) => yieldsGoods(registry, b));
     expect(yielding.map((b) => b.id).sort()).toEqual([
+      'chicken_farm',
+      'cow_farm',
       'factory',
       'farm',
+      'fishery',
       'lumbermill',
       'mine',
       'refinery',
