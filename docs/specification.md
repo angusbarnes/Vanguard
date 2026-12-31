@@ -803,6 +803,7 @@ The definition gained two optional fields: `research` (points per hour) and `gar
 | `garrison` | Units can be stationed here, and come out if the building is attacked (16.3) | Capital, university, barracks, outpost |
 | `garrison.defensiveRadius` | The building has a defensive setting with this radius (16.4); null if not | Barracks and outpost: 2 tiles |
 | `worksWhileDamaged` | Damage does not stop it (16.5) | Capital |
+| `housesBuilders` | The owner has this many more builders (7.4) | none yet |
 | `construction.freeAfterLoss` | Free again after the last one was destroyed | Capital |
 | `effects.defenceBonusPercent` | Bonus for the owner's armies within the protection radius (16.6) | Capital: 20 |
 
@@ -892,11 +893,14 @@ All buildings remain tradeable assets.
 
 ## 7.4 Building projects (owner's decision, 2026-12-31)
 
-A project is the construction or the repair of one building. A player can have **five in progress** at a time (`construction.maxProjects`); others wait, in the order in which they were ordered.
+A project is the construction or the repair of one building. Every project in progress occupies a builder. A player has **five builders** (`construction.baseBuilders`) and those housed by their buildings; other projects wait, in the order in which they were ordered.
 
 - **Ordering is never refused for lack of builders.** A queued building is paid for and takes its tile at once, like any other. So a plan cannot fail halfway, and nobody else can take the deposit.
-- **The queue has no state of its own.** Later projects never overtake earlier ones, so the start of each is known as soon as it is ordered: when the fifth-last of the unfinished projects ends (`nextProjectStart`). Each building stores that start and end, and a queued project is simply one that starts in the future. Nothing has to happen when its turn comes, however late the worker is.
+- **The queue has no state of its own.** Later projects never overtake earlier ones, so the start of each is known as soon as it is ordered: when the fifth-last of the unfinished projects ends, for a player with five builders (`nextProjectStart`). Each building stores that start and end, and a queued project is simply one that starts in the future. Nothing has to happen when its turn comes, however late the worker is.
 - **When a project ends early,** because its building was destroyed or its repair was interrupted, those still waiting move forward (`rescheduleProjects`). The completion events of the old times are then ignored.
+- **Buildings can house more builders** (owner's decision, 2026-12-31). A building definition with `housesBuilders: 1` gives its owner one more, and several such buildings add up (`builderCount`). **No building has it yet.** To use it, add the field to a definition in `apps/shared/src/definitions/buildings.ts`.
+  - The building counts from the moment it is finished, and only while it is undamaged, or has `worksWhileDamaged`. This is the rule for every other effect of a building (16.5).
+  - Whenever the number changes, because such a building is finished, hit, repaired or destroyed, the waiting projects are planned again (`reassignBuilders`). Projects in progress always go on. After a loss, more projects than builders can therefore be in progress for a while.
 - **Free buildings are not projects:** a first or replaced capital stands at once.
 - Projects cannot be cancelled or put in another order yet ([register](backlog.md), G3 and G33).
 - The builders on the map (17.14) only illustrate this.
@@ -1443,10 +1447,29 @@ Army composition can be changed through valid transfer operations when the army 
 - **Deploy, split, reinforce, merge and station are one operation:** units go from one holder to another, where a holder is a garrison or an army and at least one side is an army. There is one set of rules, and one place that writes the ledger.
 - **Conditions:** the player owns both sides, buildings are finished garrisons, armies are standing still, and the two are within 1 tile (`army.interactionRange`). Distance to a building is measured from the centre of its tile.
 - **An army left without units is disbanded.** Its row is kept, because the ledger refers to it. Splitting off everything is refused, since it would only rename the army.
-- **Limit:** 20 armies per player (`army.maxPerPlayer`). Units that come out of a building by themselves (16.3) may exceed it. They are named "Army 1", "Army 2" and so on. A new army gets the lowest number that none of the player's present armies has (owner's decision, 2026-12-31). The number is only a name: everything refers to the id, and old battle reports keep the number an army had.
-- **An army sent to an own garrison goes inside when it arrives** (Milestone 7; 12.6). An army standing within 1 tile can still be stationed by hand, also only some of its units.
+- **Limit:** 20 armies per player (`army.maxPerPlayer`). Units that come out of a building by themselves (16.3) may exceed it. - **An army sent to an own garrison goes inside when it arrives** (Milestone 7; 12.6). An army standing within 1 tile can still be stationed by hand, also only some of its units.
 - **Locks** are always taken in the same order: the player's account (only when creating an army), then buildings, then armies, each by id. Two commands can therefore never block each other for good.
-- Composition is private. Other players see the owner, position, route and total size, and the server never sends them more than that.
+- Composition is private. Other players see the name, owner, position, route and total size, and the server never sends them more than that.
+
+**Size tiers and names (owner's decision, 2026-12-31).** An army belongs to a tier by its number of units. The ladder follows the US Army, with rough sizes:
+
+| Tier | From | Examples of random names |
+|---|---|---|
+| Team | 1 | Bravo Team, Viper Team |
+| Squad | 5 | 3rd Squad, The Thunder Squad |
+| Platoon | 16 | 2nd Platoon, The Phoenix Platoon |
+| Company | 60 | Charlie Company |
+| Battalion | 250 | 75th Battalion |
+| Brigade | 1,000 | 173rd Brigade |
+| Division | 5,000 | 4th Division |
+| Corps | 20,000 | 5th Corps |
+
+- **Data:** tiers, patterns and words are in `apps/shared/src/definitions/army-names.ts`; the rules are in `packages/game-engine/src/military/names.ts`.
+- **Every new army gets a random name** that fits its size, also when it is split off or comes out of a building as a guard. No two present armies of a player share a name, not even apart from the tier: with a "3rd Squad" there is no new "3rd Platoon", because the two could become equal later.
+- **The name follows the size when units are moved.** After a merge, reinforcement, split or partial stationing, the last tier word in the name is replaced: "The Phoenix Squad" becomes "The Phoenix Platoon". This also holds for names chosen by players. A name without a tier word stays as it is.
+- **Losses do not rename an army.** What is left of a battalion is still that battalion, and reports of the battle stay clear. The icon does follow the present size (17.3).
+- **Renaming:** the owner can change the name at any time, up to 32 characters, and everybody sees it. An empty name asks for a new random one. Players may choose a name that is in use, since everything refers to the id.
+- In messages to others the owner comes first and a leading "The" is dropped: "Bob's Phoenix Platoon".
 
 ## 12.4 Army movement
 
@@ -2034,7 +2057,7 @@ cost of each resource = ceil(construction cost * missing health / full health * 
 ```
 
 - Repairs are refused while an army with the order to attack the building is within 2 tiles (`UNDER_SIEGE`). Otherwise a rich defender could undo every strike as it lands.
-- **It takes 20 minutes,** however great the damage (`construction.repairMinutes`; owner's decision, 2026-12-31), and occupies one of the player's five builders (7.4). The building stays damaged until then.
+- **It takes 20 minutes,** however great the damage (`construction.repairMinutes`; owner's decision, 2026-12-31), and occupies one of the player's builders (7.4). The building stays damaged until then.
 - **A hit interrupts it.** The materials go back to the owner, who can order it again once the attackers are gone. The cost is then that of the new, greater damage.
 - **Order of events:** when repairs and strikes are both overdue, the military simulation runs up to the end of each repair and then goes on with the building whole. The result does not depend on when the worker ran.
 - Work continues where it stopped: a part-finished unit and a paused job keep their progress.
@@ -2138,6 +2161,17 @@ Army icons should support:
 
 Clicking an army opens a composition panel. How this was built is in 17.10.
 
+The icon also shows the size tier of 12.3, as a crowd that grows with it: two soldiers for a team, four for a squad, and further on more soldiers and more flags. The number of figures is a symbol, not a count.
+
+### Player colours (owner's decision, 2026-12-31)
+
+Every player has a colour of their own, the same on everybody's screen. It is used for building flags, capital circles, name plates, armies and their routes, builders, the sides of a battle, and the mark beside a player's name.
+
+- **The server stores a number, not a colour** (`players.colour`): the lowest free one at registration. It is sent along wherever an owner is named, as `ownerColour`. The palette is presentation, so it lives in the client (`game/colours.ts`).
+- **The palette has 16 colours,** one for each player of the MVP, chosen to stand out from the terrain and to be readable as text. With more players, colours are used again.
+- **Sprites are made grey and then tinted.** The client removes the colours of the armies and builders sheets once, when it loads them (`game/assets/greyscale.ts`), and makes their lightest pixel white. Phaser then tints each sprite; the menus do the same in CSS (`AssetIcon` with `colour`). White takes the full colour and black stays black, so one drawing serves every player, and art of any colour can be used.
+- Own things no longer have a colour of their own. The mark beside your name in the top bar shows which is yours.
+
 ## 17.4 Battle representation
 
 A battle should have a single map representation.
@@ -2193,8 +2227,9 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **To replace art:** drop in new PNGs and update the manifest's `image`, `frameWidth`/`frameHeight` and `frames`. No code changes are needed.
 - **Missing art degrades visibly, never fatally.** A terrain with no frame renders as an empty tile, and a resource with no frame is skipped. A building with no frame still shows its owner flag.
 - **Buildings** are 32 × 32 px with a transparent background, one frame per building id, plus the frame `under_construction` used for any unfinished building.
-- **Armies** (Milestone 5) are 32 × 32 px banners with two frames, `army_own` and `army_rival`. The foot of the pole stands on the army's position. The banner says whose army it is, not what is in it, because composition is private.
-- **Builders** are 16 × 16 px and face right, with their feet at the bottom edge. Three poses (`stand`, `walk`, `work`) for the player's own and for rivals', for example `builder_own_walk`.
+- **Armies** (Milestone 5) are 32 × 32 px with one frame per size tier: `army_team`, `army_squad` and so on (12.3). The front row stands on the army's position, at the middle of the bottom edge. The picture shows the size, not what is in it, because composition is private. A missing frame falls back to the first one.
+- **Builders** are 16 × 16 px and face right, with their feet at the bottom edge. Three poses: `builder_stand`, `builder_walk` and `builder_work`.
+- **Colours of armies and builders are ignored:** the client turns both sheets grey and tints them in the colour of the player (17.3). Use light tones for what should take the colour and dark ones for outlines.
 - **Battles** (Milestone 6) have one 32 × 32 px frame, `battle`, centred on the place of the battle.
 - **Placeholder art is generated** by `pnpm assets:placeholder`, a dependency-free PNG writer in `tools/`. It only writes files that do not exist yet, so real art is safe. Delete a file to have it generated again.
 - **Presentation stays in the client.** Colours, frames and sprites are never part of shared game definitions.
@@ -2236,7 +2271,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   - an own building shows construction progress, or its rate, contents and Collect; a capital adds "Collect all in range";
   - another player's building shows only its type, owner and construction progress.
 - **Panels** open over the left of the map: *Buildings* (all own buildings, collection, click to find on the map) and *Economy* (balances and ledger history).
-- **Map:** building sprites, construction progress bars, capital circles and owner flags (gold for own, red for others). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
+- **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
 - **GameBridge** gained `view.buildings` and `view.clock`. State events are replayed to late listeners, so it does not matter whether React or the map is ready first.
 
@@ -2253,11 +2288,11 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.10 Armies, resource bar and storage alerts (Milestone 5)
 
-- **Armies on the map** (`game/rendering/ArmyLayer.ts`) are banners, gold for own and red for others. Each keeps its sprite and is moved every frame. Size grows with the logarithm of the unit count, with a minimum on screen so that armies stay visible when zoomed out.
+- **Armies on the map** (`game/rendering/ArmyLayer.ts`) are drawn by size tier, in the colour of their owner (17.3). Each keeps its sprite and is moved every frame. Size grows with the logarithm of the unit count, with a minimum on screen so that armies stay visible when zoomed out.
 - **Routes** are lines to the destination, shown for all own moving armies and for any selected one.
 - **Selecting:** armies come before the tile beneath them. Several can stand in one place, so clicking again goes to the next army and finally to the tile. The inspector of a tile also lists the armies on it.
 - **Orders:** press Move and click the map, or right-click the map with an own army selected. While choosing, a line follows the pointer and the panel shows distance and travel time. Escape cancels. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
-- **Army panel:** units, speed, time left, and one form that splits, merges or stations. Other players' armies show owner, size and route.
+- **Army panel:** name with a form to change it, units, speed, time left, and one form that splits, merges or stations. Other players' armies show owner, size and route.
 - **Garrison:** the inspector of a barracks or outpost sends units out as a new army or as reinforcements, and shows the speed of the result.
 - **Military** in the main menu lists the player's armies. The Units tab of the inventory includes them in its totals.
 - **Resource bar:** three resources that the player pins in the inventory's Resources tab, starting with wood, iron and copper, and "View all", which opens that tab. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
@@ -2267,7 +2302,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 ## 17.11 Battles and capital names (Milestone 6)
 
 - **Battles on the map** (`game/rendering/BattleLayer.ts`): one marker per battle in progress, with a bar that compares the two forces. It stands for every army fighting in it. Retreating armies are drawn as usual. The marker never gets smaller than 26 px on screen.
-- **Colours:** gold for the player's side and red for the other. Battles between others are blue and violet.
+- **Colours:** a side has the colour of the player's own armies if they are on it, and otherwise that of the owner of its first army (`sideColour`).
 - **Selecting:** a battle comes before armies, and armies before the tile. Clicking again goes to the next.
 - **Battle panel:** time to the next round, both sides with their armies, losses, the latest rounds, and sending one's own armies. Players who are not involved choose a side; participants can only reinforce their own.
 - **Army panel:** Retreat (choose a destination, or right-click the map) and "Turn and fight" in a battle. On another player's army: Pursue. A truce is shown with its remaining time.
@@ -2295,7 +2330,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.14 Builders and projects (2026-12-31)
 
-- **Builders are decoration** (`game/builders.ts`, `rendering/BuilderLayer.ts`). The server only knows projects (7.4); each client makes up a builder for every project in progress, of all players. Nothing waits for them, nobody can click on or attack them, and two players may see them in different places.
+- **Builders are decoration** (`game/builders.ts`, `rendering/BuilderLayer.ts`). The server only knows projects (7.4); each client makes up a builder for every project in progress, of all players. Nothing waits for them, nobody can click on or attack them, and two players may see them in different places. They wear the colour of their owner.
 - **What they do:** leave the owner's nearest capital when the project starts, walk straight to it, and go round the corners of the tile, one every 3 minutes. Afterwards they go to the nearest project of the same owner that has no builder, or home, where they disappear. Without a capital they appear at the site.
 - **They move in game time**, so they keep up with a faster clock and stand still during a pause. Because the walk begins at the start of the project, a player who logs in later finds them already at work.
 - They are hidden below 50% zoom, where they would be specks.
@@ -2339,6 +2374,7 @@ preferences
 | password_hash | text | Self-describing `<scheme>$<data>` (see section 20.1). |
 | role | enum `player_role` (`player`, `admin`) | Default `player`. Gates the administration routes (section 20.9). |
 | status | enum `player_status` (`active`, `suspended`) | Suspended players cannot log in, and their existing sessions stop working at once. |
+| colour | integer, unique, from 1 | Number of the player's colour (17.3; migration `0016`). Registration takes the lowest free one under a table lock, so that players who register at once get different ones. |
 | created_at, last_login_at | timestamptz | Wall-clock times. |
 
 **player_settings**: one row per player, created in the same transaction as the player. `display_name` defaults to the username, and `preferences` is `jsonb` (default `{}`).
@@ -2601,7 +2637,7 @@ The unit quantities are maintained using the asset account balances.
 
 **Implementation notes (Milestone 5, migration `0005_armies`).** `armies` differs from the suggestion:
 
-- `number` is unique per player and world; `status` is `active` or `disbanded`.
+- `name` is plain text (12.3); `status` is `active` or `disbanded`. The name replaced a `number` in migrations `0016` and `0017`. Armies that existed then were named by number and size, such as "3rd Platoon", and disbanded ones kept "Army 3" for old battle records.
 - There is no `movement_status`, since it follows from the times (12.4), and no `asset_instance_id`, because armies cannot be traded and are not in the list of unique assets (9.1).
 - The times are game time, and a check ensures that arrival is not before departure.
 - `pnpm ledger:verify` also checks that every active army has units and no disbanded one does.
@@ -3090,6 +3126,7 @@ POST /api/armies/:id/pursue
 | `POST /api/armies/transfer` | `{ from, to, units }` | Reinforce, merge or station |
 | `POST /api/armies/:id/move` | `{ x, y }` | Move or redirect |
 | `POST /api/armies/:id/stop` | – | Stand still here |
+| `POST /api/armies/:id/name` | `{ name }` | Rename; empty for a new random name (since 2026-12-31) |
 
 `from` and `to` are `{ type: "building" \| "army", id }`. `transfer` replaces the suggested `reinforce`, and `stop` replaces `cancel-movement`. Error codes include `ARMY_MOVING`, `OUT_OF_RANGE`, `NOT_A_GARRISON`, `ARMY_LIMIT_REACHED`, `ARMY_WOULD_BE_EMPTY`, `OUTSIDE_WORLD` and `ALREADY_THERE`.
 
@@ -3845,6 +3882,9 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2026-12-31 | After M7 | 12.3, 18.5, 20.6 | Size tiers, random army names that follow the size, and renaming, in place of "Army 1" (owner's decision). |
+| 2026-12-31 | After M7 | 17.3, 17.6, 17.10, 17.11, 17.14, 18.1 | A colour for every player; army icons by size tier; armies and builders are made grey and tinted (owner's decision). |
+| 2026-12-31 | After M7 | 7.4 | Buildings can house more builders; no building does yet. `construction.maxProjects` is now `baseBuilders` (owner's decision). |
 | 2026-12-31 | After M7 | 5.5, 20.2 | Day counter for the time of the world; events are dated in real time, from a stored timeline of the clock (owner's decision). |
 | 2026-12-31 | After M7 | 7.4, 18.4, 18.9, 20.3 | New section: five building projects at a time, others queued (owner's decision). |
 | 2026-12-31 | After M7 | 16.5, 9.5, 18.9, 20.3 | Repairs take 20 minutes and are interrupted by a hit, with a refund. |
@@ -3927,6 +3967,7 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.
 - **Income while away (8.3).** Collection stops after 12 hours, but the capital's daily income goes on. Should it stop too?
 - **Storage of continuous buildings (11.2).** Manufactured goods have no storage limit, so a refinery that nobody collects from keeps going until the crude oil is used up. Should it stop at some amount, as mines do after 12 hours?
+- **Names of armies (12.3).** Claude chose that losses in battle do not rename an army, and that names given by players also follow the size if they contain a tier word.
 - **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses.
