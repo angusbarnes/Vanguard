@@ -1,6 +1,8 @@
 import type {
   ArmyListResponse,
   ArmyResponse,
+  ArmyStance,
+  BombardmentTarget,
   CreateArmyRequest,
   MoveArmyRequest,
   StationArmyResponse,
@@ -34,3 +36,9 @@ export const attackBuilding = (id: string, buildingId: string) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/attack`, { buildingId });
 
 export const stopArmy = (id: string) => apiRequest<ArmyResponse>('POST', `/api/armies/${id}/stop`);
+
+export const setArmyStance = (id: string, stance: ArmyStance) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/stance`, { stance });
+
+export const bombardArmy = (id: string, target: BombardmentTarget) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/bombard`, { target });

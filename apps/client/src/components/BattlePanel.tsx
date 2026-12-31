@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import {
-  distanceBetween,
-  tileCentre,
-  type GameClock,
-  type MapPoint,
-  type Timeline,
-} from '@vanguard/game-engine';
-import type { Battle, BattleArmy, BattleRound, BattleSide } from '@vanguard/shared';
+import type { GameClock, Timeline } from '@vanguard/game-engine';
+import type {
+  Battle,
+  BattleArmy,
+  BattleConditions,
+  BattleRound,
+  BattleSide,
+} from '@vanguard/shared';
 import { fetchBattle } from '../api/battles';
 import { formatTile, ownArmies, tileOf } from '../game/armies';
 import {
@@ -19,8 +19,8 @@ import {
   sideOf,
 } from '../game/battles';
 import { cssColour } from '../game/colours';
-import { buildingDefinition } from '../game/definitions';
 import { formatDuration, formatRealTime } from '../game/format';
+import { describeConditions } from '../game/military';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -57,6 +57,8 @@ export function BattlePanel({
   onClose,
 }: BattlePanelProps) {
   const honoring = useCommand();
+  const rounds = useRounds(battle);
+  const conditions = rounds.at(-1)?.conditions ?? {};
   return (
     <aside className="inspector" aria-label="Selected battle">
       <header className="panel-header">
@@ -103,11 +105,12 @@ export function BattlePanel({
           side={side}
           game={game}
           playerId={playerId}
+          conditions={conditions}
           onShowArmy={onShowArmy}
         />
       ))}
       {!battle.completedAt && <Join battle={battle} game={game} playerId={playerId} />}
-      <Rounds battle={battle} playerId={playerId} timeline={game.timeline} />
+      <Rounds battle={battle} rounds={rounds} playerId={playerId} timeline={game.timeline} />
     </aside>
   );
 }
@@ -142,21 +145,6 @@ function ForceBar({ battle, playerId }: { battle: Battle; playerId: string }) {
   );
 }
 
-/** Defence bonus from a player's own capital, in percent. */
-const capitalBonus = (place: MapPoint, ownerId: string, game: GameState): number =>
-  Math.max(
-    0,
-    ...game.worldBuildings.map((b) => {
-      const effects = buildingDefinition(b.buildingType)?.effects;
-      return effects &&
-        b.ownerId === ownerId &&
-        b.status === 'active' &&
-        distanceBetween(tileCentre(b), place) <= effects.protectionRadius
-        ? effects.defenceBonusPercent
-        : 0;
-    }),
-  );
-
 const STATUS: Record<BattleArmy['status'], string> = {
   fighting: '',
   survived: '',
@@ -170,8 +158,13 @@ function Side({
   side,
   game,
   playerId,
+  conditions,
   onShowArmy,
-}: Pick<BattlePanelProps, 'battle' | 'game' | 'playerId' | 'onShowArmy'> & { side: BattleSide }) {
+}: Pick<BattlePanelProps, 'battle' | 'game' | 'playerId' | 'onShowArmy'> & {
+  side: BattleSide;
+  /** What each army fought with in the last round; for those who took part. */
+  conditions: Record<string, BattleConditions>;
+}) {
   return (
     <section>
       <h3>
@@ -185,12 +178,7 @@ function Side({
         {armiesOf(battle, side).map((a) => {
           const army = game.armies.find((x) => x.id === a.armyId);
           const own = a.ownerId === playerId;
-          const bonus = capitalBonus(
-            // One that is fighting stands still.
-            a.status === 'fighting' && army ? army.destination : battle.location,
-            a.ownerId,
-            game,
-          );
+          const last = conditions[a.armyId];
           const name = `${a.name}${own ? '' : ` (${a.ownerName})`}`;
           return (
             <li key={a.armyId}>
@@ -211,8 +199,8 @@ function Side({
                 </div>
               )}
               {STATUS[a.status] && <div className="muted">{STATUS[a.status]}</div>}
-              {bonus > 0 && !battle.completedAt && isPresent(a) && (
-                <div className="gain">+{bonus}% defence near a capital</div>
+              {last && !battle.completedAt && isPresent(a) && (
+                <div className="muted">{describeConditions(last)}</div>
               )}
             </li>
           );
@@ -261,18 +249,9 @@ function Join({ battle, game, playerId }: { battle: Battle; game: GameState; pla
   );
 }
 
-function Rounds({
-  battle,
-  playerId,
-  timeline,
-}: {
-  battle: Battle;
-  playerId: string;
-  timeline: Timeline | null;
-}) {
+/** The rounds fought so far, read again after each new one. */
+function useRounds({ id, round }: Battle): readonly BattleRound[] {
   const [rounds, setRounds] = useState<readonly BattleRound[]>([]);
-  const [showAll, setShowAll] = useState(false);
-  const { id, round } = battle;
   useEffect(() => {
     if (round === 0) return;
     let cancelled = false;
@@ -283,7 +262,21 @@ function Rounds({
       cancelled = true;
     };
   }, [id, round]);
+  return rounds;
+}
 
+function Rounds({
+  battle,
+  rounds,
+  playerId,
+  timeline,
+}: {
+  battle: Battle;
+  rounds: readonly BattleRound[];
+  playerId: string;
+  timeline: Timeline | null;
+}) {
+  const [showAll, setShowAll] = useState(false);
   if (rounds.length === 0) return null;
   const newestFirst = [...rounds].reverse();
   const shown = showAll ? newestFirst : newestFirst.slice(0, ROUNDS_SHOWN);

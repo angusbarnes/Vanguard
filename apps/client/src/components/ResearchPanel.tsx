@@ -178,13 +178,24 @@ function ResearchOption({
 /** What completing it does, derived from the definitions so it cannot be out of date. */
 function effectText(definition: ResearchDefinition): string {
   const bonus = definition.productionBonus;
-  const unlocks = [...definitions.recipes.values()]
-    .filter((r) => r.requiresResearch === definition.id)
-    .map((r) => r.name.toLowerCase());
+  const unlocks = [
+    ...[...definitions.recipes.values()].filter((r) => r.requiresResearch === definition.id),
+    ...[...definitions.buildings.values()].filter(
+      (b) => b.construction.requiresResearch === definition.id,
+    ),
+  ].map((r) => r.name.toLowerCase());
+  const { minutes: digInNormally } = definitions.config.battle.dugIn;
   return [
     bonus &&
       `+${bonus.percent}% ${bonus.resources.map((id) => assetName(id).toLowerCase()).join(', ')}`,
     definition.armySpeedPercent && `+${definition.armySpeedPercent}% army speed`,
+    definition.defenceBonusPercent &&
+      `+${definition.defenceBonusPercent}% defence near your capital`,
+    definition.rangeBonus && `+${definition.rangeBonus} artillery range`,
+    definition.supplyCapacityPercent &&
+      `Armies carry ${definition.supplyCapacityPercent}% more supplies`,
+    definition.digInMinutes &&
+      `Dig in after ${definition.digInMinutes} minutes, not ${digInNormally}`,
     unlocks.length > 0 && `Unlocks: ${unlocks.join(', ')}`,
   ]
     .filter(Boolean)

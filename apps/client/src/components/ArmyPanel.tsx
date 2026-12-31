@@ -20,6 +20,8 @@ import { describeBuilding, orderFor, siegeDuration } from '../game/orders';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
+import { outOfFuel } from '../game/military';
+import { Bombard, Condition, Stance } from './ArmyCombat';
 import { ArmyIcon, ArmyLink, ArmyStatus } from './ArmyParts';
 import { NameForm } from './NameForm';
 import { OwnedBy } from './PlayerName';
@@ -139,7 +141,7 @@ function OwnArmy({
   const now = useGameTime(clock);
   const { busy, error, run } = useCommand();
   const moving = isMoving(legOf(army), now);
-  const speed = speedOf(units, game.research, now);
+  const speed = speedOf(units, game.research, now, outOfFuel(units, army));
   const target = game.armies.find((a) => a.id === army.pursuingArmyId);
   const { engagementRadius, retreatLossPercent } = definitions.config.battle;
   const building = game.worldBuildings.find((b) => b.id === army.target?.buildingId);
@@ -171,7 +173,7 @@ function OwnArmy({
                 ? 'Retreat'
                 : 'Move'}
         </button>
-        {(moving || army.target) && (
+        {(moving || army.target || army.bombarding) && (
           <button type="button" disabled={busy} onClick={() => run(() => game.stopArmy(army.id))}>
             {army.battleId ? 'Turn and fight' : 'Stop'}
           </button>
@@ -196,6 +198,9 @@ function OwnArmy({
       <h3>Units</h3>
       <UnitList units={units} />
       <p className="muted">Speed: {speed.toFixed(1)} tiles per hour</p>
+      <Condition army={army} now={now} />
+      <Stance army={army} game={game} />
+      <Bombard army={army} units={units} game={game} now={now} />
       <h3>Reorganise</h3>
       {army.battleId ? (
         <p className="muted">Not during a battle.</p>

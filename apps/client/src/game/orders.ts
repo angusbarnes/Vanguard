@@ -35,7 +35,8 @@ export function describeBuilding(b: PublicBuilding, playerId: string): string {
 
 /** Game time (ms) until the building falls if nobody interferes; null if the army is too weak. */
 export function siegeDuration(units: AssetBalances, building: PublicBuilding): number | null {
-  const damage = strikeDamage(definitions, units);
+  const fortified = buildingDefinition(building.buildingType)?.fortified === true;
+  const damage = strikeDamage(definitions, units, fortified);
   if (damage === 0) return null;
   return Math.ceil(building.health / damage) * definitions.config.siege.strikeMinutes * 60_000;
 }

@@ -162,6 +162,16 @@ function BuildOption({
         </p>
       )}
       {definition.housing && <p className="note">Room for {definition.housing.capacity} people</p>}
+      {definition.cover && (
+        <p className="note">Your armies beside it take {definition.cover}% less damage</p>
+      )}
+      {definition.guns && (
+        <p className="note">
+          Fires {definition.guns.range} tiles, every {definition.guns.everyMinutes} minutes
+          {definition.guns.needsGarrison && ', with soldiers in or beside it'}
+          {definition.guns.shells > 0 && `, ${definition.guns.shells} shell a volley`}
+        </p>
+      )}
       <div className="build-footer">
         {free ? (
           <span className="grade-rich">Your first is free</span>

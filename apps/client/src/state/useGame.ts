@@ -2,6 +2,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import type {
   Army,
+  ArmyStance,
+  BombardmentTarget,
   AssetBalances,
   Battle,
   BuildingListResponse,
@@ -82,11 +84,29 @@ export interface GameState {
   stationArmy: (armyId: string, buildingId: string) => Promise<void>;
   attackBuilding: (armyId: string, buildingId: string) => Promise<void>;
   stopArmy: (armyId: string) => Promise<void>;
+  setArmyStance: (armyId: string, stance: ArmyStance) => Promise<void>;
+  bombardArmy: (armyId: string, target: BombardmentTarget) => Promise<void>;
   pursueArmy: (armyId: string, targetArmyId: string) => Promise<void>;
   joinBattle: (battleId: string, request: JoinBattleRequest) => Promise<void>;
 }
 
 const TOAST_MS = 5_000;
+
+const withPrivateOf = (army: Army, known: Army | undefined): Army =>
+  known?.units
+    ? {
+        ...army,
+        units: known.units,
+        stance: known.stance,
+        wounds: known.wounds,
+        supplies: known.supplies,
+        bombarding: known.bombarding,
+        dugInAt: known.dugInAt,
+        pursuingArmyId: known.pursuingArmyId,
+        joiningBattleId: known.joiningBattleId,
+        target: known.target,
+      }
+    : army;
 const NO_BUILDINGS: BuildingListResponse = { buildings: [], freeConstructions: [] };
 
 /** Anchors the server's clock reading to this browser's monotonic timer (spec 5.3). */
@@ -244,11 +264,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshResearch(); // It may have been a university.
         return;
       case 'world.army.changed':
-        // The public view leaves out the composition. Keep what is known of an
-        // own army until the reload brings the rest.
+        // The public view leaves out what only the owner is told. Keep what is
+        // known of an own army until the reload brings the rest.
         setArmies((all) => [
           ...all.filter((a) => a.id !== payload.id),
-          { ...payload, units: all.find((a) => a.id === payload.id)?.units ?? null },
+          withPrivateOf(
+            payload,
+            all.find((a) => a.id === payload.id),
+          ),
         ]);
         void refreshArmies();
         return;
@@ -350,6 +373,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       },
       stopArmy: async (id: string) => {
         await armyApi.stopArmy(id);
+        await refreshArmies();
+      },
+      setArmyStance: async (id: string, stance: ArmyStance) => {
+        await armyApi.setArmyStance(id, stance);
+        await refreshArmies();
+      },
+      bombardArmy: async (id: string, target: BombardmentTarget) => {
+        await armyApi.bombardArmy(id, target);
         await refreshArmies();
       },
       pursueArmy: async (id: string, targetArmyId: string) => {

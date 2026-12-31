@@ -30,6 +30,7 @@ export const speedOf = (
   units: AssetBalances,
   research: ResearchResponse | null,
   now: number,
+  outOfFuel = false,
 ): number =>
   armySpeed(
     definitions,
@@ -39,4 +40,5 @@ export const speedOf = (
       completedAt: Date.parse(c.completedAt),
     })),
     now,
+    outOfFuel,
   );
