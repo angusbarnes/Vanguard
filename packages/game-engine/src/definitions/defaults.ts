@@ -1,5 +1,7 @@
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  ARMY_NAMES,
+  ARMY_TIER_DEFINITIONS,
   BATTLE_NAMES,
   BUILDING_DEFINITIONS,
   GAME_CONFIG,
@@ -26,6 +28,8 @@ export function loadDefaultDefinitions(): DefinitionRegistry {
     research: RESEARCH_DEFINITIONS,
     trophies: TROPHY_DEFINITIONS,
     battleNames: BATTLE_NAMES,
+    armyTiers: ARMY_TIER_DEFINITIONS,
+    armyNames: ARMY_NAMES,
     config: GAME_CONFIG,
   });
 }

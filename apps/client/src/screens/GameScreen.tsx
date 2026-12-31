@@ -8,12 +8,14 @@ import { GameClockDisplay } from '../components/GameClockDisplay';
 import { InventoryPanel, type InventoryTab } from '../components/InventoryPanel';
 import { MapStatusBar } from '../components/MapStatusBar';
 import { MilitaryPanel } from '../components/MilitaryPanel';
+import { PlayerMark } from '../components/PlayerName';
 import { ResearchPanel } from '../components/ResearchPanel';
 import { SideNav, type NavSection } from '../components/SideNav';
 import { TilePanel } from '../components/TilePanel';
 import { legOf } from '../game/armies';
-import { forceOf, sideOf } from '../game/battles';
+import { forceOf, sideColour } from '../game/battles';
 import { GameBridge, type TileCoordinate } from '../game/bridge';
+import { playerColour } from '../game/colours';
 import { fullAt, healthOf } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
 import type { WorldMapData } from '../game/map/WorldMapData';
@@ -93,6 +95,7 @@ function GameShell({ player }: { player: CurrentPlayer }) {
           {STATUS_LABEL[game.connection]}
         </span>
         <span className="player-name">
+          <PlayerMark colour={player.colour} />
           {player.displayName}
           {player.role === 'admin' && <span className="badge">Admin</span>}
         </span>
@@ -148,9 +151,6 @@ interface WorldViewProps {
 
 /** What the inspector shows. */
 type Selection = { tile: TileCoordinate } | { armyId: string } | { battleId: string } | null;
-
-/** Own side and the other, or side 1 and 2 of a battle between others. */
-const FORCE_COLOURS = { own: 0xd9b45a, rival: 0xd0553f, 1: 0x7fa8d9, 2: 0xb98ad0 } as const;
 
 /** Map, panels and status bar, wired together through the GameBridge. */
 function WorldView(props: WorldViewProps) {
@@ -213,7 +213,7 @@ function WorldView(props: WorldViewProps) {
         x: b.x,
         y: b.y,
         ownerId: b.ownerId,
-        own: b.ownerId === playerId,
+        colour: playerColour(b.ownerColour),
         underConstruction: b.status === 'under_construction',
         construction: {
           startsAt: Date.parse(b.constructionStartedAt),
@@ -234,7 +234,7 @@ function WorldView(props: WorldViewProps) {
         ...privateView(b.id),
       })),
     );
-  }, [bridge, worldBuildings, ownBuildings, playerId]);
+  }, [bridge, worldBuildings, ownBuildings]);
 
   useEffect(() => {
     if (clock) bridge.emit('view.clock', clock);
@@ -246,6 +246,7 @@ function WorldView(props: WorldViewProps) {
       armies.map((a) => ({
         id: a.id,
         own: a.ownerId === playerId,
+        colour: playerColour(a.ownerColour),
         size: a.size,
         leg: legOf(a),
         inBattle: a.battleId !== null,
@@ -259,10 +260,9 @@ function WorldView(props: WorldViewProps) {
       battles
         .filter((b) => !b.completedAt)
         .map((b) => {
-          const mine = sideOf(b, playerId);
           const force = (side: 1 | 2) => ({
             size: forceOf(b, side),
-            colour: FORCE_COLOURS[mine ? (mine === side ? 'own' : 'rival') : side],
+            colour: sideColour(b, side, playerId),
           });
           return { id: b.id, location: b.location, forces: [force(1), force(2)] as const };
         }),

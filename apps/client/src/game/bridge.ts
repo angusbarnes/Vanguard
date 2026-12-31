@@ -25,7 +25,8 @@ export interface MapBuilding extends TileCoordinate {
   buildingType: string;
   name: string | null;
   ownerId: string;
-  own: boolean;
+  /** Of its owner, as 0xRRGGBB. */
+  colour: number;
   underConstruction: boolean;
   /** Of its construction and of repairs, if any (game time, ms). The start of one that waits is in the future. */
   construction: Period;
@@ -44,6 +45,8 @@ export interface MapBuilding extends TileCoordinate {
 export interface MapArmy {
   id: string;
   own: boolean;
+  /** Of its owner, as 0xRRGGBB. */
+  colour: number;
   size: number;
   leg: MovementLeg;
   /** Drawn as part of the battle, unless it is on its way out. */

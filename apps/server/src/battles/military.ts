@@ -30,7 +30,7 @@ import {
 import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import {
-  armyName,
+  foreignArmyName,
   legColumns,
   legOf,
   loadArmies,
@@ -382,22 +382,21 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
   const coordinates = `(${Math.floor(battle.location.x)}, ${Math.floor(battle.location.y)})`;
   const place = `${battle.name} ${coordinates}`;
   const army = (id: string) => recordOf(military, id);
-  const foreignName = (a: ArmyRecord) => `${a.ownerName}'s ${armyName(a)}`;
   const notify = (playerId: string, message: string) =>
     publishToPlayer(tx, playerId, 'player.notification', { message });
 
   switch (event.type) {
     case 'battle_started': {
       const [a, b] = event.armyIds.map(army) as [ArmyRecord, ArmyRecord];
-      await notify(a.ownerPlayerId, `${armyName(a)} is fighting ${foreignName(b)}: ${place}.`);
-      await notify(b.ownerPlayerId, `${armyName(b)} is fighting ${foreignName(a)}: ${place}.`);
+      await notify(a.ownerPlayerId, `${a.name} is fighting ${foreignArmyName(b)}: ${place}.`);
+      await notify(b.ownerPlayerId, `${b.name} is fighting ${foreignArmyName(a)}: ${place}.`);
       return;
     }
     case 'army_joined': {
       const newcomer = army(event.armyId);
       for (const playerId of playersIn(battle)) {
         const own = playerId === newcomer.ownerPlayerId;
-        const name = own ? armyName(newcomer) : foreignName(newcomer);
+        const name = own ? newcomer.name : foreignArmyName(newcomer);
         await notify(playerId, `${name} joined the fight: ${place}.`);
       }
       return;
@@ -421,17 +420,17 @@ async function record(tx: Transaction, military: Military, event: BattleOccurren
         military,
         { [loser.id]: event.losses },
         event,
-        `${armyName(loser)} retreated from ${place}`,
+        `${loser.name} retreated from ${place}`,
       );
       await notify(
         loser.ownerPlayerId,
-        `${armyName(loser)} got away from ${place}, leaving ${lost} behind.`,
+        `${loser.name} got away from ${place}, leaving ${lost} behind.`,
       );
       return;
     }
     case 'army_destroyed': {
       const fallen = army(event.armyId);
-      await notify(fallen.ownerPlayerId, `${armyName(fallen)} was destroyed: ${place}.`);
+      await notify(fallen.ownerPlayerId, `${fallen.name} was destroyed: ${place}.`);
       return;
     }
     case 'battle_ended':

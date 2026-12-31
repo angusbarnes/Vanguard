@@ -1,11 +1,12 @@
 import type * as Phaser from 'phaser';
 import type { MapBuilding } from '../bridge';
+import { cssColour } from '../colours';
 
 /** Distance between the plate and the building, in screen pixels. */
 const GAP = 6;
 
 /**
- * Name plates above named capitals. They keep the same size on screen at every
+ * Name plates above named capitals, in the colour of the owner. They keep the same size on screen at every
  * zoom level, so they are drawn at the inverse scale of the camera.
  */
 export class NamePlates {
@@ -30,7 +31,7 @@ export class NamePlates {
             fontFamily: 'system-ui, "Segoe UI", sans-serif',
             fontSize: '13px',
             fontStyle: 'bold',
-            color: b.own ? '#f0cf7a' : '#f0a08f',
+            color: cssColour(b.colour),
             backgroundColor: 'rgba(18, 25, 20, 0.88)',
             padding: { x: 7, y: 3 },
           })

@@ -113,6 +113,20 @@
       "when": 1798663278262,
       "tag": "0015_clock_timeline",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798679002726,
+      "tag": "0016_army_names_and_player_colours",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798679003157,
+      "tag": "0017_drop_army_numbers",
+      "breakpoints": true
     }
   ]
 }

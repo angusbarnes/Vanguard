@@ -12,7 +12,8 @@ export interface RegisterPlayerInput {
 }
 
 /**
- * Creates a player and their settings row atomically. Username uniqueness is
+ * Creates a player and their settings row atomically, with the lowest colour
+ * number that nobody has. Username uniqueness is
  * enforced by a case-insensitive unique index, so concurrent registrations of
  * the same name cannot both succeed.
  */
@@ -26,9 +27,14 @@ export async function registerPlayer(
 
   try {
     return await db.transaction(async (tx) => {
+      // One registration at a time, so that two players never choose the same colour.
+      await tx.execute(sql`lock table ${players} in share row exclusive mode`);
+      const taken = new Set((await tx.select({ n: players.colour }).from(players)).map((p) => p.n));
+      let colour = 1;
+      while (taken.has(colour)) colour++;
       const [player] = await tx
         .insert(players)
-        .values({ username: input.username, passwordHash, role })
+        .values({ username: input.username, passwordHash, role, colour })
         .returning({ id: players.id, username: players.username, role: players.role });
       if (!player) throw new Error('Player insert returned no row');
 
@@ -38,6 +44,7 @@ export async function registerPlayer(
         id: player.id,
         username: player.username,
         displayName: player.username,
+        colour,
         role: player.role,
       };
     });
@@ -69,6 +76,7 @@ export async function authenticatePlayer(
       role: players.role,
       status: players.status,
       displayName: playerSettings.displayName,
+      colour: players.colour,
     })
     .from(players)
     .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
@@ -88,6 +96,7 @@ export async function authenticatePlayer(
     id: row.id,
     username: row.username,
     displayName: row.displayName ?? row.username,
+    colour: row.colour,
     role: row.role,
   };
 }

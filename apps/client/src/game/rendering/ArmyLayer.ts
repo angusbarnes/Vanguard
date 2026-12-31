@@ -1,17 +1,15 @@
 import type * as Phaser from 'phaser';
 import { isMoving, positionAt, type MapPoint } from '@vanguard/game-engine';
-import { ARMY_FRAMES, TEXTURES, type AssetManifest } from '../assets/manifest';
+import { armyFrame, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapArmy } from '../bridge';
 
 const SPRITE = 32;
-/** The pole of the banner stands on the army's position. */
-const ORIGIN = { x: 0.3, y: 0.92 };
-const MIN_SCREEN_PIXELS = 18;
-const OWN_COLOUR = 0xf0cf7a;
-const RIVAL_COLOUR = 0xe8806c;
+/** The front row stands on the army's position. */
+const ORIGIN = { x: 0.5, y: 0.92 };
+const MIN_SCREEN_PIXELS = 24;
 
-/** Larger armies get a larger banner, but only slowly (spec 17.3). */
-const scaleFor = (size: number) => Math.min(1.5, 0.6 + 0.1 * Math.log(1 + size));
+/** Larger armies are drawn larger, but only slowly (spec 17.3): the picture tells the size. */
+const scaleFor = (size: number) => Math.min(1.5, 0.8 + 0.07 * Math.log(1 + size));
 
 /** The marker of a battle stands for everyone fighting in it. */
 const isShown = (army: MapArmy, now: number) => !army.inBattle || isMoving(army.leg, now);
@@ -48,14 +46,14 @@ export class ArmyLayer {
       this.sprites.delete(id);
     }
     for (const army of armies) {
-      if (this.sprites.has(army.id)) continue;
-      const frame = this.manifest.armies.frames[army.own ? ARMY_FRAMES.own : ARMY_FRAMES.rival];
-      if (frame === undefined) continue;
-      const sprite = this.scene.add
-        .image(0, 0, TEXTURES.armies, frame)
-        .setOrigin(ORIGIN.x, ORIGIN.y);
-      this.container.add(sprite);
-      this.sprites.set(army.id, sprite);
+      let sprite = this.sprites.get(army.id);
+      if (!sprite) {
+        sprite = this.scene.add.image(0, 0, TEXTURES.armies).setOrigin(ORIGIN.x, ORIGIN.y);
+        this.container.add(sprite);
+        this.sprites.set(army.id, sprite);
+      }
+      // A tier without art of its own is drawn with the first picture, rather than not at all.
+      sprite.setFrame(this.manifest.armies.frames[armyFrame(army.size)] ?? 0).setTint(army.colour);
     }
   }
 
@@ -75,9 +73,8 @@ export class ArmyLayer {
         .setScale(this.scaleOf(army, zoom))
         .setVisible(isShown(army, now));
 
-      const colour = army.own ? OWN_COLOUR : RIVAL_COLOUR;
       if (isMoving(army.leg, now) && (army.own || selected)) {
-        this.drawRoute(x, y, army.leg.destination, colour, selected ? 0.95 : 0.45);
+        this.drawRoute(x, y, army.leg.destination, army.colour, selected ? 0.95 : 0.45);
       }
       if (selected) {
         const r = Math.max(9, 8 / zoom);
@@ -95,7 +92,7 @@ export class ArmyLayer {
     this.lines.strokeCircle(to.x * t, to.y * t, 5 / zoom);
   }
 
-  /** Armies whose banner is under a world position (pixels), the closest first. */
+  /** Armies whose picture is under a world position (pixels), the closest first. */
   at(world: MapPoint, now: number): MapArmy[] {
     const zoom = this.scene.cameras.main.zoom;
     const t = this.manifest.tileSize;

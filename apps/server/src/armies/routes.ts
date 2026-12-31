@@ -4,6 +4,7 @@ import {
   buildingOrderRequestSchema,
   createArmyRequestSchema,
   moveArmyRequestSchema,
+  nameArmyRequestSchema,
   pursueArmyRequestSchema,
   transferArmyUnitsRequestSchema,
   type ArmyListResponse,
@@ -14,6 +15,7 @@ import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
+import { nameArmy } from './names';
 import { attackBuilding, listArmies, moveArmy, pursueArmy, stationArmy, stopArmy } from './orders';
 import { createArmy, transferArmyUnits } from './units';
 
@@ -48,6 +50,13 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const { id } = parseInput(armyIdParamsSchema, request.params);
     const destination = parseInput(moveArmyRequestSchema, request.body);
     return { army: await moveArmy(ctx, await currentWorld(), player.id, id, destination) };
+  });
+
+  app.post('/api/armies/:id/name', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { name } = parseInput(nameArmyRequestSchema, request.body);
+    return { army: await nameArmy(ctx, await currentWorld(), player.id, id, name) };
   });
 
   app.post('/api/armies/:id/pursue', async (request): Promise<ArmyResponse> => {

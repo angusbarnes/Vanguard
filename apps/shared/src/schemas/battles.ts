@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mapPointSchema } from './armies';
 import { assetBalancesSchema } from './assets';
+import { playerColourSchema } from './auth';
 
 /** Battle API contracts (spec 20.7). All timestamps are game time (ISO 8601). */
 
@@ -8,9 +9,10 @@ export const battleSideSchema = z.union([z.literal(1), z.literal(2)]);
 
 export const battleArmySchema = z.object({
   armyId: z.string().uuid(),
-  number: z.number().int().positive(),
+  name: z.string(),
   ownerId: z.string().uuid(),
   ownerName: z.string(),
+  ownerColour: playerColourSchema,
   side: battleSideSchema,
   status: z.enum(['fighting', 'retreating', 'retreated', 'destroyed', 'survived']),
   joinedAt: z.string(),

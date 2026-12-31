@@ -1,4 +1,6 @@
+import { armyTier } from '@vanguard/game-engine';
 import { z } from 'zod';
+import { definitions } from '../definitions';
 
 /**
  * Asset manifest (public/assets/manifest.json). Maps definition ids to frames
@@ -22,9 +24,9 @@ export const assetManifestSchema = z.object({
   units: sheetSchema,
   /** One frame per building type, plus CONSTRUCTION_FRAME. */
   buildings: sheetSchema,
-  /** Banners: ARMY_FRAMES. */
+  /** One frame per army tier: armyFrame. Drawn in the colour of the owner. */
   armies: sheetSchema,
-  /** The people at building sites: builderFrame. */
+  /** The people at building sites: builderFrame. Drawn in the colour of the owner. */
   builders: sheetSchema,
   /** The marker of a battle in progress, and the grave it leaves: BATTLE_FRAMES. */
   battles: sheetSchema,
@@ -37,11 +39,10 @@ export type AssetManifest = z.infer<typeof assetManifestSchema>;
 /** Drawn instead of a building until it is finished. */
 export const CONSTRUCTION_FRAME = 'under_construction';
 
-/** The banner says whose army it is, not what is in it. */
-export const ARMY_FRAMES = { own: 'army_own', rival: 'army_rival' } as const;
+/** The picture says how large an army is, but not what is in it. */
+export const armyFrame = (size: number) => `army_${armyTier(definitions, size).id}`;
 
-export const builderFrame = (own: boolean, pose: 'stand' | 'walk' | 'work') =>
-  `builder_${own ? 'own' : 'rival'}_${pose}`;
+export const builderFrame = (pose: 'stand' | 'walk' | 'work') => `builder_${pose}`;
 
 export const BATTLE_FRAMES = { battle: 'battle', grave: 'grave' } as const;
 
@@ -51,7 +52,7 @@ export const TEXTURES = {
   terrain: 'terrain-tiles',
   resources: 'resource-icons',
   buildings: 'building-sprites',
-  armies: 'army-banners',
+  armies: 'army-sprites',
   builders: 'builders',
   battles: 'battle-markers',
 } as const;

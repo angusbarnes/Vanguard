@@ -9,8 +9,8 @@
  *   apps/client/public/assets/icons/items.png       one 16x16 icon per manufactured item
  *   apps/client/public/assets/icons/units.png       one 16x16 icon per unit type
  *   apps/client/public/assets/buildings/buildings.png  one 32x32 sprite per building + scaffold
- *   apps/client/public/assets/armies/armies.png     32x32 banners: own and rival
- *   apps/client/public/assets/builders/builders.png  16x16 people: three poses, own and rival
+ *   apps/client/public/assets/armies/armies.png     one 32x32 sprite per army tier, in grey
+ *   apps/client/public/assets/builders/builders.png  16x16 people in three poses, in grey
  *   apps/client/public/assets/battles/battles.png   32x32 markers: a battle in progress, and a grave
  *   apps/client/public/assets/trophies/trophies.png  one 32x32 sprite per kind of trophy
  *   apps/client/public/assets/manifest.json         id -> frame mapping (see spec 17.6)
@@ -24,6 +24,7 @@ import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ARMY_TIER_DEFINITIONS,
   BUILDING_DEFINITIONS,
   ITEM_DEFINITIONS,
   RESOURCE_DEFINITIONS,
@@ -356,58 +357,103 @@ BUILDING_DEFINITIONS.forEach((building, i) => {
 }
 writePng(resolve(ROOT, 'apps/client/public/assets/buildings/buildings.png'), buildingSheet);
 
-// --- Army banners (the pole stands on the army's position) ---
-const armyColours = { army_own: ['#d9b45a', '#a37d2c'], army_rival: ['#d0553f', '#8f3323'] };
+// --- Armies: a crowd that grows with the tier, standing on the army's position. ---
+// Light grey, because the client gives armies and builders the colour of their owner.
+const CLOTH = '#f4f4f4';
+const SHADE = '#b4b4b4';
+const SKIN = '#d8d8d8';
+const armySheet = new PixelCanvas(TILE * ARMY_TIER_DEFINITIONS.length, TILE);
+/** Six pixels wide and nine high, facing the viewer. */
+const paintSoldier = (ox: number, x: number, y: number) => {
+  const rect = (dx: number, dy: number, w: number, h: number, colour: Rgba) =>
+    armySheet.fillRect(ox + x + dx, y + dy, w, h, colour);
+  rect(1, 0, 4, 9, INK); // Outline.
+  rect(0, 3, 6, 4, INK);
+  rect(2, 1, 2, 1, hex(CLOTH)); // Helmet, face, body with arms, legs.
+  rect(2, 2, 2, 1, hex(SKIN));
+  rect(1, 4, 4, 2, hex(CLOTH));
+  rect(2, 6, 2, 1, hex(SHADE));
+};
+const paintFlag = (ox: number, x: number, w: number, h: number) => {
+  armySheet.fillRect(ox + x, 0, 2, 18, INK);
+  armySheet.fillRect(ox + x + 1, 0, w + 2, h + 2, INK);
+  armySheet.fillRect(ox + x + 2, 1, w, h, hex(CLOTH));
+  armySheet.fillRect(ox + x + 2, h - 1, w, 2, hex(SHADE));
+};
+/** Soldiers in each row from back to front, and flags behind them: [x, width, height]. */
+const armyPictures: Record<string, { rows: number[]; flags?: [number, number, number][] }> = {
+  team: { rows: [2] },
+  squad: { rows: [2, 2] },
+  platoon: { rows: [3, 3], flags: [[14, 7, 5]] },
+  company: { rows: [3, 4, 3], flags: [[14, 10, 7]] },
+  battalion: {
+    rows: [4, 5, 4],
+    flags: [
+      [4, 8, 6],
+      [18, 8, 6],
+    ],
+  },
+  brigade: {
+    rows: [5, 4, 5, 4],
+    flags: [
+      [2, 6, 5],
+      [12, 6, 5],
+      [22, 6, 5],
+    ],
+  },
+  division: { rows: [5, 4, 5, 4], flags: [[4, 21, 8]] },
+  corps: {
+    rows: [5, 4, 5, 4],
+    flags: [
+      [0, 13, 8],
+      [16, 13, 8],
+    ],
+  },
+};
 const armyFrames: Record<string, number> = {};
-const armySheet = new PixelCanvas(TILE * Object.keys(armyColours).length, TILE);
-Object.entries(armyColours).forEach(([id, [cloth, shade]], i) => {
+ARMY_TIER_DEFINITIONS.forEach(({ id }, i) => {
+  const picture = armyPictures[id];
+  if (!picture) throw new Error(`No placeholder picture for army tier "${id}"`);
   const ox = i * TILE;
-  armySheet.fillRect(ox + 7, 1, 5, 30, INK);
-  armySheet.fillRect(ox + 8, 2, 3, 28, hex('#c9bfa8'));
-  armySheet.fillRect(ox + 10, 3, 20, 16, INK);
-  armySheet.fillRect(ox + 11, 4, 18, 14, hex(cloth!));
-  armySheet.fillRect(ox + 11, 15, 18, 3, hex(shade!));
-  // Crossed swords.
-  for (let n = 0; n < 9; n++) {
-    armySheet.fillRect(ox + 16 + n, 5 + n, 2, 1, INK);
-    armySheet.fillRect(ox + 24 - n, 5 + n, 2, 1, INK);
-  }
-  armyFrames[id] = i;
+  picture.flags?.forEach(([x, w, h]) => paintFlag(ox, x, w, h));
+  picture.rows.forEach((n, row) => {
+    const step = n > 4 ? 6 : n > 2 ? 7 : 9;
+    const left = Math.floor((TILE - (n - 1) * step - 6) / 2);
+    const top = 21 - (picture.rows.length - 1 - row) * (picture.rows.length > 2 ? 4 : 8);
+    for (let c = 0; c < n; c++) paintSoldier(ox, left + c * step, top);
+  });
+  armyFrames[`army_${id}`] = i;
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/armies/armies.png'), armySheet);
 
-// --- Builders: a person in a tunic of the owner's colour, with a yellow helmet (facing right) ---
-const builderColours = { own: '#d9b45a', rival: '#d0553f' };
+// --- Builders: a person with a helmet and a hammer (facing right) ---
 const builderPoses = ['stand', 'walk', 'work'] as const;
 const builderFrames: Record<string, number> = {};
-const builderSheet = new PixelCanvas(ICON * 6, ICON);
-Object.entries(builderColours).forEach(([side, tunic], i) => {
-  builderPoses.forEach((pose, j) => {
-    const frame = i * builderPoses.length + j;
-    const ox = frame * ICON;
-    const rect = (x: number, y: number, w: number, h: number, colour: string) =>
-      builderSheet.fillRect(ox + x, y, w, h, hex(colour));
-    builderSheet.fillRect(ox + 4, 1, 7, 13, INK); // Outline.
-    rect(5, 2, 5, 2, '#f3d34a');
-    rect(5, 4, 5, 2, '#e8b88c');
-    rect(5, 6, 5, 5, tunic);
-    rect(5, 9, 5, 1, '#4a3520');
-    for (const x of pose === 'walk' ? [3, 9] : [5, 8]) {
-      builderSheet.fillRect(ox + x - 1, 11, 4, 5, INK);
-      rect(x, 11, 2, 4, '#3f5170');
-    }
-    // An arm with a hammer, raised or striking.
-    if (pose === 'work') {
-      rect(10, 8, 3, 1, '#e8b88c');
-      rect(13, 8, 1, 3, '#8a5a2e');
-      rect(12, 11, 3, 2, '#c4ccd4');
-    } else {
-      rect(10, 6, 2, 1, '#e8b88c');
-      rect(12, 3, 1, 5, '#8a5a2e');
-      rect(11, 2, 3, 2, '#c4ccd4');
-    }
-    builderFrames[`builder_${side}_${pose}`] = frame;
-  });
+const builderSheet = new PixelCanvas(ICON * builderPoses.length, ICON);
+builderPoses.forEach((pose, frame) => {
+  const ox = frame * ICON;
+  const rect = (x: number, y: number, w: number, h: number, colour: string) =>
+    builderSheet.fillRect(ox + x, y, w, h, hex(colour));
+  builderSheet.fillRect(ox + 4, 1, 7, 13, INK); // Outline.
+  rect(5, 2, 5, 2, CLOTH);
+  rect(5, 4, 5, 2, SKIN);
+  rect(5, 6, 5, 5, CLOTH);
+  rect(5, 9, 5, 1, '#505050');
+  for (const x of pose === 'walk' ? [3, 9] : [5, 8]) {
+    builderSheet.fillRect(ox + x - 1, 11, 4, 5, INK);
+    rect(x, 11, 2, 4, '#808080');
+  }
+  // An arm with a hammer, raised or striking.
+  if (pose === 'work') {
+    rect(10, 8, 3, 1, SKIN);
+    rect(13, 8, 1, 3, '#606060');
+    rect(12, 11, 3, 2, SHADE);
+  } else {
+    rect(10, 6, 2, 1, SKIN);
+    rect(12, 3, 1, 5, '#606060');
+    rect(11, 2, 3, 2, SHADE);
+  }
+  builderFrames[`builder_${pose}`] = frame;
 });
 writePng(resolve(ROOT, 'apps/client/public/assets/builders/builders.png'), builderSheet);
 

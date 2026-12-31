@@ -1,4 +1,5 @@
 import type { Battle, BattleArmy, BattleSide } from '@vanguard/shared';
+import { playerColour } from './colours';
 
 export const isPresent = (a: BattleArmy) => a.status === 'fighting' || a.status === 'retreating';
 
@@ -14,6 +15,17 @@ export const forceOf = (battle: Battle, side: BattleSide) =>
 /** The side a player is or was on, if any. */
 export const sideOf = (battle: Battle, playerId: string): BattleSide | null =>
   battle.armies.find((a) => a.ownerId === playerId)?.side ?? null;
+
+/**
+ * The colour of a side, as 0xRRGGBB: the player's own if they are on it, and
+ * otherwise that of whoever was there first. Two sides never look the same,
+ * because nobody is on both.
+ */
+export function sideColour(battle: Battle, side: BattleSide, playerId: string): number {
+  const armies = armiesOf(battle, side);
+  const leader = armies.find((a) => a.ownerId === playerId) ?? armies[0];
+  return playerColour(leader?.ownerColour ?? 1);
+}
 
 /** "You and Bob" */
 export function sideName(battle: Battle, side: BattleSide, playerId: string): string {

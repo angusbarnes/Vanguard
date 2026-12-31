@@ -5,7 +5,8 @@ import {
   assetName,
   distanceBetween,
   isMoving,
-  lowestFreeNumber,
+  nameArmy,
+  nameForSize,
   positionAt,
   removeArmy,
   standingAt,
@@ -26,7 +27,8 @@ import type {
 import { AppError } from '../api/errors';
 import { createArmyAccount } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { toArmyState, withMilitary, type Military } from '../battles/military';
+import { recordOf, toArmyState, withMilitary, type Military } from '../battles/military';
+import { newNameSeed } from '../battles/seeds';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
@@ -40,6 +42,9 @@ import { legColumns, loadArmies, type ArmyRecord } from './records';
  * merging and stationing are one operation: units go from one holder to
  * another, at least one of which is an army. Doing them all here means there
  * is one set of rules, and one place that could ever lose a soldier.
+ *
+ * It is also the only time when a name follows the size of an army. Losses in
+ * battle do not change it: what is left of a company is still that company.
  */
 
 /** One side of a movement of units, checked. */
@@ -74,7 +79,7 @@ export async function createArmy(
           `You can have at most ${maxPerPlayer} armies at once.`,
         );
       }
-      const army = await insertArmy(tx, m, playerId, source);
+      const army = await insertArmy(tx, m, playerId, source, unitTotal(units));
       createdId = army.id;
       const target: Holder = {
         accountId: m.records.get(army.id)?.inventoryAccountId ?? '',
@@ -183,8 +188,9 @@ async function insertArmy(
   military: Military,
   playerId: string,
   source: Holder,
+  size: number,
 ): Promise<ArmyState> {
-  const record = await insertArmyRow(tx, military, {
+  const record = await insertArmyRow(tx, military, size, {
     ownerPlayerId: playerId,
     ...legColumns(standingAt(source.position, military.now)),
     // Splitting off changes nothing about a truce.
@@ -196,28 +202,20 @@ async function insertArmy(
   return army;
 }
 
-/** Adds the row and the account of an army, with the lowest number that the owner has free. */
+/** Adds the row and the account of an army, with a random name for the size it will have. */
 export async function insertArmyRow(
   tx: Transaction,
-  { records, worldId }: Military,
-  army: Omit<typeof armies.$inferInsert, 'worldId' | 'number' | 'inventoryAccountId'>,
+  military: Military,
+  size: number,
+  army: Omit<typeof armies.$inferInsert, 'worldId' | 'name' | 'inventoryAccountId'>,
 ): Promise<ArmyRecord> {
-  const active = await tx
-    .select({ number: armies.number })
-    .from(armies)
-    .where(
-      and(
-        eq(armies.worldId, worldId),
-        eq(armies.ownerPlayerId, army.ownerPlayerId),
-        eq(armies.status, 'active'),
-      ),
-    );
+  const { records, worldId } = military;
   const [created] = await tx
     .insert(armies)
     .values({
       ...army,
       worldId,
-      number: lowestFreeNumber(active.map((a) => a.number)),
+      name: randomName(military, army.ownerPlayerId, size),
       inventoryAccountId: await createArmyAccount(tx, worldId),
     })
     .returning({ id: armies.id });
@@ -227,17 +225,44 @@ export async function insertArmyRow(
   return record;
 }
 
+/** A name that differs from those of the owner's other armies. */
+export function randomName(
+  { records, state, simulation }: Military,
+  ownerId: string,
+  size: number,
+): string {
+  const taken = [...records.values()]
+    .filter((a) => a.ownerPlayerId === ownerId && state.armies.has(a.id))
+    .map((a) => a.name);
+  return nameArmy(simulation.registry, size, newNameSeed(), taken);
+}
+
+/** Changes the name of an army. Everyone hears about it when the command ends. */
+export async function setArmyName(
+  tx: Transaction,
+  military: Military,
+  armyId: string,
+  name: string,
+): Promise<void> {
+  const record = recordOf(military, armyId);
+  if (record.name === name) return;
+  record.name = name;
+  await tx.update(armies).set({ name }).where(eq(armies.id, armyId));
+  military.state.changedArmies.add(armyId);
+}
+
 /** Moves the units in the ledger and in the simulation. An army left empty is disbanded. */
 async function moveUnits(
   ctx: GameContext,
   tx: Transaction,
-  { state, worldId, now }: Military,
+  military: Military,
   playerId: string,
   type: 'ARMY_DEPLOYED' | 'ARMY_UNITS_MOVED',
   from: Holder,
   to: Holder,
   units: AssetAmounts,
 ): Promise<void> {
+  const { state, worldId, now } = military;
   const moved = Object.entries(units)
     .map(([id, n]) => `${n} × ${assetName(ctx.definitions, id)}`)
     .join(', ');
@@ -255,8 +280,14 @@ async function moveUnits(
   if (to.army) to.army.units = addUnits(to.army.units, units);
   for (const holder of [from, to]) {
     if (holder.army) {
-      if (unitTotal(holder.army.units) === 0) removeArmy(state, holder.army.id);
-      else state.changedArmies.add(holder.army.id);
+      const { id } = holder.army;
+      const size = unitTotal(holder.army.units);
+      if (size === 0) removeArmy(state, id);
+      else {
+        state.changedArmies.add(id);
+        const { name } = recordOf(military, id);
+        await setArmyName(tx, military, id, nameForSize(ctx.definitions, name, size));
+      }
     }
     if (holder.building) {
       await publishToPlayer(tx, playerId, 'player.building.changed', {

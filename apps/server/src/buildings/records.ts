@@ -29,9 +29,10 @@ import { getBalancesByAccount } from '../assets/accounts';
 import type { GameContext } from '../context';
 import { knownCompletions, loadResearch } from '../research/service';
 
-/** A building row together with its owner's name and the deposit it works. */
+/** A building row together with its owner's name and colour, and the deposit it works. */
 export interface BuildingRecord extends BuildingRow {
   ownerName: string;
+  ownerColour: number;
   deposit: (DepositRef & { abundanceGradeId: string }) | null;
 }
 
@@ -50,6 +51,7 @@ export async function loadBuildings(
       building: buildings,
       username: players.username,
       displayName: playerSettings.displayName,
+      ownerColour: players.colour,
       depositX: worldTiles.x,
       depositY: worldTiles.y,
       resourceId: tileResourceDeposits.resourceId,
@@ -67,6 +69,7 @@ export async function loadBuildings(
   return rows.map((r) => ({
     ...r.building,
     ownerName: r.displayName ?? r.username,
+    ownerColour: r.ownerColour,
     deposit:
       r.resourceId !== null &&
       r.abundanceGradeId !== null &&
@@ -186,6 +189,7 @@ export function toPublicBuilding(b: BuildingRecord, now: number): PublicBuilding
     buildingType: b.buildingType,
     ownerId: b.ownerPlayerId,
     ownerName: b.ownerName,
+    ownerColour: b.ownerColour,
     x: b.tileX,
     y: b.tileY,
     status: statusAt(b, now),

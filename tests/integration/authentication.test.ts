@@ -32,6 +32,7 @@ describe('registration', () => {
       username: 'Commander',
       displayName: 'Commander',
       role: 'player',
+      colour: 1,
     });
 
     const cookie = res.cookies.find((c) => c.name === 'vanguard_session');
@@ -41,6 +42,13 @@ describe('registration', () => {
     const meRes = await me(sessionCookie(res));
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json().player.username).toBe('Commander');
+  });
+
+  it('gives every player another colour, also when many register at once', async () => {
+    const all = await Promise.all(['anna', 'ben', 'cleo', 'dan'].map((name) => register(name)));
+    expect(all.map((r) => r.json().player.colour).sort()).toEqual([1, 2, 3, 4]);
+    expect((await register('Anna')).statusCode).toBe(409);
+    expect((await register('eve')).json().player.colour).toBe(5);
   });
 
   it('stores passwords in the configured scheme (plain in development)', async () => {

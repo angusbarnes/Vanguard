@@ -6,6 +6,7 @@ import type { Army, OwnedBuilding, ResearchResponse } from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { foreignArmyName } from '../../apps/server/src/armies/records';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import * as publish from '../../apps/server/src/realtime/publish';
 import {
@@ -187,8 +188,8 @@ describe('a siege', () => {
     expect((await view(building.id)).contents).toEqual({ iron: Math.floor((hours + 1) * 10) });
 
     const messages = notify.mock.calls.map(([, , , payload]) => JSON.stringify(payload)).join();
-    expect(messages).toContain("Alice's Army 1 is attacking your Mine (25, 0).");
-    expect(messages).toContain("Army 1 is attacking Bob's Mine (25, 0).");
+    expect(messages).toContain(`${foreignArmyName(army)} is attacking your Mine (25, 0).`);
+    expect(messages).toContain(`${army.name} is attacking Bob's Mine (25, 0).`);
     expect(messages).not.toContain('arrived at');
   });
 
@@ -486,7 +487,8 @@ describe('guards', () => {
     await stock(outpost, { infantry: 60 });
     const army = await besiege(outpost, 15);
     const [guards] = (await listArmies(bob)).filter((a) => a.ownerId === bob.id);
-    expect(guards).toMatchObject({ number: 1, units: { infantry: 60 } });
+    expect(guards).toMatchObject({ units: { infantry: 60 } });
+    expect(guards?.name).toMatch(/ Company$/);
     expect((await view(outpost)).contents).toEqual({});
     t.clock.advanceHours(6);
     await work();

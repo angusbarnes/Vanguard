@@ -23,14 +23,14 @@ const CORNERS: readonly MapPoint[] = [
 interface Job extends Period {
   key: string;
   ownerId: string;
-  own: boolean;
+  colour: number;
   site: TileCoordinate;
 }
 
 interface Builder {
   id: number;
   ownerId: string;
-  own: boolean;
+  colour: number;
   /** Null on the way home. */
   job: Job | null;
   from: MapPoint;
@@ -40,7 +40,8 @@ interface Builder {
 
 export interface BuilderView {
   id: number;
-  own: boolean;
+  /** Of their employer. */
+  colour: number;
   /** In tiles. */
   position: MapPoint;
   /** Where to, while walking. Null while working. */
@@ -59,7 +60,7 @@ export class BuilderCrew {
         ...period,
         key: `${b.id}:${kind}`,
         ownerId: b.ownerId,
-        own: b.own,
+        colour: b.colour,
         site: { x: b.x, y: b.y },
       });
       return [
@@ -112,7 +113,7 @@ export class BuilderCrew {
       this.builders.push({
         id: this.nextId++,
         ownerId: job.ownerId,
-        own: job.own,
+        colour: job.colour,
         job,
         from: home ?? to,
         to,
@@ -121,7 +122,7 @@ export class BuilderCrew {
     }
 
     this.builders = this.builders.filter((b) => b.job || now < arrivalAt(b));
-    return this.builders.map((b) => ({ id: b.id, own: b.own, ...place(b, now) }));
+    return this.builders.map((b) => ({ id: b.id, colour: b.colour, ...place(b, now) }));
   }
 
   private nearestCapital(ownerId: string, to: MapPoint): MapPoint | undefined {

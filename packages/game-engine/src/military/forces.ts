@@ -38,11 +38,3 @@ export const earnsTrophy = (
   registry: DefinitionRegistry,
   forces: readonly [number, number],
 ): boolean => Math.min(...forces) >= registry.config.battle.trophyMinimumForce;
-
-/** The number of a new army. Numbers are only names, so those of disbanded armies are used again. */
-export function lowestFreeNumber(taken: readonly number[]): number {
-  const used = new Set(taken);
-  let n = 1;
-  while (used.has(n)) n++;
-  return n;
-}

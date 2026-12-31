@@ -3,13 +3,11 @@ import type { Army, AssetBalances, ResearchResponse } from '@vanguard/shared';
 import type { TileCoordinate } from './bridge';
 import { definitions } from './definitions';
 
-export const armyName = (army: Army) => `Army ${army.number}`;
-
-/** The player's own armies, which are the ones whose composition is known, by number. */
+/** The player's own armies, which are the ones whose composition is known, by name. */
 export const ownArmies = (armies: readonly Army[]) =>
   armies
     .flatMap((army) => (army.units ? [{ army, units: army.units }] : []))
-    .sort((a, b) => a.army.number - b.army.number);
+    .sort((a, b) => a.army.name.localeCompare(b.army.name, undefined, { numeric: true }));
 
 export const legOf = ({ start, destination, departureAt, arrivalAt }: Army): MovementLeg => ({
   start,

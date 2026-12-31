@@ -65,6 +65,7 @@ export async function resolveSession(
       role: players.role,
       status: players.status,
       displayName: playerSettings.displayName,
+      colour: players.colour,
     })
     .from(sessions)
     .innerJoin(players, eq(players.id, sessions.playerId))
@@ -87,6 +88,7 @@ export async function resolveSession(
       id: row.playerId,
       username: row.username,
       displayName: row.displayName ?? row.username,
+      colour: row.colour,
       role: row.role,
     },
   };

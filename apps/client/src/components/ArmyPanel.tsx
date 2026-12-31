@@ -7,24 +7,22 @@ import {
   type GameClock,
   type MapPoint,
 } from '@vanguard/game-engine';
-import type { Army, AssetBalances, UnitHolder } from '@vanguard/shared';
 import {
-  armyName,
-  armyPosition,
-  formatTile,
-  legOf,
-  ownArmies,
-  speedOf,
-  tileOf,
-} from '../game/armies';
+  MAX_ARMY_NAME_LENGTH,
+  type Army,
+  type AssetBalances,
+  type UnitHolder,
+} from '@vanguard/shared';
+import { armyPosition, formatTile, legOf, ownArmies, speedOf, tileOf } from '../game/armies';
 import { buildingDefinition, buildingName, definitions } from '../game/definitions';
 import { formatDuration } from '../game/format';
 import { describeBuilding, orderFor, siegeDuration } from '../game/orders';
 import { useCommand } from '../state/useCommand';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
-import { ArmyLink, ArmyStatus } from './ArmyParts';
-import { AssetIcon } from './Assets';
+import { ArmyIcon, ArmyLink, ArmyStatus } from './ArmyParts';
+import { NameForm } from './NameForm';
+import { OwnedBy } from './PlayerName';
 import { UnitList } from './UnitList';
 import { UnitPicker } from './UnitPicker';
 
@@ -52,15 +50,15 @@ export function ArmyPanel(props: ArmyPanelProps) {
     <aside className="inspector" aria-label="Selected army">
       <header className="panel-header">
         <h2 className="amount">
-          <AssetIcon id={own ? 'army_own' : 'army_rival'} size={24} />
-          {armyName(army)}
+          <ArmyIcon army={army} size={32} />
+          {army.name}
         </h2>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
           ×
         </button>
       </header>
       <p className="muted">
-        Owned by {own ? 'you' : army.ownerName}, {army.size.toLocaleString()}{' '}
+        <OwnedBy item={army} own={own} />, {army.size.toLocaleString()}{' '}
         {army.size === 1 ? 'unit' : 'units'}
       </p>
       <p>
@@ -104,7 +102,7 @@ function Pursue({ target, game }: { target: Army; game: GameState }) {
         <select value={chosen.id} onChange={(e) => setChosenId(e.target.value)}>
           {free.map(({ army }) => (
             <option key={army.id} value={army.id}>
-              {armyName(army)} ({army.size.toLocaleString()} units)
+              {army.name} ({army.size.toLocaleString()} units)
             </option>
           ))}
         </select>
@@ -208,6 +206,13 @@ function OwnArmy({
       ) : (
         <Reorganise army={army} units={units} game={game} now={now} onShowArmy={onShowArmy} />
       )}
+      <NameForm
+        key={army.name}
+        current={army.name}
+        maxLength={MAX_ARMY_NAME_LENGTH}
+        placeholder="Leave empty for a random name"
+        onSave={(name) => game.nameArmy(army.id, name)}
+      />
     </>
   );
 }
@@ -291,7 +296,7 @@ function Reorganise({
       )
       .map((a) => ({
         key: a.id,
-        label: `${armyName(a)} (${a.size.toLocaleString()} units)`,
+        label: `${a.name} (${a.size.toLocaleString()} units)`,
         holder: { type: 'army' as const, id: a.id },
       })),
     ...(army.size > 1 ? [{ key: 'new', label: 'A new army', holder: null }] : []),

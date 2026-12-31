@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { assetBalancesSchema } from './assets';
+import { playerColourSchema } from './auth';
 import { assetAmountsSchema, definitionIdSchema } from './definitions';
+import { visibleTextSchema } from './text';
 
 /** Building API contracts (spec 20.3). All timestamps are game time (ISO 8601). */
 
@@ -14,6 +16,7 @@ export const publicBuildingSchema = z.object({
   buildingType: z.string(),
   ownerId: z.string().uuid(),
   ownerName: z.string(),
+  ownerColour: playerColourSchema,
   x: z.number().int(),
   y: z.number().int(),
   status: buildingStatusSchema,
@@ -146,15 +149,7 @@ export const transferUnitsResponseSchema = z.object({ buildings: z.array(ownedBu
 
 /** An empty name removes the current one. */
 export const nameBuildingRequestSchema = z.object({
-  name: z
-    .string()
-    .transform((s) => s.trim().replace(/ +/g, ' '))
-    .pipe(
-      z
-        .string()
-        .max(MAX_BUILDING_NAME_LENGTH, `At most ${MAX_BUILDING_NAME_LENGTH} characters`)
-        .regex(/^\P{C}*$/u, 'Use only visible characters'),
-    ),
+  name: visibleTextSchema(MAX_BUILDING_NAME_LENGTH),
 });
 
 export const nameBuildingResponseSchema = z.object({ building: publicBuildingSchema });

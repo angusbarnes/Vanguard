@@ -75,6 +75,8 @@ export interface GameState {
   /** Returns the id of the new army. */
   createArmy: (request: CreateArmyRequest) => Promise<string>;
   transferArmyUnits: (request: TransferArmyUnitsRequest) => Promise<void>;
+  /** An empty name asks for a random one. */
+  nameArmy: (armyId: string, name: string) => Promise<void>;
   moveArmy: (armyId: string, destination: MoveArmyRequest) => Promise<void>;
   /** Sends an army into an own building. */
   stationArmy: (armyId: string, buildingId: string) => Promise<void>;
@@ -329,6 +331,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       transferArmyUnits: async (request: TransferArmyUnitsRequest) => {
         await armyApi.transferArmyUnits(request);
         await Promise.all([refreshArmies(), refreshOwn()]);
+      },
+      nameArmy: async (id: string, name: string) => {
+        await armyApi.nameArmy(id, name);
+        await refreshArmies();
       },
       moveArmy: async (id: string, destination: MoveArmyRequest) => {
         await armyApi.moveArmy(id, destination);

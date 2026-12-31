@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ABUNDANCE_GRADE_DEFINITIONS,
+  ARMY_NAMES,
+  ARMY_TIER_DEFINITIONS,
   BATTLE_NAMES,
   BUILDING_DEFINITIONS,
   GAME_CONFIG,
@@ -29,6 +31,8 @@ const base = {
   research: RESEARCH_DEFINITIONS,
   trophies: TROPHY_DEFINITIONS,
   battleNames: BATTLE_NAMES,
+  armyTiers: ARMY_TIER_DEFINITIONS,
+  armyNames: ARMY_NAMES,
   config: GAME_CONFIG,
 };
 
@@ -47,6 +51,17 @@ describe('definition registry', () => {
     expect(() => createDefinitionRegistry({ ...base, battleNames })).toThrow(
       /uses unknown words "fruit"/,
     );
+  });
+
+  it('rejects army tiers that leave gaps or cannot be named', () => {
+    const [team, squad, ...rest] = ARMY_TIER_DEFINITIONS;
+    const load = (...armyTiers: (typeof base.armyTiers)[number][]) =>
+      createDefinitionRegistry({ ...base, armyTiers });
+    expect(() => load()).toThrow(/first army tier must start at 1/);
+    expect(() => load(squad)).toThrow(/first army tier must start at 1/);
+    expect(() => load(team, ...rest, squad)).toThrow(/"squad" must be larger/);
+    const nameless = { ...team, patterns: ['{fruit} {tier}'] };
+    expect(() => load(nameless as never)).toThrow(/uses unknown words "fruit"/);
   });
 
   it('rejects duplicate ids', () => {

@@ -35,11 +35,15 @@ export const loginRequestSchema = z.object({
 export const playerRoleSchema = z.enum(['player', 'admin']);
 export const playerStatusSchema = z.enum(['active', 'suspended']);
 
+/** The number of a player's colour, from 1. Every player has a different one. */
+export const playerColourSchema = z.number().int().positive();
+
 /** The authenticated player's own account, as returned by /api/auth/me. */
 export const currentPlayerSchema = z.object({
   id: z.string().uuid(),
   username: z.string(),
   displayName: z.string(),
+  colour: playerColourSchema,
   role: playerRoleSchema,
 });
 

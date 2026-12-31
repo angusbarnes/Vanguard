@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { distanceBetween, isMoving, tileCentre, type GameClock } from '@vanguard/game-engine';
 import type { AssetBalances, OwnedBuilding, UnitHolder } from '@vanguard/shared';
-import { armyName, legOf, speedOf } from '../game/armies';
+import { legOf, speedOf } from '../game/armies';
 import { totalOf } from '../game/contents';
 import { definitions } from '../game/definitions';
 import type { GameState } from '../state/useGame';
@@ -51,7 +51,7 @@ export function Garrison({
                 <option value="">A new army</option>
                 {beside.map((a) => (
                   <option key={a.id} value={a.id}>
-                    Reinforcements for {armyName(a)}
+                    Reinforcements for {a.name}
                   </option>
                 ))}
               </select>

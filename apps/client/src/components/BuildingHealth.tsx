@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { repairCost } from '@vanguard/game-engine';
 import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
-import { armyName, ownArmies } from '../game/armies';
+import { ownArmies } from '../game/armies';
 import { formatHealth, isStopped } from '../game/contents';
 import { buildingDefinition, definitions } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
@@ -117,7 +117,7 @@ export function AttackBuilding({ building, game }: { building: PublicBuilding; g
         <select value={army.id} onChange={(e) => setChosenId(e.target.value)}>
           {free.map((f) => (
             <option key={f.army.id} value={f.army.id}>
-              {armyName(f.army)} ({f.army.size.toLocaleString()} units)
+              {f.army.name} ({f.army.size.toLocaleString()} units)
             </option>
           ))}
         </select>

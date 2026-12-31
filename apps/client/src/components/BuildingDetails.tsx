@@ -1,5 +1,9 @@
 import { isWithinRadius, recipesFor, yieldsGoods, type GameClock } from '@vanguard/game-engine';
-import type { OwnedBuilding, PublicBuilding } from '@vanguard/shared';
+import {
+  MAX_BUILDING_NAME_LENGTH,
+  type OwnedBuilding,
+  type PublicBuilding,
+} from '@vanguard/shared';
 import { contentsNow, estimateStored, isStopped, totalOf } from '../game/contents';
 import {
   buildingDefinition,
@@ -15,9 +19,10 @@ import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
 import { AmountList, AssetIcon } from './Assets';
 import { AttackBuilding, BuildingHealth } from './BuildingHealth';
-import { CapitalName } from './CapitalName';
 import { Garrison } from './Garrison';
 import { JobPanel } from './JobPanel';
+import { NameForm } from './NameForm';
+import { OwnedBy } from './PlayerName';
 import { ProjectLine } from './Projects';
 import { UnitTransfer } from './UnitTransfer';
 
@@ -45,7 +50,7 @@ export function BuildingDetails({
       </p>
       <p className="muted">
         {building.name && `${buildingName(building.buildingType)}. `}
-        Owned by {own ? 'you' : building.ownerName}
+        <OwnedBy item={building} own={own} />
       </p>
       <BuildingHealth building={building} own={own} game={game} onShowArmy={onShowArmy} />
       {building.status === 'under_construction' && clock && (
@@ -85,7 +90,13 @@ function ActiveBuilding({
       {building.production && <Storage building={building} clock={clock} collect={collect} />}
       {definition?.effects && (
         <>
-          <CapitalName key={building.name} building={building} game={game} />
+          <NameForm
+            key={building.name}
+            current={building.name ?? ''}
+            maxLength={MAX_BUILDING_NAME_LENGTH}
+            placeholder="Unnamed"
+            onSave={(name) => game.nameBuilding(building.id, name)}
+          />
           <CapitalRegion capital={building} game={game} />
         </>
       )}

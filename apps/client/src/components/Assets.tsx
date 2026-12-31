@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { AssetBalances } from '@vanguard/shared';
 import { loadIcons, type Icon } from '../game/assets/icons';
+import { cssColour } from '../game/colours';
 import { assetName, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
 
-/** The icon of a resource, item, unit or building. Decorative: name it nearby. */
-export function AssetIcon({ id, size = 16 }: { id: string; size?: number }) {
+/** The icon of a resource, item, unit, building or army. Decorative: name it nearby. */
+export function AssetIcon({
+  id,
+  size = 16,
+  colour,
+}: {
+  id: string;
+  size?: number;
+  /** The tint of art that is drawn in a player's colour, as 0xRRGGBB. */
+  colour?: number;
+}) {
   const [icons, setIcons] = useState<ReadonlyMap<string, Icon> | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -18,6 +28,11 @@ export function AssetIcon({ id, size = 16 }: { id: string; size?: number }) {
 
   const icon = icons?.get(id);
   const scale = icon ? size / icon.width : 1;
+  const sheet = icon && {
+    image: `url(${icon.url})`,
+    position: `${-icon.x * scale}px ${-icon.y * scale}px`,
+    size: `${icon.sheetWidth * scale}px ${icon.sheetHeight * scale}px`,
+  };
   return (
     <span
       className="asset-icon"
@@ -25,11 +40,21 @@ export function AssetIcon({ id, size = 16 }: { id: string; size?: number }) {
       style={{
         width: size,
         height: icon ? icon.height * scale : size,
-        ...(icon && {
-          backgroundImage: `url(${icon.url})`,
-          backgroundPosition: `${-icon.x * scale}px ${-icon.y * scale}px`,
-          backgroundSize: `${icon.sheetWidth * scale}px ${icon.sheetHeight * scale}px`,
+        ...(sheet && {
+          backgroundImage: sheet.image,
+          backgroundPosition: sheet.position,
+          backgroundSize: sheet.size,
         }),
+        // The same as a tint on the map. The mask keeps the colour inside the picture.
+        ...(sheet &&
+          colour !== undefined && {
+            backgroundColor: cssColour(colour),
+            backgroundBlendMode: 'multiply',
+            maskImage: sheet.image,
+            maskPosition: sheet.position,
+            maskSize: sheet.size,
+            maskRepeat: 'no-repeat',
+          }),
       }}
     />
   );

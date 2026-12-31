@@ -5,11 +5,12 @@ import {
   standingAt,
   tileCentre,
   transferEntries,
+  unitTotal,
   type MilitaryOccurrence,
 } from '@vanguard/game-engine';
 import { postTransaction } from '../assets/ledger';
 import { insertArmyRow } from '../armies/units';
-import { armyName, legColumns } from '../armies/records';
+import { foreignArmyName, legColumns } from '../armies/records';
 import { buildingName } from '../buildings/construction';
 import { damageBuilding } from '../buildings/damage';
 import { destroyBuilding } from '../buildings/destruction';
@@ -52,12 +53,12 @@ export async function recordAtBuilding(
         type: 'ARMY_UNITS_MOVED',
         actorPlayerId: owner,
         reference: { type: 'army', id: army.id },
-        description: `${armyName(army)} went into ${place}`,
+        description: `${army.name} went into ${place}`,
         gameTime: event.at,
         entries: transferEntries(army.inventoryAccountId, building.inventoryAccountId, event.units),
       });
       await changed();
-      await notify(owner, `${armyName(army)} is stationed in ${place}.`);
+      await notify(owner, `${army.name} is stationed in ${place}.`);
       return;
     }
     case 'guards_deployed': {
@@ -67,7 +68,7 @@ export async function recordAtBuilding(
         type: 'ARMY_DEPLOYED',
         actorPlayerId: null,
         reference: { type: 'army', id: guards.id },
-        description: `${armyName(guards)} came out of ${place}`,
+        description: `${guards.name} came out of ${place}`,
         gameTime: event.at,
         entries: transferEntries(
           building.inventoryAccountId,
@@ -77,24 +78,21 @@ export async function recordAtBuilding(
       });
       const enemy = recordOf(military, event.enemyArmyId);
       await changed();
-      await notify(
-        owner,
-        `${armyName(guards)} came out of ${place} against ${enemy.ownerName}'s ${armyName(enemy)}.`,
-      );
+      await notify(owner, `${guards.name} came out of ${place} against ${foreignArmyName(enemy)}.`);
       return;
     }
     case 'siege_started': {
       const army = recordOf(military, event.armyId);
-      await notify(owner, `${army.ownerName}'s ${armyName(army)} is attacking your ${place}.`);
+      await notify(owner, `${foreignArmyName(army)} is attacking your ${place}.`);
       await notify(
         army.ownerPlayerId,
-        `${armyName(army)} is attacking ${building.ownerName}'s ${place}.`,
+        `${army.name} is attacking ${building.ownerName}'s ${place}.`,
       );
       return;
     }
     case 'siege_abandoned': {
       const army = recordOf(military, event.armyId);
-      await notify(army.ownerPlayerId, `${armyName(army)} is too weak to damage the ${place}.`);
+      await notify(army.ownerPlayerId, `${army.name} is too weak to damage the ${place}.`);
       return;
     }
     case 'building_damaged':
@@ -115,7 +113,7 @@ export async function recordAtBuilding(
       await notify(owner, `${army.ownerName} destroyed your ${place}.`);
       await notify(
         army.ownerPlayerId,
-        `${armyName(army)} destroyed ${building.ownerName}'s ${place}.${loot && ` Taken: ${loot}.`}`,
+        `${army.name} destroyed ${building.ownerName}'s ${place}.${loot && ` Taken: ${loot}.`}`,
       );
     }
   }
@@ -132,7 +130,7 @@ export async function insertGuards(
 ): Promise<void> {
   const [building] = await loadBuildings(tx, eq(buildings.id, event.buildingId));
   if (!building) throw new Error(`Building ${event.buildingId} is not standing`);
-  await insertArmyRow(tx, military, {
+  await insertArmyRow(tx, military, unitTotal(event.units), {
     id: event.armyId,
     ownerPlayerId: building.ownerPlayerId,
     engageableFrom: new Date(event.at),

@@ -103,12 +103,13 @@ describe('the whole journey', () => {
 
     const army = await mustCreate(barracks, 15);
     expect(army).toMatchObject({
-      number: 1,
       size: 15,
       units: { infantry: 15 },
       start: { x: 5.5, y: 5.5 },
       ownerName: 'Alice',
+      ownerColour: 1,
     });
+    expect(army.name).toMatch(/ Squad$/);
     expect(await inside(barracks)).toEqual({ infantry: 5 });
 
     const sent = (await move(army, 5.5, 15.5)).json().army as Army;
@@ -182,17 +183,15 @@ describe('changing armies', () => {
   it('splits, merges and reinforces without losing a soldier', async () => {
     const first = await mustCreate(barracks, 12);
     const second = await mustCreate(ref(first), 4);
-    expect(second.number).toBe(2);
     expect(code(await create(ref(first), { infantry: 8 }))).toBe('ARMY_WOULD_BE_EMPTY');
     expect((await transfer(barracks, ref(second), 3)).statusCode).toBe(200);
     const sizes = async () =>
-      Object.fromEntries((await list()).map((a) => [a.number, a.units?.infantry]));
-    expect(await sizes()).toEqual({ 1: 8, 2: 7 });
+      Object.fromEntries((await list()).map((a) => [a.id, a.units?.infantry]));
+    expect(await sizes()).toEqual({ [first.id]: 8, [second.id]: 7 });
     expect(await inside(barracks)).toEqual({ infantry: 5 });
 
     expect((await transfer(ref(second), ref(first), 7)).statusCode).toBe(200);
-    expect(await sizes()).toEqual({ 1: 15 });
-    expect((await mustCreate(barracks, 5)).number).toBe(2); // Free again.
+    expect(await sizes()).toEqual({ [first.id]: 15 });
   });
 
   it('refuses what makes no sense', async () => {
@@ -245,6 +244,52 @@ describe('changing armies', () => {
   });
 });
 
+describe('the name of an army', () => {
+  const rename = (army: Army, name: string, p = alice) =>
+    p.request('POST', `/api/armies/${army.id}/name`, { name });
+  const nameOf = async (army: Army) => (await list()).find((a) => a.id === army.id)?.name;
+
+  it('follows its size when units are moved', async () => {
+    const army = await mustCreate(barracks, 7);
+    const [, identity] = /^(.+) Squad$/.exec(army.name)!;
+    await transfer(barracks, ref(army), 13);
+    expect(await nameOf(army)).toBe(`${identity} Platoon`);
+    const split = await mustCreate(ref(army), 17);
+    expect(split.name).toMatch(/ Platoon$/);
+    expect(await nameOf(army)).toBe(`${identity} Team`);
+    await transfer(ref(split), ref(army), 17);
+    expect(await nameOf(army)).toBe(`${identity} Platoon`);
+  });
+
+  it('can be chosen by the owner, at any time, and everybody sees it', async () => {
+    const army = await mustCreate(barracks, 7);
+    await move(army, 20.5, 5.5);
+    const named = await rename(army, '  The   Angry Squad ');
+    expect(named.json().army).toMatchObject({ name: 'The Angry Squad', size: 7 });
+    expect((await list(bob))[0]?.name).toBe('The Angry Squad');
+    // The order it had goes on.
+    expect((await list())[0]?.destination).toEqual({ x: 20.5, y: 5.5 });
+    await stop(army);
+    await move(army, 5.5, 5.5);
+    t.clock.advanceHours(1);
+    await transfer(barracks, ref(army), 13);
+    expect(await nameOf(army)).toBe('The Angry Platoon');
+
+    await rename(army, 'Old Friends');
+    await transfer(ref(army), barracks, 18);
+    expect(await nameOf(army)).toBe('Old Friends');
+    // Empty means a new random one.
+    expect((await rename(army, ' ')).json().army.name).toMatch(/ Team$/);
+  });
+
+  it('cannot be chosen by others, nor be endless', async () => {
+    const army = await mustCreate(barracks, 7);
+    expect(code(await rename(army, 'Mine', bob))).toBe('ARMY_NOT_FOUND');
+    expect((await rename(army, 'x'.repeat(33))).statusCode).toBe(400);
+    expect((await rename(army, 'two\nlines')).statusCode).toBe(400);
+  });
+});
+
 describe('other players', () => {
   it('see where an army is and how large, but not what it is made of', async () => {
     const world = vi.spyOn(publish, 'publishToWorld');
@@ -272,7 +317,7 @@ it('records army movements of units in the ledger', async () => {
   await transfer(ref(army), barracks, 5);
   const rows = await t.ctx.db.select().from(assetTransactions);
   expect(rows.filter((r) => r.referenceId === army.id).map((r) => r.description)).toEqual([
-    'Moved 5 × Infantry from Barracks at (5, 5) to Army 1',
-    'Moved 5 × Infantry from Army 1 to Barracks at (5, 5)',
+    `Moved 5 × Infantry from Barracks at (5, 5) to ${army.name}`,
+    `Moved 5 × Infantry from ${army.name} to Barracks at (5, 5)`,
   ]);
 });

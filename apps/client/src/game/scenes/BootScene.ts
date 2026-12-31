@@ -1,5 +1,12 @@
 import * as Phaser from 'phaser';
-import { ASSET_BASE, assetManifestSchema, MANIFEST_KEY, TEXTURES } from '../assets/manifest';
+import { greyscale, TINTED_SHEETS } from '../assets/greyscale';
+import {
+  ASSET_BASE,
+  assetManifestSchema,
+  MANIFEST_KEY,
+  TEXTURES,
+  type AssetManifest,
+} from '../assets/manifest';
 
 /**
  * Loads the asset manifest, then every spritesheet it lists, then starts the
@@ -37,11 +44,27 @@ export class BootScene extends Phaser.Scene {
       const { image, frameWidth, frameHeight } = manifest[sheet];
       this.load.spritesheet(TEXTURES[sheet], image, { frameWidth, frameHeight });
     }
-    this.load.once(Phaser.Loader.Events.COMPLETE, () => this.scene.start('world'));
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      this.removeColours(manifest);
+      this.scene.start('world');
+    });
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) =>
       this.showError(`Could not load ${file.src}`),
     );
     this.load.start();
+  }
+
+  /** The armies and builders get the colour of their owner instead. */
+  private removeColours(manifest: AssetManifest): void {
+    for (const sheet of TINTED_SHEETS) {
+      const key = TEXTURES[sheet];
+      const image = this.textures.get(key).getSourceImage();
+      if (!(image instanceof HTMLImageElement)) continue;
+      this.textures.remove(key);
+      const grey = this.textures.addCanvas(key, greyscale(image));
+      const { frameWidth, frameHeight } = manifest[sheet];
+      if (grey) this.textures.addSpriteSheet(key, grey, { frameWidth, frameHeight });
+    }
   }
 
   private showError(message: string): void {

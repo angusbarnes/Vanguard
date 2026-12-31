@@ -4,9 +4,10 @@ import type { BuildingOrder, MovementLeg } from '@vanguard/game-engine';
 import type { Army, AssetBalances } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 
-/** An army row together with its owner's name. */
+/** An army row together with its owner's name and colour. */
 export interface ArmyRecord extends ArmyRow {
   ownerName: string;
+  ownerColour: number;
 }
 
 /** Loads active armies, ordered by id. Changing them requires `withMilitary`. */
@@ -16,16 +17,23 @@ export async function loadArmies(db: DbExecutor, where: SQL | undefined): Promis
       army: armies,
       username: players.username,
       displayName: playerSettings.displayName,
+      ownerColour: players.colour,
     })
     .from(armies)
     .innerJoin(players, eq(players.id, armies.ownerPlayerId))
     .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
     .where(and(eq(armies.status, 'active'), where))
     .orderBy(asc(armies.id));
-  return rows.map((r) => ({ ...r.army, ownerName: r.displayName ?? r.username }));
+  return rows.map((r) => ({
+    ...r.army,
+    ownerName: r.displayName ?? r.username,
+    ownerColour: r.ownerColour,
+  }));
 }
 
-export const armyName = (army: { number: number }) => `Army ${army.number}`;
+/** "Bob's Phoenix Platoon", for an army that is called "The Phoenix Platoon". */
+export const foreignArmyName = (army: Pick<ArmyRecord, 'name' | 'ownerName'>) =>
+  `${army.ownerName}'s ${army.name.replace(/^the (?=.)/i, '')}`;
 
 export const legOf = (army: ArmyRow): MovementLeg => ({
   start: { x: army.startX, y: army.startY },
@@ -57,7 +65,8 @@ export function toArmy(army: ArmyRecord, units: AssetBalances, forOwner: boolean
     id: army.id,
     ownerId: army.ownerPlayerId,
     ownerName: army.ownerName,
-    number: army.number,
+    ownerColour: army.ownerColour,
+    name: army.name,
     size: sizeOf(units),
     start,
     destination,

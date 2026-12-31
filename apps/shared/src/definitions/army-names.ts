@@ -1,0 +1,126 @@
+import type { ArmyNames, ArmyTierDefinition } from '../schemas/definitions';
+
+/**
+ * What armies are called and how they are drawn, by size (spec 12.3). The
+ * ladder and the sizes follow the US Army, roughly. The last tier whose
+ * `minSize` an army reaches is its own.
+ */
+export const ARMY_TIER_DEFINITIONS = [
+  {
+    id: 'team',
+    name: 'Team',
+    minSize: 1,
+    patterns: ['{phonetic} {tier}', '{phonetic} {tier}', '{nickname} {tier}'],
+    highestOrdinal: 9,
+  },
+  {
+    id: 'squad',
+    name: 'Squad',
+    minSize: 5,
+    patterns: ['{ordinal} {tier}', '{phonetic} {tier}', 'The {nickname} {tier}'],
+    highestOrdinal: 12,
+  },
+  {
+    id: 'platoon',
+    name: 'Platoon',
+    minSize: 16,
+    patterns: ['{ordinal} {tier}', 'The {nickname} {tier}'],
+    highestOrdinal: 30,
+  },
+  {
+    id: 'company',
+    name: 'Company',
+    minSize: 60,
+    patterns: ['{phonetic} {tier}', '{phonetic} {tier}', 'The {nickname} {tier}'],
+    highestOrdinal: 60,
+  },
+  {
+    id: 'battalion',
+    name: 'Battalion',
+    minSize: 250,
+    patterns: ['{ordinal} {tier}', '{ordinal} {tier}', 'The {nickname} {tier}'],
+    highestOrdinal: 99,
+  },
+  {
+    id: 'brigade',
+    name: 'Brigade',
+    minSize: 1000,
+    patterns: ['{ordinal} {tier}', 'The {nickname} {tier}'],
+    highestOrdinal: 199,
+  },
+  {
+    id: 'division',
+    name: 'Division',
+    minSize: 5000,
+    patterns: ['{ordinal} {tier}', '{ordinal} {nickname} {tier}'],
+    highestOrdinal: 106,
+  },
+  {
+    id: 'corps',
+    name: 'Corps',
+    minSize: 20_000,
+    patterns: ['{ordinal} {tier}'],
+    highestOrdinal: 24,
+  },
+] as const satisfies readonly ArmyTierDefinition[];
+
+/** The words for `{phonetic}` and `{nickname}`. `{tier}` and `{ordinal}` come from the tier. */
+export const ARMY_NAMES = {
+  words: {
+    phonetic: [
+      'Alpha',
+      'Bravo',
+      'Charlie',
+      'Delta',
+      'Echo',
+      'Foxtrot',
+      'Golf',
+      'Hotel',
+      'India',
+      'Juliett',
+      'Kilo',
+      'Lima',
+      'Mike',
+      'November',
+      'Oscar',
+      'Papa',
+      'Quebec',
+      'Romeo',
+      'Sierra',
+      'Tango',
+      'Uniform',
+      'Victor',
+      'Whiskey',
+      'X-ray',
+      'Yankee',
+      'Zulu',
+    ],
+    nickname: [
+      'Phoenix',
+      'Thunder',
+      'Iron',
+      'Viper',
+      'Grizzly',
+      'Raven',
+      'Steel',
+      'Lightning',
+      'Wolverine',
+      'Falcon',
+      'Cobra',
+      'Granite',
+      'Mustang',
+      'Timberwolf',
+      'Hammer',
+      'Longhorn',
+      'Badger',
+      'Tomahawk',
+      'Rattlesnake',
+      'Bulldog',
+      'Nightfall',
+      'Lancer',
+      'Spartan',
+      'Dagger',
+      'Bison',
+    ],
+  },
+} as const satisfies ArmyNames;

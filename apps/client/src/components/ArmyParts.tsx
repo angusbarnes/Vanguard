@@ -1,7 +1,9 @@
 import { isMoving, type GameClock } from '@vanguard/game-engine';
 import type { Army } from '@vanguard/shared';
-import { armyName, armyPosition, formatTile, legOf, tileOf } from '../game/armies';
+import { armyPosition, formatTile, legOf, tileOf } from '../game/armies';
+import { armyFrame } from '../game/assets/manifest';
 import type { TileCoordinate } from '../game/bridge';
+import { playerColour } from '../game/colours';
 import { formatDuration } from '../game/format';
 import type { GameState } from '../state/useGame';
 import { useGameTime } from '../state/useGameTime';
@@ -24,6 +26,11 @@ export function ArmyStatus({ army, clock }: { army: Army; clock: GameClock }) {
   );
 }
 
+/** The picture of an army on the map: its size and the colour of its owner. */
+export const ArmyIcon = ({ army, size }: { army: Army; size: number }) => (
+  <AssetIcon id={armyFrame(army.size)} size={size} colour={playerColour(army.ownerColour)} />
+);
+
 /** An army by name; choosing it shows it on the map. */
 export function ArmyLink({
   army,
@@ -36,8 +43,8 @@ export function ArmyLink({
 }) {
   return (
     <button type="button" className="link amount" onClick={() => onShowArmy(army.id)}>
-      <AssetIcon id={own ? 'army_own' : 'army_rival'} size={24} />
-      {armyName(army)}
+      <ArmyIcon army={army} size={24} />
+      {army.name}
       {!own && ` (${army.ownerName})`}
     </button>
   );

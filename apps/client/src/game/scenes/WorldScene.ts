@@ -40,8 +40,6 @@ const DEPTH = {
   battles: 50,
 } as const;
 
-const OWN_COLOUR = 0xd9b45a;
-const RIVAL_COLOUR = 0xd0553f;
 const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
 const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c, repair: 0x9fc4e8 } as const;
@@ -256,7 +254,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * Owner flag in each building's corner. It never gets smaller than
+   * Flag in the owner's colour in each building's corner. It never gets smaller than
    * MIN_FLAG_PIXELS on screen, so buildings stay visible on the zoomed-out map,
    * and it also marks buildings that have no art yet.
    */
@@ -269,7 +267,7 @@ export class WorldScene extends Phaser.Scene {
       const right = (b.x + 1) * this.tileSize - 1;
       const top = b.y * this.tileSize + 1;
       g.fillStyle(0x1b1a12, 1).fillRect(right - size, top, size, size);
-      g.fillStyle(b.own ? OWN_COLOUR : RIVAL_COLOUR, 1);
+      g.fillStyle(b.colour, 1);
       g.fillRect(right - size + border, top + border, size - 2 * border, size - 2 * border);
     }
   }
@@ -283,7 +281,7 @@ export class WorldScene extends Phaser.Scene {
       g.strokeCircle(x, y, radius * this.tileSize);
     };
     for (const b of this.buildings) {
-      if (b.radius !== null) circle(b, b.radius, b.own ? OWN_COLOUR : RIVAL_COLOUR);
+      if (b.radius !== null) circle(b, b.radius, b.colour);
       if (b.defensiveRadius !== null && sameTile(b, this.selected)) {
         circle(b, b.defensiveRadius, DEFENCE_COLOUR);
       }

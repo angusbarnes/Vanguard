@@ -38,10 +38,10 @@ export class BuilderLayer {
     }
     const t = this.manifest.tileSize;
     const hammering = !paused && Math.floor(this.scene.time.now / HAMMER_MS) % 2 === 1;
-    for (const { id, own, position, walkingTo } of builders) {
+    for (const { id, colour, position, walkingTo } of builders) {
       let sprite = this.sprites.get(id);
       if (!sprite) {
-        sprite = this.scene.add.image(0, 0, TEXTURES.builders).setOrigin(0.5, 1);
+        sprite = this.scene.add.image(0, 0, TEXTURES.builders).setOrigin(0.5, 1).setTint(colour);
         this.container.add(sprite);
         this.sprites.set(id, sprite);
       }
@@ -49,7 +49,7 @@ export class BuilderLayer {
       const stepping =
         Math.floor((position.x + position.y) * STEPS_PER_TILE) % 2 === 0 ? 'walk' : 'stand';
       const pose = walkingTo ? stepping : hammering ? 'work' : 'stand';
-      const frame = this.manifest.builders.frames[builderFrame(own, pose)];
+      const frame = this.manifest.builders.frames[builderFrame(pose)];
       if (frame !== undefined) sprite.setFrame(frame);
       // They face where they go, and the middle of the tile while they work.
       sprite.setFlipX(walkingTo ? walkingTo.x < position.x : position.x % 1 > 0.5);

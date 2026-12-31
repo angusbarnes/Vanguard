@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -38,6 +39,8 @@ export const players = pgTable(
     passwordHash: text('password_hash').notNull(),
     role: playerRoleEnum('role').notNull().default('player'),
     status: playerStatusEnum('status').notNull().default('active'),
+    /** Which colour the player has, counting from 1. The client knows what each looks like. */
+    colour: integer('colour').notNull().unique(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   },

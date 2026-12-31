@@ -158,6 +158,21 @@ export const battleNamesSchema = z.object({
   words: z.record(z.string(), z.array(z.string().min(1)).min(1)),
 });
 
+/** A size of army, from its smallest number of units up to that of the next tier. */
+export const armyTierDefinitionSchema = z.object({
+  id: definitionIdSchema,
+  /** The word for it in the names of armies: "Squad". */
+  name: z.string().regex(/^[A-Za-z]+$/, 'Use a single word'),
+  minSize: z.number().int().positive(),
+  /** Patterns with {tier}, {ordinal} and the {words} of `ArmyNames`. */
+  patterns: z.array(z.string().min(1)).min(1),
+  /** {ordinal} goes from 1st up to this. */
+  highestOrdinal: z.number().int().positive(),
+});
+
+/** The words that can take the place of each {placeholder} in the names of armies. */
+export const armyNamesSchema = battleNamesSchema.pick({ words: true });
+
 /** A military unit type. Units are fungible assets too (spec 12.1). */
 export const unitDefinitionSchema = z.object({
   id: definitionIdSchema,
@@ -274,6 +289,8 @@ export type BuildingDefinition = z.infer<typeof buildingDefinitionSchema>;
 export type ItemDefinition = z.infer<typeof itemDefinitionSchema>;
 export type TrophyDefinition = z.infer<typeof trophyDefinitionSchema>;
 export type BattleNames = z.infer<typeof battleNamesSchema>;
+export type ArmyTierDefinition = z.infer<typeof armyTierDefinitionSchema>;
+export type ArmyNames = z.infer<typeof armyNamesSchema>;
 export type UnitDefinition = z.infer<typeof unitDefinitionSchema>;
 export type RecipeDefinition = z.infer<typeof recipeDefinitionSchema>;
 export type ResearchDefinition = z.infer<typeof researchDefinitionSchema>;

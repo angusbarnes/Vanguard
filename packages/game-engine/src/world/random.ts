@@ -25,6 +25,13 @@ export function seedFromString(text: string): number {
   return h >>> 0;
 }
 
+/** One of the options, each as likely as the others. */
+export function pick<T>(options: readonly T[], random: () => number): T {
+  const chosen = options[Math.floor(random() * options.length)];
+  if (chosen === undefined) throw new Error('Nothing to choose from');
+  return chosen;
+}
+
 /** Picks a key from a weight table using `random` in [0, 1). */
 export function weightedPick<K extends string>(weights: Record<K, number>, random: number): K {
   const entries = Object.entries(weights) as [K, number][];

@@ -16,7 +16,7 @@ function building(id: string, x: number, change: Partial<MapBuilding> = {}): Map
     buildingType: 'mine',
     name: null,
     ownerId: 'alice',
-    own: true,
+    colour: 1,
     underConstruction: false,
     construction: minutes(0, 0),
     repair: null,
@@ -77,7 +77,7 @@ describe('builders', () => {
 
   it('work for their own player only, on repairs as well', () => {
     const crew = new BuilderCrew();
-    const bob = { ownerId: 'bob', own: false };
+    const bob = { ownerId: 'bob', colour: 2 };
     crew.setBuildings([
       capital,
       site('a', 10, 0, 20),
@@ -85,9 +85,9 @@ describe('builders', () => {
     ]);
     crew.update(19 * MINUTE);
     const [alices, bobs] = crew.update(20 * MINUTE);
-    expect(alices).toMatchObject({ own: true, walkingTo: { x: 0.5, y: 0.5 } });
+    expect(alices).toMatchObject({ colour: 1, walkingTo: { x: 0.5, y: 0.5 } });
     // Without a capital, builders appear where they are needed.
-    expect(bobs).toMatchObject({ own: false, walkingTo: null });
+    expect(bobs).toMatchObject({ colour: 2, walkingTo: null });
     expect(Math.floor(bobs!.position.x)).toBe(11);
   });
 

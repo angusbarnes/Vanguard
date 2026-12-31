@@ -67,8 +67,14 @@
     "frameWidth": 32,
     "frameHeight": 32,
     "frames": {
-      "army_own": 0,
-      "army_rival": 1
+      "army_team": 0,
+      "army_squad": 1,
+      "army_platoon": 2,
+      "army_company": 3,
+      "army_battalion": 4,
+      "army_brigade": 5,
+      "army_division": 6,
+      "army_corps": 7
     }
   },
   "builders": {
@@ -76,12 +82,9 @@
     "frameWidth": 16,
     "frameHeight": 16,
     "frames": {
-      "builder_own_stand": 0,
-      "builder_own_walk": 1,
-      "builder_own_work": 2,
-      "builder_rival_stand": 3,
-      "builder_rival_walk": 4,
-      "builder_rival_work": 5
+      "builder_stand": 0,
+      "builder_walk": 1,
+      "builder_work": 2
     }
   },
   "battles": {

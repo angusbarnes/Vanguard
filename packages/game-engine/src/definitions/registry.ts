@@ -1,5 +1,7 @@
 import {
   abundanceGradeDefinitionSchema,
+  armyNamesSchema,
+  armyTierDefinitionSchema,
   battleNamesSchema,
   buildingDefinitionSchema,
   gameConfigSchema,
@@ -11,6 +13,8 @@ import {
   trophyDefinitionSchema,
   unitDefinitionSchema,
   type AbundanceGradeDefinition,
+  type ArmyNames,
+  type ArmyTierDefinition,
   type BattleNames,
   type BuildingDefinition,
   type GameConfig,
@@ -35,6 +39,9 @@ export interface DefinitionSet {
   research: readonly ResearchDefinition[];
   trophies: readonly TrophyDefinition[];
   battleNames: BattleNames;
+  /** From the smallest to the largest. */
+  armyTiers: readonly ArmyTierDefinition[];
+  armyNames: ArmyNames;
   config: GameConfig;
 }
 
@@ -50,6 +57,9 @@ export interface DefinitionRegistry {
   research: ReadonlyMap<string, ResearchDefinition>;
   trophies: ReadonlyMap<string, TrophyDefinition>;
   battleNames: BattleNames;
+  /** From the smallest to the largest. */
+  armyTiers: readonly ArmyTierDefinition[];
+  armyNames: ArmyNames;
   config: GameConfig;
 }
 
@@ -144,6 +154,8 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   }
 
   issues.push(...checkBattleNames(set.battleNames));
+  const armyTiers = indexById('army tier', set.armyTiers, armyTierDefinitionSchema, issues);
+  issues.push(...checkArmyNames([...armyTiers.values()], set.armyNames));
 
   const config = gameConfigSchema.safeParse(set.config);
   if (!config.success) issues.push(`game config is invalid: ${config.error.message}`);
@@ -166,6 +178,8 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     research,
     trophies,
     battleNames: set.battleNames,
+    armyTiers: [...armyTiers.values()],
+    armyNames: set.armyNames,
     config: set.config,
   };
 }
@@ -173,12 +187,32 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
 function checkBattleNames(names: BattleNames): string[] {
   const parsed = battleNamesSchema.safeParse(names);
   if (!parsed.success) return [`battle names are invalid: ${parsed.error.message}`];
-  return parsed.data.patterns.flatMap((pattern) =>
-    [...pattern.matchAll(/\{(\w+)\}/g)]
-      .filter(([, list]) => !parsed.data.words[list ?? ''])
-      .map(([, list]) => `battle name "${pattern}" uses unknown words "${list}"`),
-  );
+  return checkPatterns('battle', parsed.data.patterns, Object.keys(parsed.data.words));
 }
+
+function checkArmyNames(tiers: readonly ArmyTierDefinition[], names: ArmyNames): string[] {
+  const parsed = armyNamesSchema.safeParse(names);
+  if (!parsed.success) return [`army names are invalid: ${parsed.error.message}`];
+  const known = ['tier', 'ordinal', ...Object.keys(parsed.data.words)];
+  return [
+    ...(tiers[0]?.minSize === 1 ? [] : ['the first army tier must start at 1 unit']),
+    ...tiers
+      .filter((t, i) => t.minSize <= (tiers[i - 1]?.minSize ?? 0))
+      .map((t) => `army tier "${t.id}" must be larger than the one before it`),
+    ...tiers.flatMap((t) => checkPatterns('army', t.patterns, known)),
+  ];
+}
+
+const checkPatterns = (
+  kind: string,
+  patterns: readonly string[],
+  known: readonly string[],
+): string[] =>
+  patterns.flatMap((pattern) =>
+    [...pattern.matchAll(/\{(\w+)\}/g)]
+      .filter(([, list]) => !known.includes(list ?? ''))
+      .map(([, list]) => `${kind} name "${pattern}" uses unknown words "${list}"`),
+  );
 
 function checkResearch(
   r: ResearchDefinition,

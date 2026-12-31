@@ -1,3 +1,4 @@
+import { greyscale, isTinted } from './greyscale';
 import { ASSET_BASE, assetManifestSchema, type AssetManifest } from './manifest';
 
 /**
@@ -40,15 +41,18 @@ export function loadIcons(): Promise<ReadonlyMap<string, Icon>> {
 async function fetchIcons(): Promise<ReadonlyMap<string, Icon>> {
   const response = await fetch(`${ASSET_BASE}manifest.json`);
   const manifest = assetManifestSchema.parse(await response.json());
-  const sheets = await Promise.all(SHEETS.map((name) => sheetIcons(manifest[name])));
+  const sheets = await Promise.all(
+    SHEETS.map((name) => sheetIcons(manifest[name], isTinted(name))),
+  );
   return new Map(sheets.flat());
 }
 
-async function sheetIcons(sheet: AssetManifest[(typeof SHEETS)[number]]) {
-  const url = `${ASSET_BASE}${sheet.image}`;
+async function sheetIcons(sheet: AssetManifest[(typeof SHEETS)[number]], tinted: boolean) {
+  const source = `${ASSET_BASE}${sheet.image}`;
   const image = new Image();
-  image.src = url;
+  image.src = source;
   await image.decode();
+  const url = tinted ? greyscale(image).toDataURL() : source;
   const columns = Math.floor(image.naturalWidth / sheet.frameWidth);
   return Object.entries(sheet.frames).map(([id, frame]): [string, Icon] => [
     id,

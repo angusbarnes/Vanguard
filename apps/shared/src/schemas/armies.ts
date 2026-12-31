@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { assetBalancesSchema } from './assets';
+import { playerColourSchema } from './auth';
 import { assetAmountsSchema } from './definitions';
+import { visibleTextSchema } from './text';
+
+export const MAX_ARMY_NAME_LENGTH = 32;
 
 /**
  * Army API contracts (spec 20.6). Positions are in tiles, with decimals; the
@@ -13,8 +17,9 @@ export const armySchema = z.object({
   id: z.string().uuid(),
   ownerId: z.string().uuid(),
   ownerName: z.string(),
-  /** Counts up per player: "Army 3". */
-  number: z.number().int().positive(),
+  ownerColour: playerColourSchema,
+  /** For example "75th Battalion". Not necessarily unique. */
+  name: z.string(),
   /** Total number of units. */
   size: z.number().int().nonnegative(),
   /** The current journey. A standing army departs and arrives at the same moment. */
@@ -70,6 +75,9 @@ export const transferArmyUnitsRequestSchema = z
 /** In a battle, moving means retreating. */
 export const moveArmyRequestSchema = mapPointSchema;
 
+/** An empty name asks for a new random one. */
+export const nameArmyRequestSchema = z.object({ name: visibleTextSchema(MAX_ARMY_NAME_LENGTH) });
+
 export const pursueArmyRequestSchema = z.object({ targetArmyId: z.string().uuid() });
 
 /** The building to go into, or to attack. */
@@ -87,6 +95,7 @@ export type ArmyListResponse = z.infer<typeof armyListResponseSchema>;
 export type UnitHolder = z.infer<typeof unitHolderSchema>;
 export type CreateArmyRequest = z.infer<typeof createArmyRequestSchema>;
 export type TransferArmyUnitsRequest = z.infer<typeof transferArmyUnitsRequestSchema>;
+export type NameArmyRequest = z.infer<typeof nameArmyRequestSchema>;
 export type MoveArmyRequest = z.infer<typeof moveArmyRequestSchema>;
 export type PursueArmyRequest = z.infer<typeof pursueArmyRequestSchema>;
 export type StationArmyResponse = z.infer<typeof stationArmyResponseSchema>;

@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { MAX_BUILDING_NAME_LENGTH, type PublicBuilding } from '@vanguard/shared';
 import { useCommand } from '../state/useCommand';
-import type { GameState } from '../state/useGame';
 
-/** Names a capital, or removes its name when left empty. */
-export function CapitalName({ building, game }: { building: PublicBuilding; game: GameState }) {
-  const current = building.name ?? '';
+/** Gives something a name. Key it by the current name, so that it shows changes made elsewhere. */
+export function NameForm({
+  current,
+  maxLength,
+  placeholder,
+  onSave,
+}: {
+  current: string;
+  maxLength: number;
+  /** What an empty name means. */
+  placeholder: string;
+  onSave: (name: string) => Promise<void>;
+}) {
   const [name, setName] = useState(current);
   const { busy, error, run } = useCommand();
   return (
@@ -13,7 +21,7 @@ export function CapitalName({ building, game }: { building: PublicBuilding; game
       className="name-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void run(() => game.nameBuilding(building.id, name));
+        void run(() => onSave(name));
       }}
     >
       <label>
@@ -21,8 +29,8 @@ export function CapitalName({ building, game }: { building: PublicBuilding; game
         <span className="name-row">
           <input
             value={name}
-            maxLength={MAX_BUILDING_NAME_LENGTH}
-            placeholder="Unnamed"
+            maxLength={maxLength}
+            placeholder={placeholder}
             onChange={(e) => setName(e.target.value)}
           />
           <button type="submit" className="small" disabled={busy || name.trim() === current}>

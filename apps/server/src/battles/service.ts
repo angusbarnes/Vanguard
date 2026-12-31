@@ -13,7 +13,7 @@ import {
   type WorldRow,
 } from '@vanguard/db';
 import { subtractUnits, unitTotal } from '@vanguard/game-engine';
-import type { Battle, BattleDetailResponse } from '@vanguard/shared';
+import type { Battle, BattleArmy, BattleDetailResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
@@ -133,9 +133,10 @@ async function toBattles(
         const units = subtractUnits(p.initialUnits, p.losses);
         return {
           armyId: p.armyId,
-          number: names.get(p.armyId)?.number ?? 0,
+          name: names.get(p.armyId)?.name ?? '',
           ownerId: p.ownerPlayerId,
           ownerName: names.get(p.armyId)?.ownerName ?? '',
+          ownerColour: names.get(p.armyId)?.ownerColour ?? 1,
           side: p.side,
           status: p.status,
           joinedAt: p.joinedAt.toISOString(),
@@ -191,11 +192,13 @@ async function loadHonored(
 
 /** Also of armies that no longer exist. */
 async function loadNames(db: DbExecutor, participants: readonly BattleParticipantRow[]) {
-  if (participants.length === 0) return new Map<string, { number: number; ownerName: string }>();
+  type Names = Pick<BattleArmy, 'name' | 'ownerName' | 'ownerColour'>;
+  if (participants.length === 0) return new Map<string, Names>();
   const rows = await db
     .select({
       id: armies.id,
-      number: armies.number,
+      name: armies.name,
+      ownerColour: players.colour,
       username: players.username,
       displayName: playerSettings.displayName,
     })
@@ -209,6 +212,9 @@ async function loadNames(db: DbExecutor, participants: readonly BattleParticipan
       ),
     );
   return new Map(
-    rows.map((r) => [r.id, { number: r.number, ownerName: r.displayName ?? r.username }]),
+    rows.map(({ id, name, ownerColour, username, displayName }): [string, Names] => [
+      id,
+      { name, ownerColour, ownerName: displayName ?? username },
+    ]),
   );
 }

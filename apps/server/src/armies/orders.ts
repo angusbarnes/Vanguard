@@ -26,7 +26,7 @@ import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
-import { armyName, loadArmies, toArmy, withUnits } from './records';
+import { loadArmies, toArmy, withUnits } from './records';
 
 /**
  * Army queries and orders (spec 12.4, 12.6, 15). An order stores one straight
@@ -237,7 +237,7 @@ export async function announceArrival(
   if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== event.dueGameTime) return;
   const at = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
   await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
-    message: `${armyName(army)} arrived at ${at}.`,
+    message: `${army.name} arrived at ${at}.`,
   });
 }
 
@@ -271,8 +271,7 @@ export function refuseInBattle(military: Military, army: ArmyState): void {
 }
 
 export function nameOf({ records }: Military, army: ArmyState): string {
-  const record = records.get(army.id);
-  return record ? armyName(record) : 'The army';
+  return records.get(army.id)?.name ?? 'The army';
 }
 
 /** The army as its owner sees it after a command. */

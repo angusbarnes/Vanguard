@@ -8,6 +8,7 @@ import {
   type BattleDetailResponse,
   type UnitHolder,
 } from '@vanguard/shared';
+import { foreignArmyName } from '../../apps/server/src/armies/records';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
@@ -145,8 +146,12 @@ describe('a battle', () => {
     expect(await find(b)).toBeUndefined();
 
     const messages = notify.mock.calls.map(([, , , payload]) => JSON.stringify(payload)).join();
-    expect(messages).toContain(`Army 1 is fighting Bob's Army 1: ${battle.name} (14, 5).`);
-    expect(messages).toContain(`Army 1 was destroyed: ${battle.name} (14, 5).`);
+    const fight = `${a.name} is fighting ${foreignArmyName(b)}: ${battle.name} (14, 5).`;
+    expect(messages).toContain(fight);
+    expect(messages).toContain(`${b.name} was destroyed: ${battle.name} (14, 5).`);
+    // Losses change neither the name of the survivors, nor that of the fallen in the records.
+    expect(survivor?.name).toBe(a.name);
+    expect(inBattle(over, b)).toMatchObject({ name: b.name, ownerColour: 2 });
     expect(messages).toContain(`You won: ${battle.name} (14, 5).`);
     expect(messages).toContain(`You lost: ${battle.name} (14, 5).`);
     const losses = await t.ctx.db

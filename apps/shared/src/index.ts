@@ -7,6 +7,7 @@ export * from './definitions/buildings';
 export * from './definitions/recipes';
 export * from './definitions/research';
 export * from './definitions/trophies';
+export * from './definitions/army-names';
 export * from './definitions/battle-names';
 export * from './definitions/game-config';
 

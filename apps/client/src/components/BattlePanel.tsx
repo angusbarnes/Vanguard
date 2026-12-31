@@ -8,8 +8,17 @@ import {
 } from '@vanguard/game-engine';
 import type { Battle, BattleArmy, BattleRound, BattleSide } from '@vanguard/shared';
 import { fetchBattle } from '../api/battles';
-import { armyName, formatTile, ownArmies, tileOf } from '../game/armies';
-import { armiesOf, battleOutcome, forceOf, isPresent, sideName, sideOf } from '../game/battles';
+import { formatTile, ownArmies, tileOf } from '../game/armies';
+import {
+  armiesOf,
+  battleOutcome,
+  forceOf,
+  isPresent,
+  sideColour,
+  sideName,
+  sideOf,
+} from '../game/battles';
+import { cssColour } from '../game/colours';
 import { buildingDefinition } from '../game/definitions';
 import { formatDuration, formatRealTime } from '../game/format';
 import { useCommand } from '../state/useCommand';
@@ -116,11 +125,6 @@ function NextRound({ battle, clock }: { battle: Battle; clock: GameClock }) {
 /** Icon of a battle: crossed swords while it lasts, then a grave. */
 const markerOf = (battle: Battle) => (battle.completedAt ? 'grave' : 'battle');
 
-const sideClass = (battle: Battle, side: BattleSide, playerId: string) => {
-  const mine = sideOf(battle, playerId);
-  return mine ? (mine === side ? 'own' : 'rival') : `side-${side}`;
-};
-
 /** The two forces compared by number of units. */
 function ForceBar({ battle, playerId }: { battle: Battle; playerId: string }) {
   return (
@@ -128,8 +132,10 @@ function ForceBar({ battle, playerId }: { battle: Battle; playerId: string }) {
       {SIDES.map((side) => (
         <span
           key={side}
-          className={sideClass(battle, side, playerId)}
-          style={{ flexGrow: forceOf(battle, side) }}
+          style={{
+            flexGrow: forceOf(battle, side),
+            background: cssColour(sideColour(battle, side, playerId)),
+          }}
         />
       ))}
     </div>
@@ -169,7 +175,10 @@ function Side({
   return (
     <section>
       <h3>
-        <span className={`side-mark ${sideClass(battle, side, playerId)}`} />
+        <span
+          className="player-mark"
+          style={{ background: cssColour(sideColour(battle, side, playerId)) }}
+        />
         {sideName(battle, side, playerId)}: {forceOf(battle, side).toLocaleString()} left
       </h3>
       <ul className="battle-armies">
@@ -182,7 +191,7 @@ function Side({
             a.ownerId,
             game,
           );
-          const name = `Army ${a.number}${own ? '' : ` (${a.ownerName})`}`;
+          const name = `${a.name}${own ? '' : ` (${a.ownerName})`}`;
           return (
             <li key={a.armyId}>
               <div className="battle-army">
@@ -229,7 +238,7 @@ function Join({ battle, game, playerId }: { battle: Battle; game: GameState; pla
         <select value={chosen.id} onChange={(e) => setChosenId(e.target.value)}>
           {free.map(({ army }) => (
             <option key={army.id} value={army.id}>
-              {armyName(army)} ({army.size.toLocaleString()} units)
+              {army.name} ({army.size.toLocaleString()} units)
               {army.joiningBattleId === battle.id ? ', on its way' : ''}
             </option>
           ))}

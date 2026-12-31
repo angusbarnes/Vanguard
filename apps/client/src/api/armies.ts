@@ -16,6 +16,10 @@ export const createArmy = (request: CreateArmyRequest) =>
 export const transferArmyUnits = (request: TransferArmyUnitsRequest) =>
   apiRequest<ArmyListResponse>('POST', '/api/armies/transfer', request);
 
+/** An empty name asks for a random one. */
+export const nameArmy = (id: string, name: string) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/name`, { name });
+
 export const moveArmy = (id: string, destination: MoveArmyRequest) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/move`, destination);
 

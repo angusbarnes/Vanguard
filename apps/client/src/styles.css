@@ -425,9 +425,6 @@ input[aria-invalid='true'] {
   padding: 6px 8px 6px 0;
   border-bottom: 1px solid var(--panel-border);
 }
-.data-table .link {
-  white-space: nowrap;
-}
 .data-table .numeric {
   text-align: right;
 }
@@ -531,23 +528,7 @@ button.pin[aria-pressed='true'] {
   overflow: hidden;
   background: var(--panel-border);
 }
-.force-bar span,
-.side-mark {
-  background: #7fa8d9;
-}
-.force-bar .side-2,
-.side-mark.side-2 {
-  background: #b98ad0;
-}
-.force-bar .own,
-.side-mark.own {
-  background: #d9b45a;
-}
-.force-bar .rival,
-.side-mark.rival {
-  background: #d0553f;
-}
-.side-mark {
+.player-mark {
   display: inline-block;
   width: 0.7em;
   height: 0.7em;
