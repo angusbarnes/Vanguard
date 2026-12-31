@@ -45,6 +45,7 @@ pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:se
 - Run typecheck and tests before calling anything done. Commit per logical step.
 - Update "Current status" when a milestone completes.
 - Check the last few git commit messages to see any changes made where you were not a co-author
+- Once your work has been completed, if all tests are passing and there are no merge conflicts or conflicts with uncommited or staged changes, please merge into main branch (if not already working on main)
 
 ## Art conventions
 Provisional (spec 17.6): 32x32 tiles, 16x16 resource icons, one spritesheet per category in
