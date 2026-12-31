@@ -168,16 +168,16 @@ describe('collecting', () => {
     expect((await contents(farm)).potatoes ?? 0).toBe(0);
   });
 
-  it('works far from any capital, but only within three tiles and when wanted', async () => {
+  it('works far from any capital, but only within five tiles and when wanted', async () => {
     const id = await store(20, 10);
-    const near = await place('farm', 20, 13);
+    const near = await place('farm', 20, 15);
     await pass(1);
     expect((await contents(near)).potatoes).toBe(20);
     await post(id, 'logistics', { autoCollect: true });
     await pass(1);
     expect((await contents(id)).potatoes).toBe(40);
 
-    await t.ctx.db.update(buildings).set({ tileY: 14 }).where(eq(buildings.id, near));
+    await t.ctx.db.update(buildings).set({ tileY: 16 }).where(eq(buildings.id, near));
     await pass(1);
     expect((await contents(near)).potatoes).toBe(20);
   });

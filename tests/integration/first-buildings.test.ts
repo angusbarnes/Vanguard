@@ -17,7 +17,7 @@ afterAll(async () => {
   await t.close();
 });
 
-it('gives every player a free capital, mine, lumbermill and farm, once', async () => {
+it('gives every player a free capital, mine, lumbermill, farm and storage hut, once', async () => {
   await t.reset();
   await importGameWorld(t);
   const alice = await addPlayer(t, 'Alice');
@@ -27,9 +27,11 @@ it('gives every player a free capital, mine, lumbermill and farm, once', async (
     'mine',
     'lumbermill',
     'farm',
+    'storage_hut',
   ]);
   const farm = { buildingType: 'farm', x: 6, y: 3 };
-  for (const request of [capitalAt(5, 3), mineAt(2, 0), lumbermillAt(10, 9), farm]) {
+  const hut = { buildingType: 'storage_hut', x: 8, y: 3 };
+  for (const request of [capitalAt(5, 3), mineAt(2, 0), lumbermillAt(10, 9), farm, hut]) {
     const { building, balances } = await alice.mustBuild(request);
     expect(building.status).toBe('active');
     expect(balances).toEqual(before);

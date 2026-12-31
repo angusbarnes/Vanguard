@@ -21,10 +21,16 @@ describe('what fits into a warehouse', () => {
 });
 
 describe('the warehouses around a building', () => {
-  it('are those within three tiles as the crow flies, the nearest first', () => {
-    const stores = [at('far', 13, 10), at('near', 11, 10), at('corner', 13, 13), at('out', 14, 10)];
+  it('are those within five tiles as the crow flies, the nearest first', () => {
+    const stores = [at('far', 15, 10), at('near', 11, 10), at('corner', 14, 14), at('out', 16, 10)];
     const found = warehousesAround(registry, stores, { tileX: 10, tileY: 10 });
     expect(found.map((w) => w.id)).toEqual(['near', 'far']);
+  });
+
+  it('include storage huts, which reach three tiles', () => {
+    const stores = [at('far', 13, 10, 'storage_hut'), at('out', 14, 10, 'storage_hut')];
+    const found = warehousesAround(registry, stores, { tileX: 10, tileY: 10 });
+    expect(found.map((w) => w.id)).toEqual(['far']);
   });
 
   it('do not include buildings that store nothing', () => {
