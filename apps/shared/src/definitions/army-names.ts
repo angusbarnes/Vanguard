@@ -94,6 +94,7 @@ export const ARMY_NAMES = {
       'X-ray',
       'Yankee',
       'Zulu',
+      'Suicide'
     ],
     nickname: [
       'Phoenix',
@@ -121,6 +122,14 @@ export const ARMY_NAMES = {
       'Spartan',
       'Dagger',
       'Bison',
+      'Shishkabobs',
+      'Shaggy Scoobers',
+      'King Wolves',
+      'James the Otters',
+      'Suicide',
+      'Octovial',
+      'Otter',
+      'Tiny Grippers'
     ],
   },
 } as const satisfies ArmyNames;
