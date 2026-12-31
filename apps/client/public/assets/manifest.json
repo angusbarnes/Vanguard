@@ -104,7 +104,8 @@
       "scrapyard": 27,
       "radio_tower": 28,
       "film_studio": 29,
-      "clock_tower": 30
+      "clock_tower": 30,
+      "storage_hut": 31
     }
   },
   "armies": {

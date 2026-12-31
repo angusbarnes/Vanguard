@@ -207,13 +207,25 @@ export const BUILDING_DEFINITIONS = [
     id: 'warehouse',
     name: 'Warehouse',
     description:
-      'Stores up to 100,000 goods. Can collect from your buildings within 3 tiles, and supply them with what they need. Convoys leave from here and arrive here.',
+      'Stores up to 100,000 goods. Can collect from your buildings within 5 tiles, and supply them with what they need. Convoys leave from here and arrive here.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 90, freeFirst: false },
     production: null,
     effects: null,
-    storage: { capacity: 100_000, radius: 3 },
+    storage: { capacity: 100_000, radius: 5 },
     health: 200,
+  },
+  {
+    id: 'storage_hut',
+    name: 'Storage Hut',
+    description:
+      'Stores up to 10,000 goods. Can collect from your buildings within 3 tiles, and supply them with what they need. Convoys leave from here and arrive here.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 25 }, durationMinutes: 20, freeFirst: true },
+    production: null,
+    effects: null,
+    storage: { capacity: 10_000, radius: 3 },
+    health: 50,
   },
   {
     id: 'bank',
