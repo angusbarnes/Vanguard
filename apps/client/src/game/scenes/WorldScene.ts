@@ -6,33 +6,39 @@ import {
   type GameClock,
   type MapPoint,
 } from '@vanguard/game-engine';
-import { CONSTRUCTION_FRAME, MANIFEST_KEY, TEXTURES, type AssetManifest } from '../assets/manifest';
+import type { TileBounds } from '@vanguard/shared';
+import { MANIFEST_KEY, type AssetManifest } from '../assets/manifest';
 import type {
   GameBridge,
   MapBuilding,
   MapMode,
   MapTarget,
-  Period,
   Pointing,
   TileCoordinate,
 } from '../bridge';
 import { CameraController, type Grab } from '../camera/CameraController';
+import { detailAt, NEAR_MIN_ZOOM } from '../lod';
+import { tilesInView } from '../map/area';
 import type { WorldMapData } from '../map/WorldMapData';
 import { ArmyLayer } from '../rendering/ArmyLayer';
 import { BattleLayer } from '../rendering/BattleLayer';
+import { BuildingLayer } from '../rendering/BuildingLayer';
+import { ClusterLayer } from '../rendering/ClusterLayer';
 import { ConvoyLayer } from '../rendering/ConvoyLayer';
 import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
 import { NamePlates } from '../rendering/NamePlates';
 import { PlacementLayer } from '../rendering/PlacementLayer';
+import { TerrainLayer } from '../rendering/TerrainLayer';
 
 export const REGISTRY_WORLD = 'world-map-data';
 export const REGISTRY_BRIDGE = 'game-bridge';
 
-/** Below this zoom the map is simplified: resource icons are hidden (spec 17.2). */
-const RESOURCE_ICON_MIN_ZOOM = 0.5;
-/** While placing a mine, its deposits are shown from further away. */
-const PLACING_ICON_MIN_ZOOM = 0.25;
+/**
+ * Tiles around the view that are fetched as well, so that they are there when
+ * the map moves. More than any building looks for deposits.
+ */
+const VIEW_MARGIN = 8;
 const BACKGROUND = '#0b1016';
 const SELECTION_COLOUR = 0xf0c052;
 
@@ -61,12 +67,8 @@ const DEPTH = {
 const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
 const REACH_COLOUR = 0xf2d58a;
-const BAR_COLOUR = { good: 0x7fc47a, low: 0xf2a33c, critical: 0xe0523c, repair: 0x9fc4e8 } as const;
-const MIN_FLAG_PIXELS = 9;
-const MIN_ALERT_PIXELS = 11;
-
 /**
- * The world map: terrain tilemap, resource deposit markers, buildings, capital
+ * The world map: terrain and deposits in chunks, buildings or whole settlements, capital
  * regions, builders, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
@@ -76,12 +78,10 @@ export class WorldScene extends Phaser.Scene {
   private bridge!: GameBridge;
   private tileSize = 32;
   private cameraController!: CameraController;
-  private resourceLayer!: Phaser.GameObjects.Container;
-  private buildingLayer!: Phaser.GameObjects.Container;
+  private terrainLayer!: TerrainLayer;
+  private buildingLayer!: BuildingLayer;
+  private clusterLayer!: ClusterLayer;
   private regionLines!: Phaser.GameObjects.Graphics;
-  private flags!: Phaser.GameObjects.Graphics;
-  private progressBars!: Phaser.GameObjects.Graphics;
-  private storageAlerts!: Phaser.GameObjects.Graphics;
   private hoverBox!: Phaser.GameObjects.Graphics;
   private selectionBox!: Phaser.GameObjects.Graphics;
   private hovered: TileCoordinate | null = null;
@@ -102,8 +102,8 @@ export class WorldScene extends Phaser.Scene {
   /** What the pointer is on, while it gives an order or drags an army. */
   private aim: MapTarget | null = null;
   private showResources = false;
-  /** The only deposits that are visible, while placing a building that needs one. */
-  private iconFilter = '';
+  /** What the layers were last told is in view. */
+  private view = '';
   private buildings: readonly MapBuilding[] = [];
   private clock: GameClock | null = null;
   private sinceProgressDrawn = 0;
@@ -119,13 +119,13 @@ export class WorldScene extends Phaser.Scene {
     const manifest = this.registry.get(MANIFEST_KEY) as AssetManifest;
     this.tileSize = manifest.tileSize;
 
-    this.createTerrain(manifest);
-    this.createResources(manifest);
+    this.terrainLayer = new TerrainLayer(this, manifest, this.world, {
+      terrain: DEPTH.terrain,
+      deposits: DEPTH.resources,
+    });
     this.regionLines = this.add.graphics().setDepth(DEPTH.regions);
-    this.buildingLayer = this.add.container(0, 0).setDepth(DEPTH.buildings);
-    this.flags = this.add.graphics().setDepth(DEPTH.flags);
-    this.progressBars = this.add.graphics().setDepth(DEPTH.progress);
-    this.storageAlerts = this.add.graphics().setDepth(DEPTH.alerts);
+    this.buildingLayer = new BuildingLayer(this, manifest, DEPTH);
+    this.clusterLayer = new ClusterLayer(this, this.tileSize, DEPTH.names);
     this.hoverBox = this.add.graphics().setDepth(DEPTH.hover);
     this.selectionBox = this.add.graphics().setDepth(DEPTH.selection);
     this.armyLayer = new ArmyLayer(this, manifest, DEPTH.armies);
@@ -170,13 +170,20 @@ export class WorldScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.unsubscribers.push(
+      this.world.subscribe(() => {
+        this.terrainLayer.update();
+        this.placement.paint();
+      }),
       this.bridge.on('view.showResources', (show) => {
         this.showResources = show;
-        this.updateResourceVisibility();
+        this.updateDeposits();
       }),
       this.bridge.on('view.buildings', (buildings) => {
         this.buildings = buildings;
-        this.drawBuildings(manifest);
+        this.buildingLayer.setBuildings(buildings);
+        this.clusterLayer.setBuildings(buildings);
+        this.drawRegions();
+        this.drawProgress();
         this.namePlates.setBuildings(buildings);
         this.builderLayer.setBuildings(buildings);
       }),
@@ -234,6 +241,7 @@ export class WorldScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
+    this.updateView();
     if (this.clock) {
       this.convoyLayer.draw(this.now(), this.selectedConvoy);
       this.armyLayer.draw(
@@ -247,86 +255,23 @@ export class WorldScene extends Phaser.Scene {
     if (this.sinceProgressDrawn >= PROGRESS_REDRAW_MS) this.drawProgress();
   }
 
-  private createTerrain(manifest: AssetManifest): void {
-    const rows: number[][] = [];
-    for (let y = 0; y < this.world.height; y++) {
-      const row: number[] = [];
-      for (let x = 0; x < this.world.width; x++) {
-        // Unknown terrain (no frame in the manifest) renders as an empty tile.
-        row.push(manifest.terrain.frames[this.world.terrainAt(x, y) ?? ''] ?? -1);
-      }
-      rows.push(row);
-    }
-    const map = this.make.tilemap({
-      data: rows,
-      tileWidth: this.tileSize,
-      tileHeight: this.tileSize,
-    });
-    const tileset = map.addTilesetImage(
-      TEXTURES.terrain,
-      TEXTURES.terrain,
-      this.tileSize,
-      this.tileSize,
-    );
-    if (!tileset) throw new Error('Could not create terrain tileset');
-    map.createLayer(0, tileset, 0, 0)?.setDepth(DEPTH.terrain);
-  }
-
-  /** One icon per deposit; tiles with several deposits show them in quadrants. */
-  private createResources(manifest: AssetManifest): void {
-    this.resourceLayer = this.add.container(0, 0).setDepth(DEPTH.resources);
-    const t = this.tileSize;
-    for (const { x, y, deposits } of this.world.tilesWithDeposits()) {
-      deposits.forEach((deposit, i) => {
-        const frame = manifest.resources.frames[deposit.resourceId];
-        if (frame === undefined) return;
-        const single = deposits.length === 1;
-        const ox = single ? t / 2 : t / 4 + (i % 2) * (t / 2);
-        const oy = single ? t / 2 : t / 4 + Math.floor(i / 2) * (t / 2);
-        const icon = this.add.image(x * t + ox, y * t + oy, TEXTURES.resources, frame);
-        icon.setData('resource', deposit.resourceId);
-        if (!single) icon.setScale(0.8);
-        this.resourceLayer.add(icon);
-      });
-    }
-  }
-
-  private drawBuildings(manifest: AssetManifest): void {
-    this.buildingLayer.removeAll(true);
-    for (const b of this.buildings) {
-      const frame =
-        manifest.buildings.frames[b.underConstruction ? CONSTRUCTION_FRAME : b.buildingType];
-      const { x, y } = this.tileCentre(b);
-      if (frame !== undefined) {
-        this.buildingLayer.add(this.add.image(x, y, TEXTURES.buildings, frame));
-      }
-    }
-    this.drawRegions();
-    this.drawFlags();
+  /** Tells the layers what is in view, and the map what it needs for that. */
+  private updateView(): void {
+    const camera = this.cameras.main;
+    const far = detailAt(camera.zoom) === 'far';
+    const area: TileBounds | null = far ? null : tilesInView(camera, this.tileSize, VIEW_MARGIN);
+    const view = JSON.stringify(area);
+    if (view === this.view) return;
+    this.view = view;
+    this.world.look(area);
+    this.terrainLayer.setArea(area);
+    this.buildingLayer.setArea(area);
     this.drawProgress();
-  }
-
-  /**
-   * Flag in the owner's colour in each building's corner. It never gets smaller than
-   * MIN_FLAG_PIXELS on screen, so buildings stay visible on the zoomed-out map,
-   * and it also marks buildings that have no art yet.
-   */
-  private drawFlags(): void {
-    const g = this.flags.clear();
-    const zoom = this.cameras.main.zoom;
-    const size = Math.max(7, MIN_FLAG_PIXELS / zoom);
-    const border = 1 / Math.min(1, zoom);
-    for (const b of this.buildings) {
-      const right = (b.x + 1) * this.tileSize - 1;
-      const top = b.y * this.tileSize + 1;
-      g.fillStyle(0x1b1a12, 1).fillRect(right - size, top, size, size);
-      g.fillStyle(b.colour, 1);
-      g.fillRect(right - size + border, top + border, size - 2 * border, size - 2 * border);
-    }
   }
 
   private drawRegions(): void {
     const g = this.regionLines.clear();
+    if (detailAt(this.cameras.main.zoom) === 'far') return;
     const circle = (b: MapBuilding, radius: number, colour: number) => {
       const { x, y } = this.tileCentre(b);
       g.fillStyle(colour, 0.08).fillCircle(x, y, radius * this.tileSize);
@@ -344,59 +289,9 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** Construction and repairs in progress, and the health of damaged buildings, stacked. */
   private drawProgress(): void {
     this.sinceProgressDrawn = 0;
-    this.progressBars.clear();
-    this.storageAlerts.clear();
-    if (!this.clock) return;
-    const now = gameTimeAt(this.clock, performance.now());
-    this.drawStorageAlerts(now);
-    for (const b of this.buildings) {
-      let row = 0;
-      const project = (period: Period | null, colour: number) => {
-        if (!period || now < period.startsAt) return; // Waits for a builder.
-        const total = Math.max(1, period.completesAt - period.startsAt);
-        this.drawBar(b, row++, (now - period.startsAt) / total, colour);
-      };
-      if (b.underConstruction) project(b.construction, BAR_COLOUR.good);
-      project(b.repair, BAR_COLOUR.repair);
-      if (b.health < 1) {
-        const { good, low, critical } = BAR_COLOUR;
-        this.drawBar(b, row, b.health, b.health > 0.6 ? good : b.health > 0.3 ? low : critical);
-      }
-    }
-  }
-
-  /** A bar along the bottom of a tile. `row` counts upwards, `value` goes from 0 to 1. */
-  private drawBar(tile: TileCoordinate, row: number, value: number, colour: number): void {
-    const t = this.tileSize;
-    const x = tile.x * t + 3;
-    const y = (tile.y + 1) * t - 6 - row * 5;
-    const g = this.progressBars;
-    g.fillStyle(0x1b1a12, 0.9).fillRect(x, y, t - 6, 4);
-    g.fillStyle(colour, 1);
-    g.fillRect(x + 1, y + 1, (t - 8) * Phaser.Math.Clamp(value, 0, 1), 2);
-  }
-
-  /**
-   * An amber "!" in the corner opposite the owner flag of each building whose
-   * storage is full, because everything it produces from then on is lost.
-   */
-  private drawStorageAlerts(now: number): void {
-    const g = this.storageAlerts;
-    const size = Math.max(12, MIN_ALERT_PIXELS / this.cameras.main.zoom);
-    const r = size / 2;
-    for (const b of this.buildings) {
-      if (b.fullAt === null || b.fullAt > now) continue;
-      const x = b.x * this.tileSize + r;
-      const y = (b.y + 1) * this.tileSize - r;
-      g.fillStyle(0x1b1a12, 1).fillCircle(x, y, r);
-      g.fillStyle(0xf2a33c, 1).fillCircle(x, y, r * 0.84);
-      g.fillStyle(0x1b1a12, 1);
-      g.fillRect(x - r * 0.13, y - r * 0.55, r * 0.26, r * 0.65);
-      g.fillRect(x - r * 0.13, y + r * 0.28, r * 0.26, r * 0.26);
-    }
+    if (this.clock) this.buildingLayer.drawProgress(this.now());
   }
 
   private tileAt(worldX: number, worldY: number): TileCoordinate | null {
@@ -447,6 +342,15 @@ export class WorldScene extends Phaser.Scene {
         .map(({ id }) => ({ id, select: () => this.selectConvoy(id) })),
       ...this.graveLayer.at(p).map(({ id }) => ({ id, select: () => this.selectBattle(id) })),
     ];
+    const cluster = here.length === 0 && this.clusterLayer.at(p);
+    if (cluster) {
+      // Single buildings cannot be told apart from here: go and see.
+      this.cameraController.centreOn(
+        { x: cluster.x * this.tileSize, y: cluster.y * this.tileSize },
+        NEAR_MIN_ZOOM,
+      );
+      return;
+    }
     const current = this.selectedBattle ?? this.selectedArmy ?? this.selectedConvoy;
     const next = here[here.findIndex((h) => h.id === current) + 1];
     if (next) next.select();
@@ -459,7 +363,7 @@ export class WorldScene extends Phaser.Scene {
     this.setAim(mode?.kind === 'order' ? mode.target : null);
     if (mode?.kind === 'order') this.selectArmy(mode.armyId, false);
     this.placement.setPlacing(placing);
-    this.updateResourceVisibility();
+    this.updateDeposits();
     this.input.setDefaultCursor(mode ? 'crosshair' : 'default');
   }
 
@@ -611,9 +515,12 @@ export class WorldScene extends Phaser.Scene {
   private onZoomChanged(zoom: number): void {
     this.drawBox(this.hoverBox, this.hovered, 0xffffff, 0.6, 1);
     this.drawBox(this.selectionBox, this.selected, SELECTION_COLOUR, 1, 3);
-    this.updateResourceVisibility();
+    this.clusterLayer.setVisible(detailAt(zoom) === 'far');
+    this.clusterLayer.redraw();
+    this.updateView();
+    this.updateDeposits();
+    this.buildingLayer.redraw();
     this.drawRegions();
-    this.drawFlags();
     this.drawProgress();
     this.battleLayer.redraw();
     this.graveLayer.redraw();
@@ -622,18 +529,12 @@ export class WorldScene extends Phaser.Scene {
     this.bridge.emit('camera.zoomed', zoom);
   }
 
-  private updateResourceVisibility(): void {
-    const { zoom } = this.cameras.main;
+  private updateDeposits(): void {
+    const near = detailAt(this.cameras.main.zoom) === 'near';
+    // While placing a mine, its deposits are shown from further away.
     const wanted = this.mode?.kind === 'place' ? this.mode.resources : [];
-    const filter = wanted.join();
-    if (filter !== this.iconFilter) {
-      this.iconFilter = filter;
-      this.resourceLayer.iterate((icon: Phaser.GameObjects.Image) =>
-        icon.setVisible(!filter || wanted.includes(icon.getData('resource') as string)),
-      );
-    }
-    this.resourceLayer.setVisible(
-      filter ? zoom >= PLACING_ICON_MIN_ZOOM : this.showResources && zoom >= RESOURCE_ICON_MIN_ZOOM,
+    this.terrainLayer.setDeposits(
+      wanted.length > 0 ? wanted : this.showResources && near ? 'all' : 'none',
     );
   }
 

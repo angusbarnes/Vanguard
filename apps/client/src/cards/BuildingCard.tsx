@@ -43,6 +43,7 @@ import { populationSummary } from '../game/population';
 import { capitalsOf, goodsIn, isServedBy, isWarehouse, suppliesAt } from '../game/stores';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
+import { useKnownTile } from '../state/useWorld';
 import { Card } from '../ui/Card';
 import { Action, EditableName, Group, Meter, Switch } from '../ui/controls';
 import { Slot } from '../ui/Slot';
@@ -60,6 +61,8 @@ export function BuildingCard({ building }: { building: PublicBuilding }) {
   const type = buildingName(building.buildingType);
   const name = building.name ?? type;
   const canBeNamed = definition?.effects || definition?.storage || definition?.exhibits;
+  useKnownTile(building);
+  const terrain = world.terrainAt(building.x, building.y);
   const overheard = own ? undefined : game.intelligence.garrisons[building.id];
   return (
     <Card
@@ -107,9 +110,7 @@ export function BuildingCard({ building }: { building: PublicBuilding }) {
       )}
       <ArmiesHere tile={building} />
       <Deposits tile={building} />
-      <p className="muted">
-        Stands on {terrainName(world.terrainAt(building.x, building.y) ?? '').toLowerCase()}.
-      </p>
+      {terrain && <p className="muted">Stands on {terrainName(terrain).toLowerCase()}.</p>}
     </Card>
   );
 }

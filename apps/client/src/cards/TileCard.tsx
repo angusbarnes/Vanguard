@@ -11,6 +11,7 @@ import {
 import { placementChecker, refusalOf } from '../game/placement';
 import { usePlay } from '../state/play';
 import { useUi } from '../state/ui';
+import { useKnownTile } from '../state/useWorld';
 import { Card } from '../ui/Card';
 import { Action, Group } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -22,18 +23,20 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
   const { game, world, playerId } = usePlay();
   const { compact, deselect, open, startPlacing } = useUi();
   const { worldBuildings, ownBuildings, research } = game;
+  const known = useKnownTile(tile);
   const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
   const policy = terrainDefinition(terrainId)?.constructionPolicy;
   const deposits = world.depositsAt(tile.x, tile.y);
 
   const possible = useMemo(() => {
+    if (!known) return [];
     const situation = { world, worldBuildings, ownBuildings, playerId };
     return [...definitions.buildings.values()].filter(
       (d) =>
         refusalOf(d, { worldBuildings, ownBuildings, research }) === null &&
         placementChecker(d, situation)(tile).refusal === null,
     );
-  }, [world, worldBuildings, ownBuildings, research, playerId, tile]);
+  }, [known, world, worldBuildings, ownBuildings, research, playerId, tile]);
   const canPay = (id: string) =>
     game.freeConstructions.includes(id) ||
     Object.entries(definitions.buildings.get(id)?.construction.cost ?? {}).every(
@@ -47,10 +50,11 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
       picture={
         deposits[0] ? <AssetIcon id={deposits[0].resourceId} size={32} /> : <Icon name="target" />
       }
-      title={`${terrainName(terrainId)} ${formatTile(tile)}`}
+      title={`${terrainId ? terrainName(terrainId) : 'Loading'} ${formatTile(tile)}`}
       subtitle={policy && CONSTRUCTION_POLICY_LABEL[policy]}
       onClose={deselect}
       actions={
+        policy &&
         policy !== 'none' && (
           <Action icon="build" label="All buildings" onClick={() => open('build')} />
         )

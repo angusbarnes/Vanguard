@@ -1,6 +1,7 @@
 import type * as Phaser from 'phaser';
 import { TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapMode, TileCoordinate } from '../bridge';
+import type { Chunk, WorldMapData } from '../map/WorldMapData';
 
 type Placing = Extract<MapMode, { kind: 'place' }>;
 
@@ -22,11 +23,13 @@ export class PlacementLayer {
   private readonly texture: Phaser.Textures.CanvasTexture;
   private placing: Placing | null = null;
   private hovered: TileCoordinate | null = null;
+  /** The chunks that the shade shows already. */
+  private painted = new Set<Chunk>();
 
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly manifest: AssetManifest,
-    private readonly world: { width: number; height: number },
+    private readonly world: WorldMapData,
     depth: { shade: number; ghost: number },
   ) {
     // One pixel per tile, stretched over the map: far cheaper than thousands of rectangles.
@@ -48,9 +51,14 @@ export class PlacementLayer {
   }
 
   setPlacing(placing: Placing | null): void {
-    if (placing && placing.allowed !== this.placing?.allowed) this.paint(placing.allowed);
+    const before = this.placing?.survey;
     if (placing?.buildingType !== this.placing?.buildingType) this.hovered = null;
     this.placing = placing;
+    if (placing && placing.survey !== before) {
+      this.painted.clear();
+      this.texture.context.clearRect(0, 0, this.world.width, this.world.height);
+      this.paint();
+    }
     this.shade.setVisible(placing !== null);
     this.redraw();
   }
@@ -70,7 +78,7 @@ export class PlacementLayer {
     const zoom = this.scene.cameras.main.zoom;
     const x = (tile.x + 0.5) * t;
     const y = (tile.y + 0.5) * t;
-    const possible = this.placing.allowed[tile.y * this.world.width + tile.x] === 1;
+    const possible = this.placing.survey.allows(tile);
     const colour = possible ? GOOD : BAD;
     if (possible && this.placing.reach !== null) {
       const r = this.placing.reach * t;
@@ -90,13 +98,23 @@ export class PlacementLayer {
       .setVisible(true);
   }
 
-  private paint(allowed: Uint8Array): void {
-    const { width, height } = this.world;
-    const pixels = this.texture.context.createImageData(width, height);
-    for (let i = 0; i < allowed.length; i++) {
-      if (!allowed[i]) pixels.data.set(SHADE, i * 4);
+  /** Shades the chunks that have become known. Call when more of the map arrives. */
+  paint(): void {
+    if (!this.placing) return;
+    let changed = false;
+    for (const chunk of this.world.loadedChunks()) {
+      if (this.painted.has(chunk)) continue;
+      const allowed = this.placing.survey.chunk(chunk);
+      if (!allowed) continue;
+      const { x, y, width, height } = chunk.bounds;
+      const pixels = this.texture.context.createImageData(width, height);
+      for (let i = 0; i < allowed.length; i++) {
+        if (!allowed[i]) pixels.data.set(SHADE, i * 4);
+      }
+      this.texture.context.putImageData(pixels, x, y);
+      this.painted.add(chunk);
+      changed = true;
     }
-    this.texture.context.putImageData(pixels, 0, 0);
-    this.texture.refresh();
+    if (changed || this.painted.size === 0) this.texture.refresh();
   }
 }

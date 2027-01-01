@@ -1,4 +1,5 @@
 import type { GameClock, MapPoint, MovementLeg } from '@vanguard/game-engine';
+import type { PlacementSurvey } from './placement';
 
 /**
  * Typed event channel between React (UI) and Phaser (map).
@@ -104,8 +105,8 @@ export type MapMode =
   | {
       kind: 'place';
       buildingType: string;
-      /** One entry per tile, row by row: 1 where the building can stand. */
-      allowed: Uint8Array;
+      /** Where the building can stand, as far as the map is known. */
+      survey: PlacementSurvey;
       /** The deposits it could work; they are shown whatever the overlay setting is. */
       resources: readonly string[];
       /** How far it will reach, in tiles. */

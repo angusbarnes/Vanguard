@@ -8,10 +8,11 @@ import { sideName } from '../game/battles';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
 import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
-import { allowedTiles, depositKey, placementChecker, refusalOf } from '../game/placement';
+import { depositKey, placementChecker, PlacementSurvey, refusalOf } from '../game/placement';
 import { builderStatus } from '../game/projects';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi, type Mode } from '../state/ui';
+import { useKnownTile, useMapVersion } from '../state/useWorld';
 import { Icon } from '../ui/Icon';
 import { ArmyIcon } from '../components/links';
 
@@ -177,7 +178,9 @@ function PlaceBanner({
     () => ({ world, worldBuildings, ownBuildings, playerId }),
     [world, worldBuildings, ownBuildings, playerId],
   );
-  const allowed = useMemo(() => allowedTiles(definition, situation), [definition, situation]);
+  const survey = useMemo(() => new PlacementSurvey(definition, situation), [definition, situation]);
+  const mapVersion = useMapVersion();
+  const known = useKnownTile(tile);
   const check = useMemo(() => placementChecker(definition, situation), [definition, situation]);
   const [chosenKey, setChosenKey] = useState<string | null>(null);
 
@@ -185,12 +188,12 @@ function PlaceBanner({
     bridge.emit('view.mode', {
       kind: 'place',
       buildingType: definition.id,
-      allowed,
+      survey,
       resources: definition.placement.deposit?.resources ?? [],
       reach: reachOf(definition) ?? definition.effects?.protectionRadius ?? null,
       tile,
     });
-  }, [bridge, definition, allowed, tile]);
+  }, [bridge, definition, survey, tile]);
   const onChosen = useEffectEvent((to: TileCoordinate) => setMode({ ...mode, tile: to }));
   useEffect(() => bridge.on('place.chosen', (t) => onChosen(t)), [bridge]);
 
@@ -198,13 +201,14 @@ function PlaceBanner({
   const { cost, durationMinutes } = definition.construction;
   const affordable = free || Object.entries(cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
   const { wait } = builderStatus(ownBuildings, now);
-  const place = tile && check(tile);
-  const refusal = refusalOf(definition, game) ?? place?.refusal ?? null;
-  const deposits = place?.deposits ?? [];
+  const place = tile && known && check(tile);
+  const refusal = refusalOf(definition, game) ?? (place ? place.refusal : null);
+  const deposits = place ? place.deposits : [];
   const deposit = deposits.find((d) => depositKey(d) === chosenKey) ?? deposits[0] ?? null;
-  const profile = tile && !refusal && productionProfile(definitions, definition, { deposit });
-  const nowhere = useMemo(() => !allowed.includes(1), [allowed]);
-  const possible = tile && !refusal && affordable;
+  const profile = place && !refusal && productionProfile(definitions, definition, { deposit });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the survey sees more as the map arrives
+  const nowhere = useMemo(() => !survey.hasPlace(), [survey, mapVersion]);
+  const possible = tile && known && !refusal && affordable;
   const build = () => {
     if (!tile) return;
     void act(async () => {
@@ -252,8 +256,12 @@ function PlaceBanner({
         </span>
         {refusal ? (
           <span className="warn">{refusal}</span>
+        ) : tile && !known ? (
+          <span className="muted">Loading this part of the map…</span>
         ) : nowhere ? (
-          <span className="warn">There is no place for it on this map.</span>
+          <span className="warn">
+            There is no place for it around here. Move the map to look elsewhere.
+          </span>
         ) : !tile ? (
           <span className="muted">Choose one of the bright tiles.</span>
         ) : (

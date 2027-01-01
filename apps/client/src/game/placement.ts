@@ -14,7 +14,7 @@ import type {
 } from '@vanguard/shared';
 import type { TileCoordinate } from './bridge';
 import { buildingDefinition, definitions } from './definitions';
-import type { WorldMapData } from './map/WorldMapData';
+import type { Chunk, WorldMapData } from './map/WorldMapData';
 
 /** Where a player could build. For display: the server checks every order again. */
 
@@ -89,20 +89,51 @@ export function placementChecker(
   };
 }
 
-/** One entry per tile, row by row: 1 where the building can stand. */
-export function allowedTiles(
-  definition: BuildingDefinition,
-  situation: PlacementSituation,
-): Uint8Array {
-  const { width, height } = situation.world;
-  const check = placementChecker(definition, situation);
-  const allowed = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (check({ x, y }).refusal === null) allowed[y * width + x] = 1;
-    }
+/**
+ * Where a building could stand, worked out chunk by chunk as the map gets
+ * known. Make a new one whenever the situation changes.
+ */
+export class PlacementSurvey {
+  private readonly check: ReturnType<typeof placementChecker>;
+  private readonly range: number;
+  private readonly world: WorldMapData;
+  private readonly surveyed = new Map<Chunk, Uint8Array>();
+
+  constructor(definition: BuildingDefinition, situation: PlacementSituation) {
+    this.check = placementChecker(definition, situation);
+    this.range = definition.placement.deposit?.range ?? 0;
+    this.world = situation.world;
   }
-  return allowed;
+
+  /**
+   * One entry per tile of the chunk, row by row: 1 where the building can stand.
+   * Null as long as a neighbour that may hold a deposit in reach is missing.
+   */
+  chunk(chunk: Chunk): Uint8Array | null {
+    const done = this.surveyed.get(chunk);
+    if (done) return done;
+    const { x, y, width, height } = chunk.bounds;
+    const corners = [x, x + width - 1].flatMap((cx) =>
+      [y, y + height - 1].map((cy) => [cx, cy] as const),
+    );
+    if (!corners.every(([cx, cy]) => this.world.isKnown(cx, cy, this.range))) return null;
+    const allowed = new Uint8Array(width * height);
+    for (let i = 0; i < allowed.length; i++) {
+      const tile = { x: x + (i % width), y: y + Math.floor(i / width) };
+      if (this.check(tile).refusal === null) allowed[i] = 1;
+    }
+    this.surveyed.set(chunk, allowed);
+    return allowed;
+  }
+
+  allows(tile: TileCoordinate): boolean {
+    return this.world.isKnown(tile.x, tile.y, this.range) && this.check(tile).refusal === null;
+  }
+
+  /** Whether there is a place for it in the part of the map that is known. */
+  hasPlace(): boolean {
+    return [...this.world.loadedChunks()].some((c) => this.chunk(c)?.includes(1));
+  }
 }
 
 const rateAt = (definition: BuildingDefinition, deposit: PositionedDeposit) =>

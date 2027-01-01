@@ -2,9 +2,8 @@ import type * as Phaser from 'phaser';
 import { builderFrame, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapBuilding } from '../bridge';
 import { BuilderCrew } from '../builders';
+import { NEAR_MIN_ZOOM } from '../lod';
 
-/** Below this zoom builders would be specks. */
-const MIN_ZOOM = 0.5;
 const STEPS_PER_TILE = 5;
 const HAMMER_MS = 350;
 
@@ -29,7 +28,7 @@ export class BuilderLayer {
   /** Puts everyone where they are at `now` (game time, ms). */
   draw(now: number, paused: boolean): void {
     const builders = this.crew.update(now);
-    this.container.setVisible(this.scene.cameras.main.zoom >= MIN_ZOOM);
+    this.container.setVisible(this.scene.cameras.main.zoom >= NEAR_MIN_ZOOM);
     const present = new Set(builders.map((b) => b.id));
     for (const [id, sprite] of this.sprites) {
       if (present.has(id)) continue;

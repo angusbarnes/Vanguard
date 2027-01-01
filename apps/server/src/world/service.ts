@@ -1,4 +1,4 @@
-import { and, asc, between, eq } from 'drizzle-orm';
+import { and, asc, between, eq, sql } from 'drizzle-orm';
 import {
   tileResourceDeposits,
   worlds,
@@ -8,9 +8,12 @@ import {
   type WorldRow,
 } from '@vanguard/db';
 import {
+  CHUNK_SIZE,
   MAX_TILE_REQUEST_AREA,
+  OVERVIEW_MAX_SIDE,
   type TileBounds,
   type TileDetail,
+  type WorldOverview,
   type WorldTilesResponse,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
@@ -58,6 +61,7 @@ export async function lockWorld(
 export function resolveBounds(
   world: { width: number; height: number },
   query: Partial<TileBounds>,
+  maxArea = MAX_TILE_REQUEST_AREA,
 ): TileBounds {
   const x = query.x ?? 0;
   const y = query.y ?? 0;
@@ -66,11 +70,11 @@ export function resolveBounds(
   }
   const width = Math.min(query.width ?? world.width, world.width - x);
   const height = Math.min(query.height ?? world.height, world.height - y);
-  if (width * height > MAX_TILE_REQUEST_AREA) {
+  if (width * height > maxArea) {
     throw new AppError(
       400,
       'BOUNDS_TOO_LARGE',
-      `At most ${MAX_TILE_REQUEST_AREA} tiles can be requested at once.`,
+      `At most ${maxArea} tiles can be requested at once.`,
     );
   }
   return { x, y, width, height };
@@ -119,6 +123,42 @@ export async function getWorldTiles(
   }
 
   return { bounds, terrainPalette, terrain, deposits };
+}
+
+/** The chunk at a position (spec 6.7). An error if it is outside the world. */
+export const getChunk = (db: DbExecutor, world: WorldRow, at: { x: number; y: number }) =>
+  getWorldTiles(
+    db,
+    world.id,
+    resolveBounds(world, {
+      x: at.x * CHUNK_SIZE,
+      y: at.y * CHUNK_SIZE,
+      width: CHUNK_SIZE,
+      height: CHUNK_SIZE,
+    }),
+  );
+
+/** The whole world in low resolution: the first tile of every `step` x `step` (spec 6.7). */
+export async function getWorldOverview(db: DbExecutor, world: WorldRow): Promise<WorldOverview> {
+  const step = Math.ceil(Math.max(world.width, world.height) / OVERVIEW_MAX_SIDE);
+  const tiles = await db
+    .select({ x: worldTiles.x, y: worldTiles.y, terrainId: worldTiles.terrainId })
+    .from(worldTiles)
+    .where(
+      and(
+        eq(worldTiles.worldId, world.id),
+        sql`${worldTiles.x} % ${step} = 0 and ${worldTiles.y} % ${step} = 0`,
+      ),
+    );
+  const width = Math.ceil(world.width / step);
+  const height = Math.ceil(world.height / step);
+  const terrainPalette = [...new Set(tiles.map((t) => t.terrainId))].sort();
+  const digit = new Map(terrainPalette.map((id, i) => [id, i.toString(36)]));
+  const samples = new Array<string>(width * height).fill('0');
+  for (const { x, y, terrainId } of tiles) {
+    samples[(y / step) * width + x / step] = digit.get(terrainId) ?? '0';
+  }
+  return { step, width, height, terrainPalette, terrain: samples.join('') };
 }
 
 export async function getTileDetail(

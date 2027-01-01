@@ -1,10 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  chunksQuerySchema,
   tileBoundsQuerySchema,
   tileCoordinateParamsSchema,
   type ClockTimeline,
   type PublicBuildingListResponse,
   type TileDetail,
+  type WorldChunksResponse,
+  type WorldOverview,
   type WorldSummary,
   type WorldTilesResponse,
 } from '@vanguard/shared';
@@ -13,7 +16,14 @@ import { requireAuth } from '../authentication/routes';
 import { listPublicBuildings } from '../buildings/service';
 import { getClockState, getClockTimeline } from '../clock/service';
 import type { AppContext } from '../context';
-import { getTileDetail, getWorldByKey, getWorldTiles, resolveBounds } from './service';
+import {
+  getChunk,
+  getTileDetail,
+  getWorldByKey,
+  getWorldOverview,
+  getWorldTiles,
+  resolveBounds,
+} from './service';
 
 /**
  * World routes (spec 20.2). All require a logged-in player. Territory claim
@@ -49,12 +59,25 @@ export async function worldRoutes(app: FastifyInstance, ctx: AppContext): Promis
     return body;
   });
 
+  app.get('/api/world/overview', async (request): Promise<WorldOverview> => {
+    requireAuth(request);
+    return getWorldOverview(db, await getWorldByKey(db, config.WORLD_KEY));
+  });
+
+  app.get('/api/world/chunks', async (request): Promise<WorldChunksResponse> => {
+    requireAuth(request);
+    const { at } = parseInput(chunksQuerySchema, request.query);
+    const world = await getWorldByKey(db, config.WORLD_KEY);
+    return { chunks: await Promise.all(at.map((c) => getChunk(db, world, c))) };
+  });
+
   app.get('/api/world/buildings', async (request) => {
     requireAuth(request);
     const query = parseInput(tileBoundsQuerySchema, request.query);
     const world = await getWorldByKey(db, config.WORLD_KEY);
     const body: PublicBuildingListResponse = {
-      buildings: await listPublicBuildings(ctx, world.id, resolveBounds(world, query)),
+      // Unlike tiles, there are few enough to send them all.
+      buildings: await listPublicBuildings(ctx, world.id, resolveBounds(world, query, Infinity)),
     };
     return body;
   });

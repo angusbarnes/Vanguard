@@ -71,9 +71,52 @@ export const tileCoordinateParamsSchema = z.object({
 /** Largest area a single tiles request may cover. */
 export const MAX_TILE_REQUEST_AREA = 128 * 128;
 
+/**
+ * Terrain and deposits are sent in square chunks of this many tiles a side
+ * (spec 6.7). Chunk (cx, cy) starts at tile (cx * size, cy * size); those at the
+ * right and bottom edges may be smaller.
+ */
+export const CHUNK_SIZE = 32;
+export const MAX_CHUNKS_PER_REQUEST = 16;
+
+const chunkPosition = z.string().regex(/^\d{1,5}\.\d{1,5}$/, 'Use x.y, such as 3.4');
+/** Query string for GET /api/world/chunks: `at=0.0,1.0,2.0`. */
+export const chunksQuerySchema = z.object({
+  at: z
+    .string()
+    .transform((s) => s.split(','))
+    .pipe(z.array(chunkPosition).min(1).max(MAX_CHUNKS_PER_REQUEST))
+    .transform((all) =>
+      all.map((s) => {
+        const [x = 0, y = 0] = s.split('.').map(Number);
+        return { x, y };
+      }),
+    ),
+});
+
+export const worldChunksResponseSchema = z.object({ chunks: z.array(worldTilesResponseSchema) });
+
+/**
+ * The whole world in low resolution, for the zoomed-out map: one sample for
+ * every `step` x `step` tiles, without deposits.
+ */
+export const worldOverviewSchema = z.object({
+  step: z.number().int().positive(),
+  /** In samples. */
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  terrainPalette: z.array(z.string()),
+  /** One base-36 digit per sample, row by row: an index into the palette. */
+  terrain: z.string(),
+});
+/** An overview has at most this many samples a side. */
+export const OVERVIEW_MAX_SIDE = 256;
+
 export type WorldSummary = z.infer<typeof worldSummarySchema>;
 export type TileBounds = z.infer<typeof tileBoundsSchema>;
 export type Deposit = z.infer<typeof depositSchema>;
 export type PositionedDeposit = z.infer<typeof positionedDepositSchema>;
 export type WorldTilesResponse = z.infer<typeof worldTilesResponseSchema>;
+export type WorldChunksResponse = z.infer<typeof worldChunksResponseSchema>;
+export type WorldOverview = z.infer<typeof worldOverviewSchema>;
 export type TileDetail = z.infer<typeof tileDetailSchema>;

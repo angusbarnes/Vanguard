@@ -2,7 +2,13 @@ import { count, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { tileResourceDeposits, worlds, worldTiles } from '@vanguard/db';
 import { generateWorldMap, type WorldMap } from '@vanguard/game-engine';
-import type { TileDetail, WorldSummary, WorldTilesResponse } from '@vanguard/shared';
+import type {
+  TileDetail,
+  WorldChunksResponse,
+  WorldOverview,
+  WorldSummary,
+  WorldTilesResponse,
+} from '@vanguard/shared';
 import { importWorldMap, WorldExistsError } from '../../apps/server/src/world/import';
 import { importWorldFromFile } from '../../apps/server/src/world/bootstrap';
 import { createTestApp, sessionCookie, type TestApp } from './helpers/test-app';
@@ -137,6 +143,26 @@ describe('world API', () => {
       'BOUNDS_OUTSIDE_WORLD',
     );
     expect((await get('/api/world/tiles?width=0', cookie)).statusCode).toBe(400);
+  });
+
+  it('sends the same map in chunks, which are smaller at the edge', async () => {
+    const cookie = await playerCookie();
+    const whole = (await get('/api/world/tiles', cookie)).json<WorldTilesResponse>();
+    const { chunks } = (await get('/api/world/chunks?at=0.0', cookie)).json<WorldChunksResponse>();
+    expect(chunks).toEqual([whole]); // 20 x 12 is less than one chunk.
+    expect((await get('/api/world/chunks?at=1.0', cookie)).json().error.code).toBe(
+      'BOUNDS_OUTSIDE_WORLD',
+    );
+    for (const at of ['', 'x', '0.0,', Array(17).fill('0.0').join()]) {
+      expect((await get(`/api/world/chunks?at=${at}`, cookie)).statusCode).toBe(400);
+    }
+    expect((await get('/api/world/chunks?at=0.0')).statusCode).toBe(401);
+  });
+
+  it('sends an overview of the whole map', async () => {
+    const body = (await get('/api/world/overview', await playerCookie())).json<WorldOverview>();
+    expect(body).toMatchObject({ step: 1, width: 20, height: 12 });
+    expect([...body.terrain].map((c) => body.terrainPalette[parseInt(c, 36)])).toEqual(map.terrain);
   });
 
   it('returns tile details with deposits', async () => {
