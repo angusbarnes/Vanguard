@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmounts, formatCompact, formatDuration, formatGameDay } from './format';
+import {
+  compactNumbers,
+  formatAmounts,
+  formatCompact,
+  formatDuration,
+  formatGameDay,
+} from './format';
 
 describe('formatting', () => {
   it('shows durations with their two largest units', () => {
@@ -26,4 +32,13 @@ describe('formatting', () => {
     expect(formatCompact(12_390)).toBe('12.3K');
     expect(formatCompact(1_999_999)).toBe('1.9M');
   });
+});
+
+it('shortens long numbers in a text, but not coordinates', () => {
+  expect(compactNumbers('Sold 379000 × Iron for 1,250,000 coins')).toBe(
+    'Sold 379K × Iron for 1.2M coins',
+  );
+  expect(compactNumbers('Taken out of Warehouse (12, 3450)')).toBe(
+    'Taken out of Warehouse (12, 3450)',
+  );
 });

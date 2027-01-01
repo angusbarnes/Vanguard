@@ -7,14 +7,16 @@ import { assetName, definitions } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
 import { convoyTime, goodsIn, placeName, warehousesOf } from '../game/stores';
 import { useNow, usePlay } from '../state/play';
-import { useUi, type Shipment } from '../state/ui';
+import { useUi, type ScheduleStart } from '../state/ui';
 import { useCommand } from '../state/useCommand';
 import { Empty, Failure } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Quantity } from '../ui/Quantity';
 import { Dialog } from '../ui/Window';
 
-const HOURS = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168];
+/** Between two convoys of a schedule, in game time. */
+export const HOURS = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168];
+export const USUAL_MINUTES = 6 * 60;
 const FIRST_AMOUNT = 1000;
 
 /** A new convoy schedule, or one to change (spec 8.15). */
@@ -23,7 +25,7 @@ export function ScheduleDialog({
   start,
 }: {
   id: string | null;
-  start?: Partial<Shipment> | undefined;
+  start?: ScheduleStart | undefined;
 }) {
   const { game } = usePlay();
   const { setDialog } = useUi();
@@ -45,7 +47,7 @@ function ScheduleForm({
   onClose,
 }: {
   existing: ConvoySchedule | undefined;
-  start: Partial<Shipment> | undefined;
+  start: ScheduleStart | undefined;
   onClose: () => void;
 }) {
   const { game } = usePlay();
@@ -56,7 +58,9 @@ function ScheduleForm({
   const takers = stores.filter((s) => canSchedule(definitions, s.buildingType, 'to'));
   const [fromId, setFromId] = useState(existing?.fromBuildingId ?? start?.from ?? '');
   const [toId, setToId] = useState(existing?.toBuildingId ?? start?.to ?? '');
-  const [minutes, setMinutes] = useState(existing?.intervalMinutes ?? 6 * 60);
+  const [minutes, setMinutes] = useState(
+    existing?.intervalMinutes ?? start?.minutes ?? USUAL_MINUTES,
+  );
   const [escortId, setEscortId] = useState(existing?.escortArmyId ?? '');
   const [goods, setGoods] = useState<ConvoySchedule['goods']>(
     existing?.goods ??

@@ -161,14 +161,14 @@ export async function chargeServerTariff(
       type: 'SERVER_TARIFF',
       actorPlayerId: null,
       reference: { type: 'player', id: playerId },
-      description: `Server tariff: ${serverTariffPercent}% of all coins`,
+      description: `Server Tax: ${serverTariffPercent}% of all coins`,
       gameTime: now,
       entries: [...collectMoney(due, vaults)].flatMap(([accountId, n]) =>
         transferEntries(accountId, mint, { [definitions.config.money.currency]: n }),
       ),
     });
     await publishToPlayer(tx, playerId, 'player.notification', {
-      message: `The server has taken its tariff of ${serverTariffPercent}%: ${due.toLocaleString('en')} coins.`,
+      message: `Server Tax of ${serverTariffPercent}%: ${due.toLocaleString('en')} coins.`,
     });
   }
 }

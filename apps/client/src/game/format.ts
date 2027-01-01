@@ -57,6 +57,12 @@ const compactFormat = new Intl.NumberFormat('en', {
 export const formatCompact = (n: number): string =>
   n < 10_000 ? String(Math.floor(n)) : compactFormat.format(n);
 
+/** Shortens the long numbers in a text: "Sold 379K × Iron". */
+export const compactNumbers = (text: string): string =>
+  text.replace(/\b\d{1,3}(?:,\d{3})+\b|\b\d{5,}\b/g, (n) =>
+    formatCompact(Number(n.replaceAll(',', ''))),
+  );
+
 /** "+12.5", "−3" */
 export const formatRate = (n: number): string =>
   `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 1 })}`;

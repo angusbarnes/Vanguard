@@ -45,7 +45,7 @@ export type Dialog =
   | { kind: 'troops'; from: UnitHolder; to?: string }
   | { kind: 'mission'; mission: Mission }
   /** A convoy schedule to change, or a new one that starts with some of it filled in. */
-  | { kind: 'schedule'; id: string | null; start?: Partial<Shipment> }
+  | { kind: 'schedule'; id: string | null; start?: ScheduleStart }
   | { kind: 'economy' }
   | null;
 
@@ -57,6 +57,7 @@ export interface Shipment {
   goods: Readonly<Record<string, number>>;
   trophyIds: readonly string[];
 }
+export type ScheduleStart = Partial<Shipment> & { minutes?: number };
 const NO_SHIPMENT: Shipment = { from: '', to: null, goods: {}, trophyIds: [] };
 
 export interface Ui {

@@ -3,7 +3,7 @@ import type { GoodsTotalsResponse, LedgerTransaction } from '@vanguard/shared';
 import { fetchGoodsTotals, fetchTransactions } from '../api/game';
 import { AssetIcon } from '../components/Assets';
 import { assetName } from '../game/definitions';
-import { formatRealTime } from '../game/format';
+import { compactNumbers, formatCompact, formatRealTime } from '../game/format';
 import { usePlay } from '../state/play';
 import { useCommand } from '../state/useCommand';
 import { Failure, Group, Segmented } from '../ui/controls';
@@ -64,7 +64,7 @@ function Events() {
       <ul className="history">
         {transactions?.map((t) => (
           <li key={t.id}>
-            <span>{t.description}</span>
+            <span>{compactNumbers(t.description)}</span>
             <span className="history-changes">
               {Object.entries(t.changes).map(([id, n]) => (
                 <Change key={id} id={id} n={n} />
@@ -108,7 +108,7 @@ const REASONS: Readonly<Record<string, string>> = {
   BANK_TRANSFER: 'Transfers to and from players',
   BANK_RAID: 'Raids on banks',
   BANK_DESTROYED: 'Raids on banks',
-  SERVER_TARIFF: 'Tariff',
+  SERVER_TARIFF: 'Server Tax',
   TROPHY: 'Trophies',
   GRANT: 'Starting resources',
   ADMIN_ADJUSTMENT: 'Corrections',
@@ -171,10 +171,13 @@ function Days() {
 
 function Change({ id, n }: { id: string; n: number }) {
   return (
-    <span className={n > 0 ? 'with-icon gain' : 'with-icon loss'} title={assetName(id)}>
+    <span
+      className={n > 0 ? 'with-icon gain' : 'with-icon loss'}
+      title={`${Math.abs(n).toLocaleString()} ${assetName(id)}`}
+    >
       <AssetIcon id={id} />
       {n > 0 ? '+' : '−'}
-      {Math.abs(n).toLocaleString()}
+      {formatCompact(Math.abs(n))}
       <span className="visually-hidden"> {assetName(id)}</span>
     </span>
   );

@@ -4,14 +4,15 @@ import { AssetIcon, GOODS_IDS } from '../components/Assets';
 import { totalOf } from '../game/contents';
 import { armiesBeside } from '../game/escorts';
 import { assetName, definitions } from '../game/definitions';
-import { formatDuration } from '../game/format';
+import { formatDuration, minutesToMs } from '../game/format';
+import { HOURS, USUAL_MINUTES } from '../dialogs/ScheduleDialog';
 import { refusalOf } from '../game/placement';
 import { routeBetween, shipAlong } from '../game/shipping';
 import { describeRoom, takers, type Store } from '../game/stores';
 import { useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
-import { Empty, Failure } from '../ui/controls';
+import { Empty, Failure, Segmented } from '../ui/controls';
 import { useDropTarget } from '../ui/dnd';
 import { Icon } from '../ui/Icon';
 import { Quantity } from '../ui/Quantity';
@@ -22,11 +23,14 @@ const THERE = 'cargo';
 /**
  * Sends goods from one store to another. The player only says what goes where;
  * whether it is carried at once or needs a convoy follows from the places.
+ * The same load can go again and again, by a schedule (spec 8.15).
  */
 export function ShipTab() {
   const { game } = usePlay();
   const { shipment, setShipment, startPlacing, setDialog } = useUi();
   const [escortId, setEscortId] = useState('');
+  const [when, setWhen] = useState<'once' | 'repeat'>('once');
+  const [minutes, setMinutes] = useState(USUAL_MINUTES);
   const now = useNow();
   const { busy, error, run } = useCommand();
   const [active, setActive] = useState<string | null>(Object.keys(shipment.goods)[0] ?? null);
@@ -76,9 +80,14 @@ export function ShipTab() {
   const escorts = route?.by === 'convoy' ? armiesBeside(game, route.fromBuildingId, now) : [];
   const escort = escorts.find((a) => a.id === escortId);
   const typeOf = (id: string) => game.ownBuildings.find((b) => b.id === id)?.buildingType ?? '';
-  const canRepeat =
-    canSchedule(definitions, typeOf(from.id), 'from') &&
-    canSchedule(definitions, typeOf(to.id), 'to');
+  const repeats = when === 'repeat';
+  /** The store that is too small for a schedule, if one is. */
+  const tooSmall = !canSchedule(definitions, typeOf(from.id), 'from')
+    ? from
+    : !canSchedule(definitions, typeOf(to.id), 'to')
+      ? to
+      : null;
+  const hasGoods = Object.keys(goods).length > 0;
   const set = (id: string, n: number) => {
     const next = { ...goods, [id]: n };
     if (n === 0) delete next[id];
@@ -109,6 +118,26 @@ export function ShipTab() {
         route.by === 'hand'
           ? `Moved ${size.toLocaleString()} to ${to.name}.`
           : `A convoy is on its way to ${to.name}.`,
+      );
+    });
+
+  const startSchedule = () =>
+    run(async () => {
+      await game.saveSchedule(null, {
+        fromBuildingId: from.id,
+        toBuildingId: to.id,
+        goods: Object.fromEntries(
+          Object.entries(goods).map(([id, amount]) => [id, { amount, keep: 0 }]),
+        ),
+        intervalMinutes: minutes,
+        paused: false,
+        escortArmyId: null,
+      });
+      setShipment({ goods: {}, trophyIds: [] });
+      setActive(null);
+      setWhen('once');
+      game.notify(
+        `A convoy leaves for ${to.name} every ${formatDuration(minutesToMs(minutes))} from now on.`,
       );
     });
 
@@ -235,9 +264,32 @@ export function ShipTab() {
             </div>
           </div>
         )}
+        <div className="ship-when">
+          <Segmented
+            label="How often"
+            value={when}
+            options={[
+              { id: 'once', label: 'Once' },
+              { id: 'repeat', label: 'On a schedule' },
+            ]}
+            onChange={setWhen}
+          />
+          {repeats && !tooSmall && (
+            <label className="with-icon">
+              Every
+              <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+                {HOURS.map((h) => (
+                  <option key={h} value={h * 60}>
+                    {formatDuration(minutesToMs(h * 60))}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
         <div className="dialog-summary">
           <Failure message={error} />
-          {escorts.length > 0 && (
+          {!repeats && escorts.length > 0 && (
             <label className="field">
               Escort
               <select value={escort?.id ?? ''} onChange={(e) => setEscortId(e.target.value)}>
@@ -258,33 +310,62 @@ export function ShipTab() {
                 ? 'Carried over at once'
                 : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
           </span>
-          {tooMuch ? (
+          {repeats ? (
+            tooSmall ? (
+              <span className="warn">
+                Schedules go between stores for{' '}
+                {definitions.config.convoy.scheduleMinCapacity.toLocaleString()} goods or more.{' '}
+                {tooSmall.name} cannot have one.
+              </span>
+            ) : (
+              <span className="muted">
+                As much of this as there is, and as fits.
+                {chosenTrophies.length > 0 && ' Trophies do not go along.'}
+              </span>
+            )
+          ) : tooMuch ? (
             <span className="warn">{refusal(to, full)}</span>
           ) : (
             <span className="muted">{describeRoom(to, activeId ?? undefined)}</span>
           )}
         </div>
-        {canRepeat && (
+        {repeats ? (
+          <>
+            <button
+              type="button"
+              className="btn"
+              disabled={tooSmall !== null}
+              title="More than there is now, what stays behind, and an escort"
+              onClick={() =>
+                setDialog({
+                  kind: 'schedule',
+                  id: null,
+                  start: { from: from.id, to: to.id, goods, minutes },
+                })
+              }
+            >
+              More options
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy || tooSmall !== null || !hasGoods}
+              onClick={startSchedule}
+            >
+              <Icon name="clock" size={16} />
+              Start schedule
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            className="btn"
-            title="Send a convoy like this again and again"
-            onClick={() =>
-              setDialog({ kind: 'schedule', id: null, start: { from: from.id, to: to.id, goods } })
-            }
+            className="btn primary"
+            disabled={busy || !route || size === 0 || tooMuch}
+            onClick={send}
           >
-            <Icon name="clock" size={16} />
-            Repeat
+            {route?.by === 'hand' ? 'Move' : 'Send'} {size > 0 && size.toLocaleString()}
           </button>
         )}
-        <button
-          type="button"
-          className="btn primary"
-          disabled={busy || !route || size === 0 || tooMuch}
-          onClick={send}
-        >
-          {route?.by === 'hand' ? 'Move' : 'Send'} {size > 0 && size.toLocaleString()}
-        </button>
       </footer>
     </div>
   );
