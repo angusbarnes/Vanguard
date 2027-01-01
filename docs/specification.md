@@ -61,7 +61,7 @@ The server makes all consequential game decisions. Clients are responsible for p
 
 **Simulation-ready architecture**
 
-The MVP uses timestamp-based calculations and scheduled events. Interfaces between game systems should allow future replacement with continuously simulated systems.
+The MVP uses timestamp-based calculations and timers that are read from the world (19.2). Interfaces between game systems should allow future replacement with continuously simulated systems.
 
 # 2. MVP scope
 
@@ -373,20 +373,21 @@ Everything that changes the world happens in one process, one turn at a time. Th
 - **Tools that write to a world from outside** (`pnpm db:seed`, `pnpm world:import`) need the same lock, so they refuse while a server runs. `pnpm reset` takes the lock from the server and gives it back when it is done.
 - **Live events wait for the commit** in memory and then go straight to Socket.IO (21).
 
-**Who holds what.** "Now" is after stage 4b. Memory holds nothing that cannot be read from the database again, until stage 5.
+**Who holds what.** "Now" is after stage 4c. Memory holds nothing that cannot be read from the database again, until stage 5.
 
-| State | Before stage 4 | Now | After 4c | After stage 5 |
-|---|---|---|---|---|
-| Terrain, definitions, deposits | Files and database, partly cached in memory | Memory | Same | Same |
-| Buildings, armies, convoys, battles, jobs, research | Database; loaded for each command and thrown away | Memory; each change is saved at once | Same | Memory; what only time changes is saved every few seconds |
-| Goods in stores | Database, changed by the ledger | Memory and database together, by the ledger | Same | Memory; no ledger |
-| Timers of the world | `scheduled_events` | Same | Read from the world itself | Same |
-| Clock, presence | Database | Memory; each change is saved at once | Same | Same |
-| Coins, trophies | Database | Database, with a copy in memory for reading | Same | Same for coins; trophies to be decided |
-| Trades, market prices | Database | Same | Same | Same; offered goods are set aside in memory |
-| Accounts of players, settings, history | Database | Same | Same | Same |
-| The right to change the world | Either process, by a row lock in the database | The server, by its queue | Same | Same |
-| Live events before the commit | Database (`NOTIFY`) | Memory | Same | Same |
+| State | Before stage 4 | Now | After stage 5 |
+|---|---|---|---|
+| Terrain, definitions, deposits | Files and database, partly cached in memory | Memory | Same |
+| Buildings, armies, convoys, battles, jobs, research | Database; loaded for each command and thrown away | Memory; each change is saved at once | Memory; what only time changes is saved every few seconds |
+| Goods in stores | Database, changed by the ledger | Memory and database together, by the ledger | Memory; no ledger |
+| Timers of the world | `scheduled_events` | Read from the world itself (19.2) | Same |
+| Timers that failed | `scheduled_events` | Memory and the log | Same |
+| Clock, presence | Database | Memory; each change is saved at once | Same |
+| Coins, trophies | Database | Database, with a copy in memory for reading | Same for coins; trophies to be decided |
+| Trades, market prices | Database | Database; of open offers also a copy in memory, for when they run out | Same; offered goods are set aside in memory |
+| Accounts of players, settings, history | Database | Same | Same |
+| The right to change the world | Either process, by a row lock in the database | The server, by its queue | Same |
+| Live events before the commit | Database (`NOTIFY`) | Memory | Same |
 
 There are no row locks: the queue makes them unnecessary.
 
@@ -394,8 +395,8 @@ There are no row locks: the queue makes them unnecessary.
 
 The server loads the world once, when it is first needed, and answers from memory after that. A command no longer reads the world from the database (18.16).
 
-- **What is in it** (`world/memory.ts`): worlds, clocks and their history, presence, deposits, buildings, jobs in progress, research, active armies, battles, travelling convoys, accounts, balances, bank accounts and unique assets. They are the rows of the database, found by key or by an index such as "buildings of this player" (`world/tables.ts`). Rows that are finished drop out. Destroyed buildings stay, because they count for what a player gets for free.
-- **What is not:** trades, market prices, finished battles, the journal, other history, sessions and settings.
+- **What is in it** (`world/memory.ts`): worlds, clocks and their history, presence, deposits, buildings, jobs in progress, research, active armies, battles, travelling convoys, accounts, balances, bank accounts, unique assets and open trade offers. They are the rows of the database, found by key or by an index such as "buildings of this player" (`world/tables.ts`). Rows that are finished drop out. Destroyed buildings stay, because they count for what a player gets for free.
+- **What is not:** the contents of trades, market prices, finished battles, the journal, other history, sessions and settings.
 - **All balances are in it, coins and trophies too.** The first plan left those out. But they move through the same function as goods, and "every balance" is a simpler rule than a list of exceptions.
 - **Writing.** Every insert and update of such a table goes through `remember(tx, table, query.returning())`. The database is changed first, and memory keeps the row that it returned. So the two cannot disagree about defaults, rounding or constraints. A write that forgets this makes the tests fail (24.3).
 - **Reading.** Code asks `memoryOf(tx)`, mostly through loaders such as `loadBuildings`. This works only inside a turn and throws elsewhere, so nobody sees a change that may still be taken back. Pages use `readWorld`, which waits for the running turn.
@@ -502,8 +503,8 @@ Every timer follows one of two clocks, chosen on purpose.
 
 - **Game time** is the world's own: it follows the speed setting and stops while the game is paused.
 - **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Market prices follow it too (10.6), and tariffs of bank owners and player characters are to (transition plan).
-- **In the code,** a scheduled event is due at `{ gameTime }` or at `{ realTime }` (18.9), so a new timer cannot be written without choosing.
-- **A real-time event takes its place among the game events** by the game time of its moment (`gameTimeAtReal`, from the stored timeline of 5.5). Its handler works at that game time, so it makes no difference how late the worker is. A real moment during a pause has the game time at which the world stands.
+- **In the code,** every timer says which clock it follows in `scheduler/timers.ts` (19.2).
+- **A real-time timer takes its place among the game timers** by the game time of its moment (`gameTimeAtReal`, from the stored timeline of 5.5). Its handler works at that game time, so it makes no difference how late the worker is. A real moment during a pause has the game time at which the world stands.
 
 # 6. World map and geography
 
@@ -1150,10 +1151,10 @@ The worker should check eligible buildings periodically.
 
 **Implementation (Milestone 3).** Every active capital triggers collection **once per game hour**, on the hour, from its owner's finished buildings within its radius (6 tiles, a circle). The interval is `autoCollectionIntervalMinutes` in `GAME_CONFIG`.
 
-- It is one repeating scheduled event per world (19.2), so it follows game speed and pausing.
+- It is one repeating timer per world (19.2), which stores when it is due next, so it follows game speed and pausing.
 - Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
 - Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
-- **It stops 12 real hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31, on the real clock since 2027-01-01, 5.6). A last collection takes place exactly then, by the event `OFFLINE_COLLECTION`. After that buildings fill up; at speed 1 a player who is away therefore finds at most 24 hours of goods, 12 collected and 12 in store. It resumes with the first hourly run after they return. In a fast world the 12 real hours cover many more game hours of collecting (720 at speed 60).
+- **It stops 12 real hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31, on the real clock since 2027-01-01, 5.6). A last collection takes place exactly then, by the timer `OFFLINE_COLLECTION`. If they return before it, there is none. After that buildings fill up; at speed 1 a player who is away therefore finds at most 24 hours of goods, 12 collected and 12 in store. It resumes with the first hourly run after they return. In a fast world the 12 real hours cover many more game hours of collecting (720 at speed 60).
 - **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the real time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
 - **Income (8.6) is not affected,** because it is not collected from anywhere.
 - **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
@@ -2182,7 +2183,7 @@ Everything military runs in one pure function, `advanceMilitary` (`military/simu
 `withMilitary` (`apps/server/src/battles/military.ts`) connects it to the database and is the only way to change an army or battle:
 
 - **It locks the world**, brings the simulation up to the present, runs the player's command, and lets the simulation react. A command therefore never acts on a state in which an overdue battle has not started yet.
-- **The state decides, not events.** The scheduled event `MILITARY_UPDATE` is only an alarm clock for the next thing. A late worker gives the same result as a punctual one, which the tests check.
+- **The state decides, not events.** The next military moment is calculated from the state when it is asked for (19.2). A late server gives the same result as a punctual one, which the tests check.
 - **One lock per world** costs parallelism that 16 players do not need, and rules out deadlocks and races between armies of several players.
 
 This is a deliberate choice for the MVP and will change. Path finding turns one leg into several. A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](backlog.md).
@@ -3553,49 +3554,17 @@ REQUEST
 
 **Logistics overhaul (migration `0026_trading_posts`).** The recipient can be null, which makes an open listing. `goods_from_building_id` and `goods_to_building_id` are the seller's stores; null means the main inventory.
 
-## 18.9 Scheduled events
+## 18.9 Timers
 
-### scheduled_events
+The table `scheduled_events` is gone since transition plan stage 4c (migration `0034_timers_from_the_world`). Timers are read from the world (19.2). Three columns hold what the world does not tell by itself:
 
-```text
-id
-event_type
-entity_type
-entity_id
-due_game_time    # or
-due_real_time    # exactly one of the two (5.6)
-status
-payload
-idempotency_key
-created_at
-processed_at
-```
+| Column | Clock | Meaning |
+|---|---|---|
+| `worlds.next_collection_at` | Game | The next hourly collection (8.3) |
+| `worlds.next_tariff_at` | Real | The next tariff of the server (9.8) |
+| `player_absences.final_collection_done` | | Whether the last collection of a player who is away has taken place (8.3) |
 
-Suggested event types:
-
-```text
-BUILDING_CONSTRUCTION_COMPLETE
-MANUFACTURING_COMPLETE
-RESEARCH_COMPLETE
-ARMY_ARRIVAL
-BATTLE_RESOLUTION
-CAPITAL_SIEGE_RESOLUTION
-WORLD_PROXIMITY_SCAN
-```
-
-Useful indexes:
-
-```text
-INDEX(status, due_game_time)
-INDEX(entity_type, entity_id)
-UNIQUE(idempotency_key)
-```
-
-**Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed. Since 2026-12-31 also `OFFLINE_COLLECTION` (8.3) and `BUILDING_REPAIR_COMPLETE` (16.5).
-
-**Two clocks (2027-01-01).** `due_game_time` is now empty for an event that follows real time, which has `due_real_time` instead; the database requires exactly one. `TRADE_EXPIRY` and `OFFLINE_COLLECTION` are real-time events. Processed events are deleted after three days (19.3).
-
-**Since Milestone 8** there is a `TRADE_EXPIRY` event for each offer. People eat at the hourly `AUTO_COLLECTION` event (7.5), and gunfire and bombardment are times in the military simulation like any other (`MILITARY_UPDATE`).
+The migration copied the pending times of the world from the table before dropping it.
 
 ## 18.10 Administrative tables
 
@@ -3656,7 +3625,7 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 **Since stage 4b** commands read the world from memory (4.4), and this matters only for writing and for history. Measured on a copy of the development world with 830 buildings (2027-01-01):
 
-| | Before 4b | After |
+| | Before 4b | After 4b |
 |---|---|---|
 | A command that does nothing | 41 ms, 28 queries | 6 ms, 3 queries |
 | Finishing a manufacturing job | 65 ms | 11 ms |
@@ -3666,62 +3635,49 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 | A player's buildings | 14 ms | 6 ms |
 | Six game hours of events | 25.9 s | 8.5 s |
 
-What is left of collecting is almost all writing: each building and balance is saved by a query of its own, and the journal is large. Stage 5 removes both.
+**Since stage 4c** a collection saves all its buildings in one statement. On a copy of a busier moment of the same world, collect all with goods waiting went from 422 ms and 301 queries to 149 ms and 9, and twelve game hours of timers from 15.5 s to 12.2 s.
+
+What is left of collecting is almost all writing, and the journal is large. Stage 5 removes both.
 
 Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
 
-# 19. Background processing and event scheduler
+# 19. Background processing and timers
 
 ## 19.1 General approach
 
 Do not implement a continuously executing game loop.
 
-Instead, use a database-backed scheduler.
+Instead, a task of the server asks every two seconds of real time (`EVENT_POLL_INTERVAL_MS`) what is due, and makes it happen. Only the server of the world does so, one thing at a time in the queue (4.3), so nothing needs locks.
 
-The worker periodically identifies due events and processes them.
+## 19.2 Timers (transition plan stage 4c, 2027-01-01)
 
-Only the server of the world processes events, one at a time in the queue (4.3), so they need no locks.
+**Nothing is scheduled.** What is due next is worked out from the world in memory whenever it is needed (`findDueTimer` in `scheduler/timers.ts`). A building under construction knows when it will be finished, and an army when it arrives. Before, a table repeated this, and each change of a plan had to change its event too. Now there is one truth and nothing to forget. Looking takes about 0.02 ms with 840 buildings.
 
-A single worker instance is sufficient initially.
+**One fixed order:** by game time, and at the same moment by kind, then by id.
 
-## 19.2 Scheduler processing
+| Order | Timer | Read from |
+|---|---|---|
+| 1 | `ARMY_ARRIVAL` | Armies on their way. All that arrive at one moment are one timer |
+| 2 | `WORLD_SIMULATION` | The next moment of armies, battles, convoys and repairs (13.2) |
+| 3 | `BUILDING_CONSTRUCTION_COMPLETE` | Buildings under construction |
+| 4 | `MANUFACTURING_COMPLETE` | Jobs, except in damaged buildings, where they wait |
+| 5 | `RESEARCH_COMPLETE` | Research in progress |
+| 6 | `TRADE_EXPIRY` (real time) | Open offers |
+| 7 | `OFFLINE_COLLECTION` (real time) | Players who are away (8.3) |
+| 8 | `AUTO_COLLECTION` | `worlds.next_collection_at` |
+| 9 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
 
-Conceptually:
-
-```typescript
-async function processScheduledEvents() {
-    const gameNow = await gameClock.getCurrentTime();
-
-    const events = await claimDueEvents(gameNow);
-
-    for (const event of events) {
-        await processEventIdempotently(event);
-    }
-}
-```
-
-Each event processor should:
-
-- Validate the event.
-- Load the relevant game state.
-- Apply the game logic.
-- Persist results.
-- Mark the event processed.
-- Schedule any subsequent events.
-
-All state changes belonging to one event must be transactionally consistent.
-
-**Implementation (Milestone 3).** The worker task `process-scheduled-events` runs every 2 seconds of real time (`EVENT_POLL_INTERVAL_MS`) and works through due events, oldest first.
-
-- **One transaction per event** covers its effects and marking it processed. A crash midway undoes all of it, and the event is simply picked up again.
-- **The event's due time is its "now".** A building due at 14:00 completes at 14:00 game time even if the worker reaches it at 14:07 or was offline all night. Results never depend on worker lag. A real-time event is placed by the game time of its moment (5.6).
-- **Failures** are retried with increasing delays (from 5 seconds). After 5 attempts the event is parked as `failed` with its last error, so one bad event cannot block the rest.
-- **Repeating events** schedule their next occurrence in the same transaction. They continue even if one occurrence fails permanently. After downtime every missed occurrence runs in order.
-- **Status is not blocked on the worker.** A building whose completion time has passed is treated as active at once, even in the seconds before its event is processed.
+- **A real-time timer** is placed by the game time of its moment (5.6).
+- **One transaction per timer** changes the very thing that the timer was read from. After a crash it has therefore either happened or is still due.
+- **The due time is the "now" of the timer.** A building due at 14:00 is completed at 14:00, even if the server was off all night. Results never depend on how late the server is.
+- **Everything overdue happens before the next command,** whatever its kind. A command never acts on a world that is behind. Before, only military events and some jobs were sure to come first.
+- **Repeating timers** move on to the next occurrence in the same transaction. After a downtime every missed occurrence takes place, in order.
+- **Failures** are logged and tried again after 5 seconds, then after longer and longer, while the others go on. After 5 attempts the timer is set aside until the server starts again. A repeating timer then moves on to its next occurrence. A timer that is still due after it was handled counts as failed, because it would otherwise be due for ever. None of this is stored (`scheduler/desk.ts`).
+- **A new kind of timer** needs its place in this order, a line in `timers.ts` that reads it, and a handler in `handlers.ts`.
 
 ## 19.3 Periodic processing
 
-Some processes do not require individual scheduled events.
+Some processes do not require timers of the world.
 
 For example:
 
@@ -3738,26 +3694,22 @@ These can be executed periodically by the worker.
 - A failed run is logged and does not stop the worker.
 - On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
 
-Tasks so far: `advance-market` (below), `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
+Tasks so far: `advance-market` (below), `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-timers` (19.2). Automatic collection is a repeating timer rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
 
-**Purge (2027-01-01).** `purge-finished-work` deletes processed events and finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. Failed events are kept, for somebody to look into. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged. The task also thins out the price history of the market (18.14).
+**Purge (2027-01-01).** `purge-finished-work` deletes finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged. The task also thins out the price history of the market (18.14).
 
-**Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a scheduled event, because one run can catch up on any number of steps, and there would be 288 events a day. It takes a turn in the world only when there is something to do.
+**Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a timer of the world, because one run can catch up on any number of steps. While the world is catching up (19.4) it waits. It takes a turn in the world only when there is something to do.
 
 ## 19.4 Recovery
 
-If the server stops running:
+Nothing is lost when the server stops, because everything that is due can be read from the world again. On restart it happens in the order of 19.2.
 
-- Scheduled events remain in the database.
-- Movement timestamps remain valid.
-- Production can be calculated from elapsed game time.
-- Battles retain their next resolution time.
+**Catching up (stage 4c; owner's decision).** After a long downtime there is much to do, and players wait until it is done:
 
-On restart, the worker processes overdue events.
-
-No event should silently disappear because the server was offline.
-
-A worker must also handle duplicate execution safely.
+- If it takes more than a second, all players see a screen with the progress instead of the game (`world.catchup.changed`, 21). The client ignores other world events meanwhile, and loads everything again at the end.
+- A command that would have to wait for more than a second is refused with `WORLD_CATCHING_UP` (503). What has happened by then stays. Pages can still be read.
+- **How long:** about one second per game hour with 840 buildings, so at speed 60 about a minute for each hour of downtime. A server that is killed meanwhile goes on where it was.
+- Most of that is writing to the database, which stage 5 removes.
 
 # 20. API specification
 
@@ -4128,7 +4080,7 @@ Players should only receive private inventory and account information belonging 
 - The Socket.IO server is attached to the Fastify HTTP server at `/socket.io`.
 - **Authentication**: the handshake must carry the same `vanguard_session` cookie as the REST API, resolved through the same session service. Connections without a valid session are refused with `connect_error` message `UNAUTHENTICATED`. On that error the client stops reconnecting and re-checks its login state.
 - **Rooms**: on connection the server puts the socket in `player:{player_id}` and in an internal `session:{session_id}` room. Logging out a session disconnects every socket in its session room. Clients cannot join rooms themselves.
-- **Events so far**: `session.ready` (server → client, once per connection) carries the player and the game clock state (5.4).
+- **Events so far**: `session.ready` (server → client, once per connection) carries the player, the game clock state (5.4) and whether the world is catching up (19.4).
 - Event names and payload types live in `@vanguard/shared` (`ServerToClientEvents` / `ClientToServerEvents`), so both sides are type-checked against one definition.
 - **Development topology**: the Vite dev server (port 5173) proxies `/api` and `/socket.io` to the API (port 3000). The browser sees a single origin, so cookies work without CORS. Production will do the same with a reverse proxy (section 25).
 
@@ -4150,6 +4102,8 @@ Clients can animate movement locally using authoritative timestamps.
 **Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
 
 **Implementation (Milestone 7).** `world.building.removed` tells everyone that a building was destroyed, and `world.building.changed` also reports damage and repair. Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
+
+**Timers (2027-01-01).** `world.catchup.changed` tells everybody how far the world has caught up after a downtime, at most twice a second, and with `state: null` that it is done (19.4).
 
 **Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
 
@@ -4278,7 +4232,7 @@ Commands that could be submitted more than once should support idempotency keys.
 
 For example, retrying a trade acceptance request must not execute the trade twice.
 
-Scheduled events must also be idempotent.
+Timers need none: handling one changes what it was read from (19.2).
 
 ## 23.3 Permissions
 
@@ -4370,7 +4324,7 @@ The following properties must always hold:
 5. Every asset transfer has a corresponding ledger record.
 6. A destroyed capital provides no further protection or collection effects.
 7. A battle cannot resolve after being completed.
-8. Completed scheduled events cannot execute again.
+8. A timer that has been handled cannot be due again.
 9. No building can be placed inside another player's active capital radius.
 10. A player cannot alter another player's assets without explicit administrative permission.
 
@@ -4761,7 +4715,7 @@ The MVP is considered complete when:
 
 # 29. Final architectural guidance
 
-The most important implementation decision is to maintain a strong separation between **game state, game rules, scheduled events and graphical presentation**.
+The most important implementation decision is to maintain a strong separation between **game state, game rules, timers and graphical presentation**.
 
 For example:
 
@@ -4789,6 +4743,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.3, 4.4, 5.6, 8.3, 13.2, 18.9, 18.16, 19, 21, 23 | Transition plan stage 4c: timers are read from the world, in one fixed order, and `scheduled_events` is gone. Everything overdue happens before a command, hourly collections too. Players see when the world catches up. A player who returns in time has no last collection. Collecting saves all buildings in one statement. |
 | 2027-01-01 | After M8 | 4.3, 4.4 (new), 10.2, 18.16, 19, 20.9, 23.1, 24.3 | Transition plan stage 4b: the world is in the memory of the server, saved with every change and compared with the database in all integration tests. What is overdue gets a transaction of its own. No row locks. `pnpm world:verify`; seeding and importing refuse while a server runs. No change to the rules of the game. |
 | 2027-01-01 | After M8 | 3.2, 4.1, 4.2, 4.3 (new), 18.16 (new), 19.3, 21, 25.2 | Transition plan stages 4.0 and 4a: the worker runs inside the server, everything that changes the world takes turns in one queue, one server per world, live events are sent after the commit without PostgreSQL, and requests with hundreds of ids are gone from every command. No rule of the game changed. |
 | 2027-01-01 | After M8 | 10.6 | Orders move prices less: depth is 10 times as large for raw materials and 3 times for food, and their effect halves in 12 hours instead of 24 (owner's decision). |

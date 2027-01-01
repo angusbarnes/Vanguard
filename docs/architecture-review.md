@@ -202,7 +202,7 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 | 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01  |
 | 2     | Money and banks                         | L    | 0     | Done 2027-01-01  |
 | 3     | Market                                  | M    | 2     | Done 2027-01-01  |
-| 4     | World process, then sending by area     | L    | 0, 1  | 4b done, 4c next |
+| 4     | World process, then sending by area     | L    | 0, 1  | 4c done, 4d next |
 | 5     | Economy inside the simulation           | XL   | 4     | Not started      |
 | 6     | Storage and logistics                   | L    | 5     | Not started      |
 | 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started      |
@@ -299,7 +299,7 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 4: world process
 
-**4.0, 4a and 4b done 2027-01-01.** As built: spec 4.3, with a table of who holds what before and after each step, 4.4 (the world in memory), 18.16 (measurements), 19.3 and 21. **4c is next.**
+**4.0, 4a, 4b and 4c done 2027-01-01.** As built: spec 4.3, with a table of who holds what before and after each step, 4.4 (the world in memory), 18.16 (measurements), 19 (timers, catching up) and 21. **4d is next.**
 
 **Why:** it removes the world reload and lock, and is the base for everything after. It is risky, so it changes structure and no game rules. It is not urgent for speed: most of the 0.47 s of section 2 was the network delay that 4.0 removed (spec 18.16). Characters, pathfinding and simpler mechanics are the reason.
 
@@ -307,7 +307,6 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 **Work, in order, each playable and merged by itself:**
 
-- **4c. Timers from the world.** Work out what is due next from the entities, in one fixed order, and retire `scheduled_events`. Store the next due time only for the hourly collection and the daily tariff. Set a timer aside that keeps failing, and log it. Everything overdue happens before the next command; after a long downtime players see that the world is catching up.
 - **4d. Send by area.** A client subscribes to the chunks it looks at and gets a snapshot, then changes. Every "what may this player know" decision goes in **one server function**, for the map, building details, battles and radio towers. It filters by area now and by sight in stage 7. Sight rules and decoys exist in `packages/game-engine/src/military/sight.ts`.
   - A moving army is sent to everyone who watches a chunk on its way, so nothing is tracked per tick before stage 7.
   - Placement checks and trade offers rely on knowing every building, so they need requests of their own.
