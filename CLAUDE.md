@@ -24,7 +24,6 @@ Explain all key decisions and architectural choices. For fundamental algorithms,
 Also add a row to the spec's edit log (section 30) for every spec change; record open questions in 30.1.
 An action register is maintained in backlog.md. Please update docs/backlog.md with any deferred choice or future changes/ideas to implement. Remove items as completed, git tracks history so no need to leave a note.
 Notes in docs/archive are considered out-dated and no longer source of truth. They may still be helpful if necessary to investigate changes introduced in old milestones (references at points in the spec), but it is recommended to avoid them until relevant (if ever)
-<!-- docs/developer-guide.md is the owner's introduction to the code: update it when structure, commands, tables or APIs change. -->
 
 ## MVP reliability stance
 Use DB transactions for transfers; the queue of the world replaces row locks. Aim for "unlikely loss or
