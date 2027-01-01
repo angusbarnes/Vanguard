@@ -120,10 +120,12 @@ it("gives a builder for every 100 people with a hut, and takes it away when they
   // Without the farm and its stores, the people leave.
   expect((await alice.request('POST', `/api/buildings/${farm}/collect`, {})).statusCode).toBe(200);
   await adjust({ potatoes: -(await food()) });
-  await t.ctx.db
-    .update(buildings)
-    .set({ damagedAt: t.clock.now(), health: 50 })
-    .where(eq(buildings.id, farm));
+  await t.edit((db) =>
+    db
+      .update(buildings)
+      .set({ damagedAt: t.clock.now(), health: 50 })
+      .where(eq(buildings.id, farm)),
+  );
   await pass(2);
   expect(await people()).toBe(60);
 });

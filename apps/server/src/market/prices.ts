@@ -30,7 +30,7 @@ import { getWorldSettings } from '../world/settings';
 /**
  * The prices of the commodities market over time (spec 10.6). They follow real
  * time (spec 5.6): a step is due at every full five minutes, also while the game
- * is paused. Writers hold the world lock.
+ * is paused. Writers take a turn in the world.
  */
 
 /** Real days that every step is kept, and then one an hour, for the charts. */

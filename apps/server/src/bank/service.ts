@@ -1,5 +1,5 @@
-import { and, eq, max } from 'drizzle-orm';
-import { assetAccounts, bankAccounts, type Transaction, type WorldRow } from '@vanguard/db';
+import { eq } from 'drizzle-orm';
+import { bankAccounts, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   collectMoney,
   DAY_MS,
@@ -8,6 +8,7 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import { AUTOMATIC, type BankResponse, type BankTransferRequest } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -15,6 +16,7 @@ import { loadPayingChoice, savePayingChoice } from '../assets/paying';
 import { runInWorld } from '../world/commands';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { getWorldSettings } from '../world/settings';
@@ -28,8 +30,10 @@ export async function getBank(
   playerId: string,
 ): Promise<BankResponse> {
   await ensurePlayerAccount(ctx, world, playerId);
-  const now = await getGameTime(ctx, ctx.db, world.id);
-  const vaults = await loadVaults(ctx.definitions, ctx.db, world.id, playerId, now);
+  const vaults = await readWorld(ctx, async () => {
+    const now = await getGameTime(ctx, ctx.db, world.id);
+    return loadVaults(ctx.definitions, ctx.db, world.id, playerId, now);
+  });
   const { serverTariffPercent } = await getWorldSettings(ctx.db, ctx.definitions, world.id);
   const { anyAccount } = await loadPayingChoice(ctx.db, world.id, playerId);
   return {
@@ -72,15 +76,20 @@ export async function choosePayingAccount(
       const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
       if (!vaults.some((v) => v.accountId === accountId)) throw notFound();
       // Always later than the choice before, however fast the two were.
-      const [last] = await tx
-        .select({ at: max(bankAccounts.chosenAt) })
-        .from(bankAccounts)
-        .where(and(eq(bankAccounts.worldId, world.id), eq(bankAccounts.playerId, playerId)));
-      const chosenAt = Math.max(ctx.wallClock.now().getTime(), (last?.at?.getTime() ?? 0) + 1);
-      await tx
-        .update(bankAccounts)
-        .set({ chosenAt: new Date(chosenAt) })
-        .where(eq(bankAccounts.accountId, accountId));
+      const last = memoryOf(tx)
+        .bankAccounts.by('player', playerId)
+        .filter((a) => a.worldId === world.id)
+        .reduce((latest, a) => Math.max(latest, a.chosenAt?.getTime() ?? 0), 0);
+      const chosenAt = Math.max(ctx.wallClock.now().getTime(), last + 1);
+      await remember(
+        tx,
+        bankAccounts,
+        tx
+          .update(bankAccounts)
+          .set({ chosenAt: new Date(chosenAt) })
+          .where(eq(bankAccounts.accountId, accountId))
+          .returning(),
+      );
     }
     await savePayingChoice(tx, world.id, playerId, { anyAccount });
     await publishToPlayer(tx, playerId, 'player.bank.changed', {});
@@ -144,10 +153,11 @@ export async function chargeServerTariff(
   );
   if (serverTariffPercent === 0) return;
   const mint = await getSystemAccountId(tx, worldId, 'mint');
-  const joined = await tx
-    .select({ playerId: assetAccounts.ownerPlayerId })
-    .from(assetAccounts)
-    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.accountType, 'PLAYER')));
+  const joined = memoryOf(tx)
+    .accounts.all()
+    .filter((a) => a.worldId === worldId && a.accountType === 'PLAYER')
+    .map((a) => ({ playerId: a.ownerPlayerId }))
+    .sort((a, b) => (a.playerId! < b.playerId! ? -1 : 1));
   for (const { playerId } of joined) {
     if (!playerId) continue;
     const vaults = await loadVaults(definitions, tx, worldId, playerId, now);

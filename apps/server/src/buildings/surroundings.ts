@@ -1,5 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { buildings, type Transaction } from '@vanguard/db';
+import { type Transaction } from '@vanguard/db';
 import { includesBuilding, isWithinRadius } from '@vanguard/game-engine';
 import type { GameContext } from '../context';
 import { settleBuildings } from './jobs';
@@ -28,7 +27,7 @@ export async function closeSurroundings(
     .get(source.buildingType)
     ?.auras?.filter((a) => a.stat === 'production');
   if (!auras || auras.length === 0) return;
-  const standing = await loadBuildings(tx, eq(buildings.worldId, source.worldId));
+  const standing = await loadBuildings(tx, { worldId: source.worldId });
   const affected = standing.filter(
     (b) =>
       b.id !== source.id &&
@@ -46,17 +45,10 @@ export async function closeSurroundings(
       ),
   );
   if (affected.length === 0) return;
-  const locked = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.worldId, source.worldId),
-      inArray(
-        buildings.id,
-        affected.map((b) => b.id),
-      ),
-    ),
-    { lock: true },
-  );
+  const locked = await loadBuildings(tx, {
+    worldId: source.worldId,
+    ids: affected.map((b) => b.id),
+  });
   for (const building of await settleBuildings(ctx, tx, locked, now)) {
     await writeDownProduction(ctx, tx, building, now, 'Produced before a change nearby');
   }

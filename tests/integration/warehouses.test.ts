@@ -179,7 +179,7 @@ describe('collecting', () => {
     await pass(1);
     expect((await contents(id)).potatoes).toBe(40);
 
-    await t.ctx.db.update(buildings).set({ tileY: 16 }).where(eq(buildings.id, near));
+    await t.edit((db) => db.update(buildings).set({ tileY: 16 }).where(eq(buildings.id, near)));
     await pass(1);
     expect((await contents(near)).potatoes).toBe(20);
   });
@@ -198,10 +198,9 @@ it('a fulfillment centre stores, but neither collects nor supplies', async () =>
     expect([refused.statusCode, error(refused)]).toEqual([409, 'NOT_AUTOMATIC']);
   }
   // Nor if it was switched on before its definition changed.
-  await t.ctx.db
-    .update(buildings)
-    .set({ autoCollect: true, autoSupply: true })
-    .where(eq(buildings.id, id));
+  await t.edit((db) =>
+    db.update(buildings).set({ autoCollect: true, autoSupply: true }).where(eq(buildings.id, id)),
+  );
   await pass(2);
   expect((await contents(id)).potatoes).toBeUndefined();
   expect((await contents(farm)).potatoes).toBeGreaterThan(0);
@@ -286,7 +285,7 @@ async function destroy(id: string) {
   const { loadBuildings } = await import('../../apps/server/src/buildings/records');
   const { accountId } = await alice.assets();
   await inTurn(t.ctx, async (tx) => {
-    const [record] = await loadBuildings(tx, eq(buildings.id, id), { lock: true });
+    const [record] = await loadBuildings(tx, { id });
     await destroyBuilding(t.ctx, tx, record!, {
       at: t.clock.now().getTime(),
       playerId: alice.id,

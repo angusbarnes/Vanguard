@@ -167,15 +167,17 @@ describe('a building that works continuously', () => {
     const researchId = t.ctx.definitions.recipes.get('fuel_efficient')?.requiresResearch;
     if (!researchId) return;
     const at = t.clock.now();
-    await t.ctx.db.insert(playerResearch).values({
-      worldId,
-      playerId: alice.id,
-      researchId,
-      status: 'completed',
-      startedAt: at,
-      countedFrom: at,
-      completedAt: at,
-    });
+    await t.edit((db) =>
+      db.insert(playerResearch).values({
+        worldId,
+        playerId: alice.id,
+        researchId,
+        status: 'completed',
+        startedAt: at,
+        countedFrom: at,
+        completedAt: at,
+      }),
+    );
   });
 
   it('makes one after another until the inputs run out, and goes on when there are more', async () => {

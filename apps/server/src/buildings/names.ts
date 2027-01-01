@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import type { CurrentPlayer, PublicBuilding } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
@@ -19,15 +20,11 @@ export async function nameBuilding(
   name: string,
 ): Promise<PublicBuilding> {
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const [building] = await loadBuildings(
-      tx,
-      and(
-        eq(buildings.id, buildingId),
-        eq(buildings.worldId, world.id),
-        player.role === 'admin' ? undefined : eq(buildings.ownerPlayerId, player.id),
-      ),
-      { lock: true },
-    );
+    const [building] = await loadBuildings(tx, {
+      id: buildingId,
+      worldId: world.id,
+      ownerPlayerId: player.role === 'admin' ? undefined : player.id,
+    });
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     const definition = ctx.definitions.buildings.get(building.buildingType);
     if (!definition?.effects && !definition?.storage && !definition?.exhibits) {
@@ -38,7 +35,11 @@ export async function nameBuilding(
       );
     }
     const change = { name: name || null };
-    await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
+    );
     const named = toPublicBuilding({ ...building, ...change }, now);
     await publishToWorld(tx, world.id, 'world.building.changed', named);
     return named;

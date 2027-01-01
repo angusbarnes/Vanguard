@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import { cropsOf, transferEntries } from '@vanguard/game-engine';
 import type { OwnedBuilding } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -49,10 +50,15 @@ export async function writeDownProduction(
       entries,
     });
   }
-  await tx
-    .update(buildings)
-    .set({ lastProductionAt: new Date(production.lastProductionAt) })
-    .where(eq(buildings.id, id));
+  await remember(
+    tx,
+    buildings,
+    tx
+      .update(buildings)
+      .set({ lastProductionAt: new Date(production.lastProductionAt) })
+      .where(eq(buildings.id, id))
+      .returning(),
+  );
   return production;
 }
 
@@ -65,26 +71,20 @@ export async function setCrop(
   cropId: string,
 ): Promise<OwnedBuilding> {
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const [building] = await loadBuildings(
-      tx,
-      and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-      { lock: true },
-    );
+    const [building] = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
     const definition = building && ctx.definitions.buildings.get(building.buildingType);
     if (!definition) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (!cropsOf(definition).includes(cropId)) {
       throw new AppError(409, 'CROP_NOT_AVAILABLE', `This cannot be grown here.`);
     }
     await writeDownProduction(ctx, tx, building, now, 'Grown before a change of crops');
-    await tx.update(buildings).set({ cropId }).where(eq(buildings.id, buildingId));
-    await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
-    const [changed] = await loadOwnedBuildings(
-      ctx,
+    await remember(
       tx,
-      world.id,
-      eq(buildings.id, buildingId),
-      now,
+      buildings,
+      tx.update(buildings).set({ cropId }).where(eq(buildings.id, buildingId)).returning(),
     );
+    await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
+    const [changed] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
     if (!changed) throw new Error(`Building ${buildingId} is gone`);
     return changed;
   });

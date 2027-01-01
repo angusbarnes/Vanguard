@@ -50,10 +50,12 @@ it('replaces a free capital only once the player has none left', async () => {
   const second = (await alice.mustBuild(capitalAt(20, 15))).building; // Paid for.
   /** As a siege leaves it, without fighting one here. */
   const wipeOut = (id: string) =>
-    t.ctx.db
-      .update(buildings)
-      .set({ status: 'destroyed', health: 0, destroyedAt: t.clock.now() })
-      .where(and(eq(buildings.id, id), eq(buildings.ownerPlayerId, alice.id)));
+    t.edit((db) =>
+      db
+        .update(buildings)
+        .set({ status: 'destroyed', health: 0, destroyedAt: t.clock.now() })
+        .where(and(eq(buildings.id, id), eq(buildings.ownerPlayerId, alice.id))),
+    );
   const freeCapital = async () => (await alice.buildings()).freeConstructions.includes('capital');
 
   await wipeOut(first.id);

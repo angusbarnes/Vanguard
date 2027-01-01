@@ -3,6 +3,7 @@ import type { Transaction } from '@vanguard/db';
 import { AppError } from '../api/errors';
 import type { GameContext } from '../context';
 import { transact } from '../realtime/live';
+import { attachMemory } from './memory';
 
 /**
  * Everything that changes the world waits here and runs one at a time, in the
@@ -27,6 +28,11 @@ export class WorldQueue {
     return result;
   }
 
+  /** Whether whoever asks is part of the turn that is running. */
+  isMyTurn(): boolean {
+    return this.running.getStore() === true;
+  }
+
   /** Refuses every turn that has not begun, until it is opened again. */
   close(reason: string): void {
     this.closedBecause = reason;
@@ -37,11 +43,51 @@ export class WorldQueue {
   }
 }
 
+type Turn = Pick<GameContext, 'db' | 'live' | 'queue' | 'memory'>;
+
 /**
  * Runs a transaction that changes the world, when it is its turn. This does not
  * bring armies and battles up to date first: commands use `runInWorld`.
  */
-export const inTurn = <T>(
-  ctx: Pick<GameContext, 'db' | 'live' | 'queue'>,
-  work: (tx: Transaction) => Promise<T>,
-): Promise<T> => ctx.queue.run(() => transact(ctx, work));
+export const inTurn = <T>(ctx: Turn, work: (tx: Transaction) => Promise<T>): Promise<T> =>
+  ctx.queue.run(() => changeWorld(ctx, work));
+
+/**
+ * Reads the world when nobody is changing it, so that what is seen has really
+ * happened. Whatever shows the world to players goes through this. It takes its
+ * turn like a command, so a command cannot use it.
+ */
+export const readWorld = <T>(ctx: Turn, read: () => Promise<T>): Promise<T> =>
+  ctx.queue.run(async () => {
+    await ctx.memory.load(ctx.db);
+    return read();
+  });
+
+/**
+ * One transaction that changes the world, in the database and in memory. Only
+ * inside a turn: it is for turns that need more than one (see `runInWorld`).
+ *
+ * A refusal leaves both as they were. After any other failure nobody knows what
+ * the database has, not even whether it committed, so the next turn loads the
+ * world again.
+ */
+export async function changeWorld<T>(ctx: Turn, work: (tx: Transaction) => Promise<T>): Promise<T> {
+  const { memory } = ctx;
+  await memory.load(ctx.db);
+  memory.begin();
+  let finished = false;
+  try {
+    const result = await transact(ctx, async (tx) => {
+      attachMemory(tx, () => memory);
+      const value = await work(tx);
+      finished = true;
+      return value;
+    });
+    memory.settle();
+    return result;
+  } catch (error) {
+    if (!finished && error instanceof AppError) memory.undo();
+    else memory.forget();
+    throw error;
+  }
+}

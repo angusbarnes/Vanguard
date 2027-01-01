@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, ne, or } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   armies,
   battleParticipants,
   battleRounds,
   battles,
   buildings,
-  convoys,
   worldTiles,
   type BattleParticipantRow,
   type BattleRow,
@@ -33,11 +32,11 @@ import {
   type SimulationContext,
   type Supplies,
 } from '@vanguard/game-engine';
+import { memoryOf, remember } from '../world/memory';
 import {
   findPlayerAccountId,
   getBalances,
   getBalancesByAccount,
-  getBuildingBalances,
   getSystemAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -55,7 +54,7 @@ import {
 } from '../armies/records';
 import { buildingName } from '../buildings/construction';
 import { finishRepairs, nextRepairEnd } from '../buildings/damage';
-import { loadBuildings, loadJobsInWorld, suppliedTime } from '../buildings/records';
+import { byId, loadBuildings, loadCurrentJobs, suppliedTime } from '../buildings/records';
 import type { GameContext } from '../context';
 import {
   loadConvoys,
@@ -103,27 +102,18 @@ export interface Military {
 
 export async function loadMilitary(
   ctx: GameContext,
-  tx: Transaction,
+  tx: DbExecutor,
   worldId: string,
   now: number,
-  updatedAt: Date | null,
 ): Promise<Military> {
-  const loaded = await withHoldings(
-    ctx.definitions,
-    tx,
-    await loadArmies(tx, eq(armies.worldId, worldId)),
-  );
+  const loaded = await withHoldings(ctx.definitions, tx, await loadArmies(tx, { worldId }));
+  const memory = memoryOf(tx);
   // Those still going on, and those whose victors still stand side by side.
-  const victories = loaded.flatMap(({ army }) => army.victoryBattleId ?? []);
-  const wonTogether = victories.length > 0 ? inArray(battles.id, victories) : undefined;
-  const battleRows = await tx
-    .select()
-    .from(battles)
-    .where(and(eq(battles.worldId, worldId), or(eq(battles.status, 'active'), wonTogether)));
-  const participants = await loadParticipants(
-    tx,
-    battleRows.map((b) => b.id),
-  );
+  const victories = new Set(loaded.map(({ army }) => army.victoryBattleId));
+  const battleRows = memory.battles
+    .by('world', worldId)
+    .filter((b) => b.status === 'active' || victories.has(b.id))
+    .sort(byId);
   const standing = await loadStandingBuildings(ctx, tx, worldId);
   // Whoever owns a building may have an army at any moment, when its units come out.
   const owners = [
@@ -133,7 +123,7 @@ export async function loadMilitary(
     ]),
   ];
   const research = await loadResearch(ctx.definitions, tx, worldId, owners);
-  const convoyRecords = await loadConvoys(tx, eq(convoys.worldId, worldId));
+  const convoyRecords = await loadConvoys(tx, { worldId });
   return {
     now,
     worldId,
@@ -145,9 +135,11 @@ export async function loadMilitary(
     },
     state: {
       armies: new Map(loaded.map((holding) => [holding.army.id, toArmyState(holding)])),
-      battles: new Map(battleRows.map((b) => [b.id, toBattleState(b, participants)])),
+      battles: new Map(
+        battleRows.map((b) => [b.id, toBattleState(b, memory.participants.by('battle', b.id))]),
+      ),
       buildings: standing,
-      now: updatedAt?.getTime() ?? 0,
+      now: memory.worlds.get(worldId)?.militaryUpdatedAt?.getTime() ?? 0,
       research: new Map(owners.map((id) => [id, knownCompletions(research.get(id))])),
       stores: new Map(),
       depots: new Map(),
@@ -171,10 +163,7 @@ export async function loadMilitary(
 /** Terrain never changes while the game runs, so it is read once for each world. */
 const terrainByWorld = new Map<string, Map<string, string>>();
 
-async function terrainOf(
-  tx: Transaction,
-  worldId: string,
-): Promise<SimulationContext['terrainAt']> {
+async function terrainOf(tx: DbExecutor, worldId: string): Promise<SimulationContext['terrainAt']> {
   let terrain = terrainByWorld.get(worldId);
   if (!terrain) {
     const tiles = await tx
@@ -222,20 +211,11 @@ async function loadStores(tx: Transaction, military: Military): Promise<void> {
 async function loadDepots(tx: Transaction, { state, worldId, posted }: Military): Promise<void> {
   state.depots.clear();
   posted.depots.clear();
-  const open = await tx
-    .select({
-      id: buildings.id,
-      ownerId: buildings.ownerPlayerId,
-      accountId: buildings.inventoryAccountId,
-    })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        eq(buildings.autoSupply, true),
-        ne(buildings.status, 'destroyed'),
-      ),
-    );
+  const open = memoryOf(tx)
+    .buildings.by('world', worldId)
+    .filter((b) => b.autoSupply && b.status !== 'destroyed')
+    .sort(byId)
+    .map((b) => ({ id: b.id, ownerId: b.ownerPlayerId, accountId: b.inventoryAccountId }));
   const balances = await getBalancesByAccount(
     tx,
     open.map((b) => b.accountId),
@@ -309,12 +289,18 @@ async function postSupplies(tx: Transaction, military: Military): Promise<void> 
 /** Buildings as the simulation sees them, with the units that are inside or being trained. */
 export async function loadStandingBuildings(
   ctx: GameContext,
-  tx: Transaction,
+  tx: DbExecutor,
   worldId: string,
 ): Promise<Map<string, BuildingState>> {
-  const records = await loadBuildings(tx, eq(buildings.worldId, worldId));
-  const contents = await getBuildingBalances(tx, worldId);
-  const jobs = await loadJobsInWorld(tx, worldId);
+  const records = await loadBuildings(tx, { worldId });
+  const contents = await getBalancesByAccount(
+    tx,
+    records.map((b) => b.inventoryAccountId),
+  );
+  const jobs = await loadCurrentJobs(
+    tx,
+    records.map((b) => b.id),
+  );
   const unitsIn = (amounts: Readonly<Record<string, number>>) =>
     splitContents(ctx.definitions, amounts).units;
   return new Map(
@@ -431,10 +417,15 @@ async function storeGuns(tx: Transaction, { state }: Military): Promise<void> {
   for (const id of state.changedBuildings) {
     const building = state.buildings.get(id);
     if (!building) continue;
-    await tx
-      .update(buildings)
-      .set({ nextFireAt: toDate(building.nextFireAt) })
-      .where(eq(buildings.id, id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({ nextFireAt: toDate(building.nextFireAt) })
+        .where(eq(buildings.id, id))
+        .returning(),
+    );
   }
 }
 
@@ -449,19 +440,24 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
       round: battle.round,
       winner: battle.winner,
     };
-    await tx
-      .insert(battles)
-      .values({
-        id,
-        worldId,
-        name: battle.name,
-        seed: battle.seed,
-        locationX: battle.location.x,
-        locationY: battle.location.y,
-        startedAt: new Date(battle.startedAt),
-        ...row,
-      })
-      .onConflictDoUpdate({ target: battles.id, set: row });
+    await remember(
+      tx,
+      battles,
+      tx
+        .insert(battles)
+        .values({
+          id,
+          worldId,
+          name: battle.name,
+          seed: battle.seed,
+          locationX: battle.location.x,
+          locationY: battle.location.y,
+          startedAt: new Date(battle.startedAt),
+          ...row,
+        })
+        .onConflictDoUpdate({ target: battles.id, set: row })
+        .returning(),
+    );
     for (const p of battle.participants) {
       const participant = {
         status: p.status,
@@ -471,19 +467,24 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
         losses: p.losses,
         dugIn: p.dugIn,
       };
-      await tx
-        .insert(battleParticipants)
-        .values({
-          battleId: id,
-          armyId: p.armyId,
-          ownerPlayerId: p.ownerId,
-          side: p.side,
-          ...participant,
-        })
-        .onConflictDoUpdate({
-          target: [battleParticipants.battleId, battleParticipants.armyId],
-          set: participant,
-        });
+      await remember(
+        tx,
+        battleParticipants,
+        tx
+          .insert(battleParticipants)
+          .values({
+            battleId: id,
+            armyId: p.armyId,
+            ownerPlayerId: p.ownerId,
+            side: p.side,
+            ...participant,
+          })
+          .onConflictDoUpdate({
+            target: [battleParticipants.battleId, battleParticipants.armyId],
+            set: participant,
+          })
+          .returning(),
+      );
     }
     await publishToWorld(tx, worldId, 'world.battle.changed', { battleId: id });
   }
@@ -495,10 +496,15 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
     const army = state.armies.get(id);
     const record = recordOf(military, id);
     if (!army) {
-      await tx
-        .update(armies)
-        .set({ ...NO_ORDERS, status: 'disbanded' })
-        .where(eq(armies.id, id));
+      await remember(
+        tx,
+        armies,
+        tx
+          .update(armies)
+          .set({ ...NO_ORDERS, status: 'disbanded' })
+          .where(eq(armies.id, id))
+          .returning(),
+      );
       await publishToWorld(tx, worldId, 'world.army.removed', { armyId: id });
       continue;
     }
@@ -522,7 +528,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       targetConvoyId: army.convoy,
       raiding: army.raiding,
     };
-    await tx.update(armies).set(columns).where(eq(armies.id, id));
+    await remember(tx, armies, tx.update(armies).set(columns).where(eq(armies.id, id)).returning());
     Object.assign(record, columns);
     if (isMoving(army.leg, now)) {
       await scheduleEvent(tx, {
@@ -666,15 +672,9 @@ async function postLosses(
   const places = new Map(
     finds.length === 0
       ? []
-      : (
-          await loadBuildings(
-            tx,
-            inArray(
-              buildings.id,
-              finds.map((f) => f.buildingId),
-            ),
-          )
-        ).map((b) => [b.id, b] as const),
+      : (await loadBuildings(tx, { ids: finds.map((f) => f.buildingId) })).map(
+          (b) => [b.id, b] as const,
+        ),
   );
   const placeOf = (id: string) => {
     const found = places.get(id);
@@ -744,7 +744,7 @@ export const toArmyState = ({
   units,
   supplies,
   stance: army.stance,
-  wounds: army.wounds,
+  wounds: { ...army.wounds },
   woundedAt: army.woundedAt.getTime(),
   bombard: army.bombard,
   nextBombardAt: army.nextBombardAt?.getTime() ?? null,
@@ -764,6 +764,7 @@ export const toArmyState = ({
   nextStrikeAt: army.nextStrikeAt?.getTime() ?? null,
 });
 
+/** With its armies in a fixed order, so that every calculation over them repeats exactly. */
 const toBattleState = (
   b: BattleRow,
   participants: readonly BattleParticipantRow[],
@@ -778,7 +779,9 @@ const toBattleState = (
   round: b.round,
   winner: b.winner,
   participants: participants
-    .filter((p) => p.battleId === b.id)
+    .toSorted(
+      (p, q) => p.joinedAt.getTime() - q.joinedAt.getTime() || (p.armyId < q.armyId ? -1 : 1),
+    )
     .map((p) => ({
       armyId: p.armyId,
       ownerId: p.ownerPlayerId,
@@ -786,21 +789,8 @@ const toBattleState = (
       status: p.status,
       joinedAt: p.joinedAt.getTime(),
       leftAt: p.leftAt?.getTime() ?? null,
-      initialUnits: p.initialUnits,
-      losses: p.losses,
+      initialUnits: { ...p.initialUnits },
+      losses: { ...p.losses },
       dugIn: p.dugIn,
     })),
 });
-
-/** In a fixed order, so that every calculation over them repeats exactly. */
-export async function loadParticipants(
-  db: DbExecutor,
-  battleIds: readonly string[],
-): Promise<BattleParticipantRow[]> {
-  if (battleIds.length === 0) return [];
-  return db
-    .select()
-    .from(battleParticipants)
-    .where(inArray(battleParticipants.battleId, [...battleIds]))
-    .orderBy(battleParticipants.joinedAt, battleParticipants.armyId);
-}

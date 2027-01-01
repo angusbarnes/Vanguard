@@ -19,8 +19,8 @@ import { AppError } from '../api/errors';
 import { deposit, loadVaults, payOut } from '../bank/accounts';
 import {
   ensurePlayerAccount,
-  findMarketAccountId,
   getBalances,
+  getMarketStock,
   getSystemAccountId,
   marketAccountId,
 } from '../assets/accounts';
@@ -29,6 +29,7 @@ import { runInWorld } from '../world/commands';
 import { playersWithWorking } from '../buildings/abilities';
 import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 import { requireSpace, requireWarehouse } from '../logistics/stock';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { loadPrices, pricesDayAgo, savePrice } from './prices';
@@ -40,8 +41,7 @@ import { loadPrices, pricesDayAgo, savePrice } from './prices';
  */
 
 export async function getMarket(ctx: GameContext, world: WorldRow): Promise<MarketResponse> {
-  const accountId = await findMarketAccountId(ctx.db, world.id);
-  const stock = accountId ? await getBalances(ctx.db, accountId) : {};
+  const stock = await readWorld(ctx, () => getMarketStock(ctx.db, world.id));
   const commodities = commoditiesOf(ctx.definitions);
   const priceOf = await loadPrices(ctx.db, world.id);
   const dayAgo = await pricesDayAgo(

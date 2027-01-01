@@ -4,6 +4,7 @@ import type { DefinitionRegistry } from '@vanguard/game-engine';
 import type { WallClock } from './clock/wall-clock';
 import type { ServerConfig } from './config';
 import type { LiveChannel } from './realtime/live';
+import type { WorldMemory } from './world/memory';
 import type { WorldQueue } from './world/queue';
 
 /**
@@ -23,6 +24,8 @@ export interface GameContext {
   wallClock: WallClock;
   /** Everything that changes the world takes its turn here. */
   queue: WorldQueue;
+  /** The world itself. Functions reach it through the transaction they are given: see `memoryOf`. */
+  memory: WorldMemory;
   /** Live events to players, once what they tell has been committed. */
   live: LiveChannel;
 }

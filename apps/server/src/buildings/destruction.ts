@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { assetInstances, buildings, productionJobs, type Transaction } from '@vanguard/db';
+import { buildings, productionJobs, type Transaction } from '@vanguard/db';
 import {
   instanceTransferEntries,
   spoilsOf,
@@ -7,10 +7,12 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import { closeBankAccounts, raidBank } from '../bank/accounts';
 import type { GameContext } from '../context';
+import { loadTrophiesIn } from '../logistics/convoy-records';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { voidOffersFor } from '../trade/escrow';
 import { buildingName } from './construction';
@@ -62,10 +64,7 @@ export async function destroyBuilding(
 
   // Trophies in a warehouse are nobody's loot: their owner gets them back. On display
   // in a museum, they are what the destroyer has come for (spec 8.12).
-  const trophies = await tx
-    .select()
-    .from(assetInstances)
-    .where(eq(assetInstances.accountId, inventoryAccountId));
+  const trophies = await loadTrophiesIn(tx, [inventoryAccountId]);
 
   const exhibited = !!ctx.definitions.buildings.get(building.buildingType)?.exhibits;
   const stolen = exhibited && by.loot && trophies.length > 0;
@@ -107,26 +106,36 @@ export async function destroyBuilding(
   });
   await retireUniqueAsset(tx, building.assetInstanceId);
 
-  await tx
-    .update(productionJobs)
-    .set({ status: 'lost' })
-    .where(
-      and(eq(productionJobs.buildingId, building.id), eq(productionJobs.status, 'in_progress')),
-    );
+  await remember(
+    tx,
+    productionJobs,
+    tx
+      .update(productionJobs)
+      .set({ status: 'lost' })
+      .where(
+        and(eq(productionJobs.buildingId, building.id), eq(productionJobs.status, 'in_progress')),
+      )
+      .returning(),
+  );
   // A damaged building has stopped already, but it may fall at the first hit.
   await changingWork(ctx, tx, building, by.at, building.damagedAt === null, async () => {
     const at = new Date(by.at);
-    await tx
-      .update(buildings)
-      .set({
-        status: 'destroyed',
-        health: 0,
-        damagedAt: building.damagedAt ?? at,
-        destroyedAt: at,
-        destroyedByPlayerId: by.playerId,
-        defensive: false,
-      })
-      .where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({
+          status: 'destroyed',
+          health: 0,
+          damagedAt: building.damagedAt ?? at,
+          destroyedAt: at,
+          destroyedByPlayerId: by.playerId,
+          defensive: false,
+        })
+        .where(eq(buildings.id, building.id))
+        .returning(),
+    );
   });
 
   await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, by.at);

@@ -1,8 +1,7 @@
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import {
   armies,
   assetInstances,
-  buildings,
   tradeOfferLines,
   tradeOffers,
   type Transaction,
@@ -77,8 +76,8 @@ import { playersWithTradingPost, toTrades } from './views';
 
 /**
  * Trade between players (spec 10): offers to one of them, and open listings that
- * the first to accept gets. Every command runs under the
- * world lock in one database transaction, so what is offered can never be
+ * the first to accept gets. Every command takes a turn
+ * in the world with one database transaction, so what is offered can never be
  * spent twice and an offer can never be accepted twice.
  */
 
@@ -245,7 +244,7 @@ export async function createTrade(
       if (building?.ownerId !== toPlayerId) {
         throw new AppError(404, 'BUILDING_NOT_FOUND', 'They have no such building.');
       }
-      const [record] = await loadBuildings(tx, eq(buildings.id, id));
+      const [record] = await loadBuildings(tx, { id });
       if (!record) throw new AppError(404, 'BUILDING_NOT_FOUND', 'They have no such building.');
       lines.push({
         side: 'request',
@@ -652,15 +651,7 @@ async function ownBuildings(
   now: number,
 ): Promise<BuildingRecord[]> {
   if (ids.length === 0) return [];
-  const found = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.worldId, worldId),
-      eq(buildings.ownerPlayerId, playerId),
-      inArray(buildings.id, [...ids]),
-    ),
-    { lock: true },
-  );
+  const found = await loadBuildings(tx, { worldId, ownerPlayerId: playerId, ids: [...ids] });
   if (found.length !== new Set(ids).size) {
     throw new AppError(404, 'BUILDING_NOT_FOUND', 'One of the buildings is no longer there.');
   }
@@ -764,13 +755,10 @@ async function requirePartnerRoom(
   goods: AssetBalances,
 ): Promise<void> {
   if (!offer.goodsToBuildingId) return;
-  const [store] = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.id, offer.goodsToBuildingId),
-      eq(buildings.ownerPlayerId, offer.sellerPlayerId),
-    ),
-  );
+  const [store] = await loadBuildings(tx, {
+    id: offer.goodsToBuildingId,
+    ownerPlayerId: offer.sellerPlayerId,
+  });
   if (!store || !isWarehouse(ctx.definitions, store.buildingType)) return;
   const free = (await loadFreeSpace(ctx.definitions, tx, [store])).get(store.id) ?? 0;
   if (countOf(goods) > free) {

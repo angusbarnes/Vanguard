@@ -22,6 +22,7 @@ import {
 import { getGameTimeAtReal } from '../clock/service';
 import { playersWithWorking } from '../buildings/abilities';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 
 /** What players see of trades and of each other (spec 10). */
 
@@ -66,7 +67,7 @@ export async function listPlayers(
     );
   const ids = joined.flatMap((a) => a.id ?? []);
   const parties = await loadParties(ctx.db, ids);
-  const posts = await playersWithTradingPost(ctx, ctx.db, world.id, ids);
+  const posts = await readWorld(ctx, () => playersWithTradingPost(ctx, ctx.db, world.id, ids));
   return [...parties.values()]
     .map((p) => ({ ...p, canTrade: posts.has(p.id) }))
     .sort((a, z) => a.name.localeCompare(z.name));

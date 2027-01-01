@@ -15,10 +15,11 @@ import { randomInt } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { sql } from 'drizzle-orm';
-import { createDatabase, runMigrations } from '@vanguard/db';
+import { createDatabase, runMigrations, seizeLock } from '@vanguard/db';
 import { loadDefaultDefinitions } from '@vanguard/game-engine';
 import { seedDatabase } from '../apps/server/src/bootstrap/seed-database';
 import { loadConfig } from '../apps/server/src/config';
+import { worldLockName } from '../apps/server/src/world/lock';
 import { loadTiledWorldMap } from '../apps/server/src/world/source';
 import { mapFilePath, mapFileSize, parseSeed, writeGeneratedMap } from './map-file';
 
@@ -62,12 +63,11 @@ async function reset(): Promise<void> {
   }
   loadTiledWorldMap(mapFilePath(key), definitions);
 
+  // A running server stops changing anything until it has its lock back. Then it reads the new
+  // world into its memory.
+  const lock = await seizeLock(config.DATABASE_URL, worldLockName(key));
   const { db, close } = createDatabase(config.DATABASE_URL, { maxConnections: 1 });
   try {
-    // A running server reconnects by itself, without memories of the old tables.
-    await db.execute(sql`
-      select pg_terminate_backend(pid) from pg_stat_activity
-      where datname = current_database() and pid <> pg_backend_pid()`);
     await db.transaction(async (tx) => {
       await tx.execute(sql`drop schema if exists drizzle cascade`);
       await tx.execute(sql`drop schema if exists public cascade`);
@@ -77,6 +77,7 @@ async function reset(): Promise<void> {
     await seedDatabase(db, definitions, config);
   } finally {
     await close();
+    await lock.release();
   }
   console.log('Done. Reload the game in your browser and log in again.');
 }

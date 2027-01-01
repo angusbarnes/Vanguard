@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { holdLock } from '@vanguard/db';
+import { assetBalances, createDatabase, holdLock } from '@vanguard/db';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { publishToPlayer } from '../../apps/server/src/realtime/publish';
 import { inTurn } from '../../apps/server/src/world/queue';
@@ -54,24 +54,34 @@ describe('the lock of a world', () => {
     const alice = await addPlayer(t, 'Alice');
     await alice.assets();
 
-    // While the connection is down, somebody else is quicker.
-    const closed = vi.spyOn(t.ctx.queue, 'close');
-    const thief = holdLock(TEST_DATABASE_URL, `world:${GAME_WORLD_KEY}`, { waitMs: 10_000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    let other = null;
-    for (let i = 0; i < 20 && !other; i++) {
-      await cutLockHolders();
-      other = await Promise.race([thief, new Promise<null>((r) => setTimeout(() => r(null), 300))]);
-    }
-    expect(other).not.toBeNull();
-    expect(closed).toHaveBeenCalled();
-    expect((await alice.build(capitalAt(5, 3))).statusCode).toBe(503);
-
-    await other?.release();
-    await vi.waitFor(
-      async () => expect((await alice.build(capitalAt(5, 3))).statusCode).toBe(201),
-      { timeout: 5_000, interval: 100 },
+    // Somebody else waits in line, so they get the lock as soon as the server loses it.
+    const other = createDatabase(TEST_DATABASE_URL, { maxConnections: 1 });
+    // A query is only sent once somebody waits for it.
+    const taken = Promise.resolve(
+      other.db.execute(
+        sql`select pg_advisory_lock(hashtextextended(${`world:${GAME_WORLD_KEY}`}, 0))`,
+      ),
     );
+    await vi.waitFor(async () => {
+      const waiting = await t.ctx.db.execute(sql`
+        select 1 from pg_locks where locktype = 'advisory' and not granted`);
+      expect(waiting).toHaveLength(1);
+    });
+    await cutLockHolders();
+    await taken;
+    await vi.waitFor(async () => expect((await alice.build(capitalAt(5, 3))).statusCode).toBe(503));
+
+    // They change the world, and the server must not go on with what it remembers.
+    await other.db.update(assetBalances).set({ quantity: 7 });
+    await other.close();
+    await vi.waitFor(
+      async () => expect((await alice.request('GET', '/api/assets')).statusCode).toBe(200),
+      {
+        timeout: 5_000,
+        interval: 100,
+      },
+    );
+    expect((await alice.balances()).iron).toBe(7);
   });
 });
 

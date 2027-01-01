@@ -1,5 +1,6 @@
-import { and, eq, ne } from 'drizzle-orm';
-import { buildings, payingChoices, type DbExecutor, type Transaction } from '@vanguard/db';
+import { and, eq } from 'drizzle-orm';
+import { payingChoices, type DbExecutor, type Transaction } from '@vanguard/db';
+import { memoryOf } from '../world/memory';
 import { AUTOMATIC, MAIN_INVENTORY, type GoodsSource } from '@vanguard/shared';
 
 /** What players have chosen to pay their orders from (spec 8.8, 9.8). */
@@ -45,15 +46,8 @@ export async function getGoodsSource(
   const { goodsAccountId } = await loadPayingChoice(db, worldId, playerId);
   if (!goodsAccountId) return AUTOMATIC;
   if (goodsAccountId === playerAccountId) return MAIN_INVENTORY;
-  const [store] = await db
-    .select({ id: buildings.id })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.inventoryAccountId, goodsAccountId),
-        eq(buildings.ownerPlayerId, playerId),
-        ne(buildings.status, 'destroyed'),
-      ),
-    );
+  const store = memoryOf(db)
+    .buildings.by('account', goodsAccountId)
+    .find((b) => b.ownerPlayerId === playerId && b.status !== 'destroyed');
   return store?.id ?? AUTOMATIC;
 }

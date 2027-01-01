@@ -21,6 +21,7 @@ import type {
   ConstructBuildingRequest,
   ConstructBuildingResponse,
 } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
 import {
@@ -109,22 +110,29 @@ export async function constructBuilding(
         ],
       });
 
-      await tx.insert(buildings).values({
-        id: buildingId,
-        worldId: world.id,
-        buildingType: definition.id,
-        assetInstanceId: instanceId,
-        ownerPlayerId: playerId,
-        inventoryAccountId: await createBuildingAccount(tx, world.id),
-        tileX: request.x,
-        tileY: request.y,
-        depositId,
-        health: definition.health,
-        status: free ? 'active' : 'under_construction',
-        constructionStartedAt: new Date(startsAt),
-        constructionCompletesAt: new Date(completesAt),
-        lastProductionAt: free ? new Date(now) : null,
-      });
+      await remember(
+        tx,
+        buildings,
+        tx
+          .insert(buildings)
+          .values({
+            id: buildingId,
+            worldId: world.id,
+            buildingType: definition.id,
+            assetInstanceId: instanceId,
+            ownerPlayerId: playerId,
+            inventoryAccountId: await createBuildingAccount(tx, world.id),
+            tileX: request.x,
+            tileY: request.y,
+            depositId,
+            health: definition.health,
+            status: free ? 'active' : 'under_construction',
+            constructionStartedAt: new Date(startsAt),
+            constructionCompletesAt: new Date(completesAt),
+            lastProductionAt: free ? new Date(now) : null,
+          })
+          .returning(),
+      );
       if (definition.bank) await openBankAccount(tx, world.id, playerId, buildingId);
       if (!free) await scheduleProjectEnd(tx, world.id, buildingId, 'construction', completesAt);
       if (free) await recordFounding(tx, world.id, playerId, definition.id);
@@ -132,24 +140,18 @@ export async function constructBuilding(
       // Another university brings the current research project forward.
       if (definition.research) await scheduleCompletion(ctx, tx, world.id, playerId);
 
-      const [record] = await loadBuildings(tx, eq(buildings.id, buildingId));
+      const [record] = await loadBuildings(tx, { id: buildingId });
       if (!record) throw new Error('New building could not be read back');
       const balances = await getBalances(tx, playerAccountId);
       await publishToWorld(tx, world.id, 'world.building.created', toPublicBuilding(record, now));
       await announceWonder(tx, definition, record, 'has begun to build');
       await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
-      const [building] = await loadOwnedBuildings(
-        ctx,
-        tx,
-        world.id,
-        eq(buildings.id, buildingId),
-        now,
-      );
+      const [building] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
       if (!building) throw new Error('New building could not be read back');
       return { building, balances };
     });
   } catch (error) {
-    // Backstops; the world lock should make these unreachable.
+    // Backstops; the queue of the world should make these unreachable.
     if (isUniqueViolation(error, 'buildings_tile_unique')) {
       throw new AppError(409, 'TILE_OCCUPIED', 'There is already a building here.');
     }
@@ -185,7 +187,7 @@ async function checkPlacement(
 ): Promise<number | null> {
   const { x, y } = request;
   const range = definition.placement.deposit?.range ?? 0;
-  const standing = await loadBuildings(tx, eq(buildings.worldId, world.id));
+  const standing = await loadBuildings(tx, { worldId: world.id });
   const [tile] = await tx
     .select({ x: worldTiles.x, y: worldTiles.y, terrainId: worldTiles.terrainId })
     .from(worldTiles)
@@ -266,16 +268,9 @@ async function isFree(
   const founded = await countFoundings(db, worldId, playerId, id);
   if (founded === 0) return true;
   if (!construction.freeAfterLoss) return false;
-  const own = await db
-    .select({ status: buildings.status })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        eq(buildings.ownerPlayerId, playerId),
-        eq(buildings.buildingType, id),
-      ),
-    );
+  const own = memoryOf(db)
+    .buildings.by('owner', playerId)
+    .filter((b) => b.worldId === worldId && b.buildingType === id);
   // Each one lost earns at most one, and only for those who have none left.
   return own.every((b) => b.status === 'destroyed') && founded <= own.length;
 }
@@ -346,10 +341,15 @@ export async function finishConstruction(
     status: 'active' as const,
     lastProductionAt: building.constructionCompletesAt,
   };
-  await tx
-    .update(buildings)
-    .set(change)
-    .where(and(eq(buildings.id, building.id), ne(buildings.status, 'destroyed')));
+  await remember(
+    tx,
+    buildings,
+    tx
+      .update(buildings)
+      .set(change)
+      .where(and(eq(buildings.id, building.id), ne(buildings.status, 'destroyed')))
+      .returning(),
+  );
   const finished = { ...building, ...change };
   await publishToWorld(
     tx,
@@ -371,7 +371,7 @@ export async function completeConstruction(
   tx: Transaction,
   event: DueEvent,
 ): Promise<void> {
-  const [building] = await loadBuildings(tx, eq(buildings.id, event.entityId), { lock: true });
+  const [building] = await loadBuildings(tx, { id: event.entityId });
   // Destroyed in the meantime, or the event is from before a change of plan.
   if (!building || statusAt(building, event.dueGameTime) !== 'active') return;
   await finishConstruction(ctx, tx, building);

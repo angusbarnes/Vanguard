@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { buildings, type Transaction } from '@vanguard/db';
+import { type Transaction } from '@vanguard/db';
 import {
   assetName,
   standingAt,
@@ -35,7 +34,7 @@ export async function recordAtBuilding(
   event: BuildingOccurrence,
 ): Promise<void> {
   const { worldId } = military;
-  const locked = await loadBuildings(tx, eq(buildings.id, event.buildingId), { lock: true });
+  const locked = await loadBuildings(tx, { id: event.buildingId });
   // Whatever was finished by then is inside. The simulation has counted on it.
   const [building] = await settleBuildings(ctx, tx, locked, event.at);
   if (!building) throw new Error(`Building ${event.buildingId} is not standing`);
@@ -150,7 +149,7 @@ export async function insertGuards(
   military: Military,
   event: Extract<MilitaryOccurrence, { type: 'guards_deployed' }>,
 ): Promise<void> {
-  const [building] = await loadBuildings(tx, eq(buildings.id, event.buildingId));
+  const [building] = await loadBuildings(tx, { id: event.buildingId });
   if (!building) throw new Error(`Building ${event.buildingId} is not standing`);
   await insertArmyRow(tx, military, unitTotal(event.units), {
     id: event.armyId,

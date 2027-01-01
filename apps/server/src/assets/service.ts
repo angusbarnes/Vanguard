@@ -1,7 +1,6 @@
-import { and, desc, eq, exists, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, lt } from 'drizzle-orm';
 import {
   assetAccounts,
-  assetInstances,
   assetJournalEntries,
   assetTransactions,
   bankAccounts,
@@ -21,6 +20,9 @@ import { AppError } from '../api/errors';
 import { deposit, loadVaults } from '../bank/accounts';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
+import { loadBuildings } from '../buildings/records';
+import { loadTrophiesIn } from '../logistics/convoy-records';
+import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from './accounts';
 import { postTransaction } from './ledger';
@@ -34,39 +36,27 @@ export async function getPlayerAssets(
   playerId: string,
 ): Promise<PlayerAssetsResponse> {
   const accountId = await ensurePlayerAccount(ctx, world, playerId);
-  const [balances, uniqueAssets] = await Promise.all([
-    getBalances(ctx.db, accountId),
-    ctx.db
-      .select({
-        instanceId: assetInstances.id,
-        assetId: assetInstances.assetDefinitionId,
-        properties: assetInstances.instanceProperties,
+  return readWorld(ctx, async () => {
+    const stores = new Map(
+      (await loadBuildings(ctx.db, { worldId: world.id, ownerPlayerId: playerId })).map((b) => [
+        b.inventoryAccountId,
+        b.id,
+      ]),
+    );
+    const held = await loadTrophiesIn(ctx.db, [accountId, ...stores.keys()]);
+    return {
+      accountId,
+      balances: await getBalances(ctx.db, accountId),
+      uniqueAssets: held.map((i) => ({
+        instanceId: i.id,
+        assetId: i.assetDefinitionId,
+        properties: i.instanceProperties,
         // Set for trophies that are kept in a warehouse.
-        buildingId: buildings.id,
-      })
-      .from(assetInstances)
-      .leftJoin(
-        buildings,
-        and(
-          eq(buildings.inventoryAccountId, assetInstances.accountId),
-          eq(buildings.ownerPlayerId, playerId),
-          eq(buildings.worldId, world.id),
-        ),
-      )
-      .where(
-        and(
-          or(eq(assetInstances.accountId, accountId), isNotNull(buildings.id)),
-          eq(assetInstances.status, 'active'),
-        ),
-      )
-      .orderBy(assetInstances.createdAt),
-  ]);
-  return {
-    accountId,
-    balances,
-    uniqueAssets,
-    goodsFrom: await getGoodsSource(ctx.db, world.id, playerId, accountId),
-  };
+        buildingId: stores.get(i.accountId) ?? null,
+      })),
+      goodsFrom: await getGoodsSource(ctx.db, world.id, playerId, accountId),
+    };
+  });
 }
 
 /**
@@ -90,7 +80,8 @@ export async function getAccount(
   if (!row || (row.accountOwner ?? row.buildingOwner) !== playerId) {
     throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'There is no such account.');
   }
-  return { id: accountId, type: row.type, balances: await getBalances(ctx.db, accountId) };
+  const balances = await readWorld(ctx, () => getBalances(ctx.db, accountId));
+  return { id: accountId, type: row.type, balances };
 }
 
 /** Ledger history of the player's main inventory and of all their money, newest first. */

@@ -9,7 +9,8 @@
     "seed": "tsx --env-file-if-exists=../../.env src/bootstrap/seed.ts",
     "typecheck": "tsc -p tsconfig.json",
     "ledger:verify": "tsx --env-file-if-exists=../../.env src/bootstrap/verify-ledger.ts",
-    "world:import": "tsx --env-file-if-exists=../../.env src/bootstrap/import-world.ts"
+    "world:import": "tsx --env-file-if-exists=../../.env src/bootstrap/import-world.ts",
+    "world:verify": "tsx --env-file-if-exists=../../.env src/bootstrap/verify-world.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

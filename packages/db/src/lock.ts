@@ -80,3 +80,32 @@ export async function holdLock(
   }
   return { release };
 }
+
+/**
+ * Takes a lock from whoever has it, by cutting every other connection to the
+ * database. Only for tools that are about to delete everything in it.
+ */
+export async function seizeLock(url: string, name: string): Promise<HeldLock> {
+  const holder = postgres(url, { max: 1, max_lifetime: null, idle_timeout: 0, onnotice: () => {} });
+  const cutter = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    const [own] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
+    let held = false;
+    // It waits in line, and so comes before a server that reconnects.
+    const taken = holder`select pg_advisory_lock(hashtextextended(${name}, 0))`.then(() => {
+      held = true;
+    });
+    while (!held) {
+      await cutter`
+        select pg_terminate_backend(pid) from pg_stat_activity
+        where datname = current_database() and pid not in (pg_backend_pid(), ${own!.pid})`;
+      await Promise.race([taken, pause()]);
+    }
+    return { release: () => holder.end({ timeout: 5 }) };
+  } catch (error) {
+    await holder.end({ timeout: 5 });
+    throw error;
+  } finally {
+    await cutter.end({ timeout: 5 });
+  }
+}

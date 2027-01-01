@@ -1,5 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { buildings, type WorldRow } from '@vanguard/db';
+import { type WorldRow } from '@vanguard/db';
 import { assetName, isWithinRadius, transferEntries } from '@vanguard/game-engine';
 import type { TransferUnitsRequest, TransferUnitsResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
@@ -29,10 +28,8 @@ export async function transferUnits(
     }
   }
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const both = inArray(buildings.id, [fromBuildingId, toBuildingId]);
-    const locked = await loadBuildings(tx, and(both, eq(buildings.ownerPlayerId, playerId)), {
-      lock: true,
-    });
+    const both = { ids: [fromBuildingId, toBuildingId] };
+    const locked = await loadBuildings(tx, { ...both, ownerPlayerId: playerId });
     const from = locked.find((b) => b.id === fromBuildingId);
     const to = locked.find((b) => b.id === toBuildingId);
     if (!from || !to) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');

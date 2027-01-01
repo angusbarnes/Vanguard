@@ -1,15 +1,4 @@
-import { and, asc, eq, inArray, ne, type SQL } from 'drizzle-orm';
-import {
-  buildings,
-  players,
-  playerSettings,
-  productionJobs,
-  tileResourceDeposits,
-  worldTiles,
-  type BuildingRow,
-  type DbExecutor,
-  type ProductionJobRow,
-} from '@vanguard/db';
+import { type BuildingRow, type DbExecutor, type ProductionJobRow } from '@vanguard/db';
 import {
   activeBoosts,
   boostsFor,
@@ -33,6 +22,7 @@ import {
 } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
 import type { GameContext } from '../context';
+import { memoryOf } from '../world/memory';
 import { loadFreeSpace } from '../logistics/space';
 import { knownCompletions, loadResearch } from '../research/service';
 
@@ -43,54 +33,45 @@ export interface BuildingRecord extends BuildingRow {
   deposit: (DepositRef & { abundanceGradeId: string }) | null;
 }
 
+/** Which buildings are wanted. Everything that is given must be so. */
+export interface BuildingFilter {
+  id?: string | undefined;
+  ids?: readonly string[] | undefined;
+  worldId?: string | undefined;
+  ownerPlayerId?: string | undefined;
+}
+
 /**
- * Loads standing (not destroyed) buildings, ordered by id. With `lock`, the
- * building rows are locked for update; the fixed order prevents deadlocks
- * between commands that touch several buildings.
+ * Standing (not destroyed) buildings, ordered by id, so that whatever is done
+ * with them one after another happens in the same order every time.
  */
 export async function loadBuildings(
   db: DbExecutor,
-  where: SQL | undefined,
-  options: { lock?: boolean } = {},
+  { id, ids, worldId, ownerPlayerId }: BuildingFilter,
 ): Promise<BuildingRecord[]> {
-  const query = db
-    .select({
-      building: buildings,
-      username: players.username,
-      displayName: playerSettings.displayName,
-      ownerColour: players.colour,
-      depositX: worldTiles.x,
-      depositY: worldTiles.y,
-      resourceId: tileResourceDeposits.resourceId,
-      abundanceGradeId: tileResourceDeposits.abundanceGradeId,
-    })
-    .from(buildings)
-    .innerJoin(players, eq(players.id, buildings.ownerPlayerId))
-    .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
-    .leftJoin(tileResourceDeposits, eq(tileResourceDeposits.id, buildings.depositId))
-    .leftJoin(worldTiles, eq(worldTiles.id, tileResourceDeposits.tileId))
-    .where(and(ne(buildings.status, 'destroyed'), where))
-    .orderBy(asc(buildings.id));
-  const rows = await (options.lock ? query.for('update', { of: buildings }) : query);
-
-  return rows.map((r) => ({
-    ...r.building,
-    ownerName: r.displayName ?? r.username,
-    ownerColour: r.ownerColour,
-    deposit:
-      r.resourceId !== null &&
-      r.abundanceGradeId !== null &&
-      r.depositX !== null &&
-      r.depositY !== null
-        ? {
-            x: r.depositX,
-            y: r.depositY,
-            resourceId: r.resourceId,
-            abundanceGradeId: r.abundanceGradeId,
-          }
-        : null,
-  }));
+  const { buildings } = memoryOf(db);
+  const wanted = id !== undefined ? [id] : ids && [...new Set(ids)];
+  const candidates = wanted
+    ? wanted.flatMap((key) => buildings.get(key) ?? [])
+    : ownerPlayerId !== undefined
+      ? buildings.by('owner', ownerPlayerId)
+      : worldId !== undefined
+        ? buildings.by('world', worldId)
+        : buildings.all();
+  return candidates
+    .filter(
+      (b) =>
+        b.status !== 'destroyed' &&
+        (worldId === undefined || b.worldId === worldId) &&
+        (ownerPlayerId === undefined || b.ownerPlayerId === ownerPlayerId) &&
+        (!ids || ids.includes(b.id)),
+    )
+    .sort(byId);
 }
+
+/** As PostgreSQL orders them. */
+export const byId = (a: { id: string }, b: { id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 /**
  * Status at a moment in game time. Construction that is due counts as finished
@@ -142,20 +123,17 @@ export async function loadBoosts(
   worldId: string,
   records: readonly BuildingRow[],
 ): Promise<Map<string, Boost[]>> {
-  const types = [...registry.buildings.values()].filter((d) => d.auras).map((d) => d.id);
   const owners = [...new Set(records.map((b) => b.ownerPlayerId))];
-  if (types.length === 0 || owners.length === 0) return new Map();
-  const sources = await db
-    .select()
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        ne(buildings.status, 'destroyed'),
-        inArray(buildings.buildingType, types),
-        inArray(buildings.ownerPlayerId, owners),
-      ),
+  const { buildings } = memoryOf(db);
+  const sources = owners
+    .flatMap((id) => buildings.by('owner', id))
+    .filter(
+      (b) =>
+        b.worldId === worldId &&
+        b.status !== 'destroyed' &&
+        registry.buildings.get(b.buildingType)?.auras,
     );
+  if (sources.length === 0) return new Map();
   return new Map(
     records.map((b) => {
       const own = sources.filter((s) => s.ownerPlayerId === b.ownerPlayerId);
@@ -176,39 +154,15 @@ export const isJobDue = (
   now: number,
 ) => job.completesAt.getTime() <= workedAt(registry, b, now);
 
-/**
- * Jobs in progress, by building id. Deliberately not a join in
- * `loadBuildings`: a locking query that had to wait still returns joined rows
- * as they were before the wait. A separate query afterwards sees the present.
- */
+/** Jobs in progress, by building id. */
 export async function loadCurrentJobs(
   db: DbExecutor,
   buildingIds: readonly string[],
 ): Promise<Map<string, ProductionJobRow>> {
-  if (buildingIds.length === 0) return new Map();
-  const rows = await db
-    .select()
-    .from(productionJobs)
-    .where(
-      and(
-        inArray(productionJobs.buildingId, [...buildingIds]),
-        eq(productionJobs.status, 'in_progress'),
-      ),
-    );
-  return new Map(rows.map((job) => [job.buildingId, job]));
-}
-
-/** All jobs in progress in a world, by building id. See `getBuildingBalances` for why. */
-export async function loadJobsInWorld(
-  db: DbExecutor,
-  worldId: string,
-): Promise<Map<string, ProductionJobRow>> {
-  const rows = await db
-    .select({ job: productionJobs })
-    .from(productionJobs)
-    .innerJoin(buildings, eq(buildings.id, productionJobs.buildingId))
-    .where(and(eq(buildings.worldId, worldId), eq(productionJobs.status, 'in_progress')));
-  return new Map(rows.map(({ job }) => [job.buildingId, job]));
+  const { jobs } = memoryOf(db);
+  return new Map(
+    buildingIds.flatMap((id) => jobs.by('building', id)).map((job) => [job.buildingId, job]),
+  );
 }
 
 /** Private state of buildings in one world, by building id. */
@@ -359,10 +313,10 @@ export async function loadOwnedBuildings(
   ctx: GameContext,
   db: DbExecutor,
   worldId: string,
-  where: SQL | undefined,
+  filter: BuildingFilter,
   now: number,
 ): Promise<OwnedBuilding[]> {
-  const records = await loadBuildings(db, and(eq(buildings.worldId, worldId), where));
+  const records = await loadBuildings(db, { ...filter, worldId });
   const states = await loadBuildingStates(ctx, db, worldId, records);
   return records.flatMap((b) => {
     const state = states.get(b.id);

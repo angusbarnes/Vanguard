@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   buildings,
   productionJobs,
@@ -9,6 +9,7 @@ import {
 } from '@vanguard/db';
 import { assetName, boostAt, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
 import type { BuildingCommandResponse, RecipeDefinition, StartJobRequest } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -99,10 +100,15 @@ export async function setRecipe(
       throw new AppError(409, 'WORKS_IN_BATCHES', `A ${name} does not work continuously.`);
     }
     if (recipe) await requireAvailable(ctx, tx, building, recipe, now);
-    await tx
-      .update(buildings)
-      .set({ continuousRecipeId: recipeId })
-      .where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({ continuousRecipeId: recipeId })
+        .where(eq(buildings.id, building.id))
+        .returning(),
+    );
     if (!(await loadCurrentJobs(tx, [buildingId])).has(buildingId)) {
       await continueProduction(ctx, tx, { ...building, continuousRecipeId: recipeId }, now);
     }
@@ -119,11 +125,7 @@ async function changeProduction(
 ): Promise<BuildingCommandResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const locked = await loadBuildings(
-      tx,
-      and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-      { lock: true },
-    );
+    const locked = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
     const [building] = await settleBuildings(ctx, tx, locked, now);
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (building.status !== 'active') {
@@ -134,7 +136,7 @@ async function changeProduction(
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
     return {
-      buildings: await loadOwnedBuildings(ctx, tx, world.id, eq(buildings.id, buildingId), now),
+      buildings: await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now),
       balances,
     };
   });
@@ -216,19 +218,23 @@ async function beginJob(
     });
   }
   const completesAt = at + durationMs;
-  const [row] = await tx
-    .insert(productionJobs)
-    .values({
-      id: jobId,
-      buildingId: building.id,
-      recipeId: recipe.id,
-      quantity,
-      outputs,
-      startedAt: new Date(at),
-      completesAt: new Date(completesAt),
-      createdAt: ctx.wallClock.now(),
-    })
-    .returning();
+  const [row] = await remember(
+    tx,
+    productionJobs,
+    tx
+      .insert(productionJobs)
+      .values({
+        id: jobId,
+        buildingId: building.id,
+        recipeId: recipe.id,
+        quantity,
+        outputs,
+        startedAt: new Date(at),
+        completesAt: new Date(completesAt),
+        createdAt: ctx.wallClock.now(),
+      })
+      .returning(),
+  );
   if (!row) throw new Error('Job insert returned no row');
   await scheduleEvent(tx, {
     worldId,
@@ -272,30 +278,17 @@ export async function resumeProduction(
   /** Game time, ms. */
   at: number,
 ): Promise<void> {
-  const waiting = await tx
-    .select({ id: buildings.id })
-    .from(buildings)
-    .leftJoin(
-      productionJobs,
-      and(eq(productionJobs.buildingId, buildings.id), eq(productionJobs.status, 'in_progress')),
-    )
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        eq(buildings.status, 'active'),
-        isNotNull(buildings.continuousRecipeId),
-        isNull(productionJobs.id),
-      ),
+  const { jobs, buildings } = memoryOf(tx);
+  const waiting = buildings
+    .by('world', worldId)
+    .filter(
+      (b) =>
+        b.status === 'active' &&
+        b.continuousRecipeId !== null &&
+        jobs.by('building', b.id).length === 0,
     );
   if (waiting.length === 0) return;
-  const locked = await loadBuildings(
-    tx,
-    inArray(
-      buildings.id,
-      waiting.map((b) => b.id),
-    ),
-    { lock: true },
-  );
+  const locked = await loadBuildings(tx, { ids: waiting.map((b) => b.id) });
   for (const building of locked) {
     if (!(await continueProduction(ctx, tx, building, at))) continue;
     const { ownerPlayerId, id } = building;
@@ -356,7 +349,15 @@ async function finishJob(
   building: BuildingRecord,
   job: ProductionJobRow,
 ): Promise<void> {
-  await tx.update(productionJobs).set({ status: 'completed' }).where(eq(productionJobs.id, job.id));
+  await remember(
+    tx,
+    productionJobs,
+    tx
+      .update(productionJobs)
+      .set({ status: 'completed' })
+      .where(eq(productionJobs.id, job.id))
+      .returning(),
+  );
   const made = Object.entries(job.outputs)
     .map(([id, n]) => `${n} × ${assetName(ctx.definitions, id)}`)
     .join(', ');
@@ -390,12 +391,8 @@ export async function completeJob(
   tx: Transaction,
   event: DueEvent,
 ): Promise<void> {
-  const [found] = await tx
-    .select({ buildingId: productionJobs.buildingId })
-    .from(productionJobs)
-    .where(eq(productionJobs.id, event.entityId));
-  if (!found) return;
-  const locked = await loadBuildings(tx, eq(buildings.id, found.buildingId), { lock: true });
-  // Finds nothing due if a command settled this building first.
+  const found = memoryOf(tx).jobs.get(event.entityId);
+  if (!found) return; // A command settled this building first.
+  const locked = await loadBuildings(tx, { id: found.buildingId });
   await settleBuildings(ctx, tx, locked, event.dueGameTime);
 }

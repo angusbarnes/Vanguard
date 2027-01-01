@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
+import { remember } from '../world/memory';
 import { findPlayerAccountId, openBankAccount } from '../assets/accounts';
 import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
@@ -30,7 +31,7 @@ export async function closeAccounts(
   now: number,
 ): Promise<BuildingRecord> {
   await settleBuildings(ctx, tx, [building], now);
-  const [settled] = await loadBuildings(tx, eq(buildings.id, building.id));
+  const [settled] = await loadBuildings(tx, { id: building.id });
   if (!settled) throw new Error(`Building ${building.id} is gone`);
   const { worldId, ownerPlayerId } = settled;
 
@@ -62,16 +63,21 @@ export async function changeOwner(
   await closeSurroundings(ctx, tx, building, now);
   // The standing orders of the old owner do not pass to the new one.
   const update = async () => {
-    await tx
-      .update(buildings)
-      .set({
-        ownerPlayerId: toPlayerId,
-        defensive: false,
-        autoCollect: false,
-        autoSupply: false,
-        continuousRecipeId: null,
-      })
-      .where(eq(buildings.id, id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({
+          ownerPlayerId: toPlayerId,
+          defensive: false,
+          autoCollect: false,
+          autoSupply: false,
+          continuousRecipeId: null,
+        })
+        .where(eq(buildings.id, id))
+        .returning(),
+    );
   };
   if (ctx.definitions.buildings.get(building.buildingType)?.research) {
     // Both players' projects keep the progress made with the universities they had.
@@ -87,7 +93,7 @@ export async function changeOwner(
     await openBankAccount(tx, worldId, toPlayerId, id);
   }
 
-  const [changed] = await loadBuildings(tx, eq(buildings.id, id));
+  const [changed] = await loadBuildings(tx, { id });
   if (changed) {
     const view = toPublicBuilding(changed, now);
     await publishToWorld(tx, worldId, 'world.building.changed', view);

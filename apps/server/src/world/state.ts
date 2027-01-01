@@ -1,13 +1,20 @@
+import { remember } from './memory';
 import { and, eq } from 'drizzle-orm';
 import { gameClockPoints, gameClocks, scheduledEvents, type Transaction } from '@vanguard/db';
-import { DAY_MS, MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
+import {
+  DAY_MS,
+  MINUTE_MS,
+  gameTimeAt,
+  nextOccurrence,
+  type DefinitionRegistry,
+} from '@vanguard/game-engine';
 import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
 import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
 import { inTurn } from './queue';
 import { resumeMilitary } from './commands';
-import { getGameTime } from '../clock/service';
+import { toEngineClock } from '../clock/service';
 import { scheduleEvent, type Due, type ScheduledEventType } from '../scheduler/events';
 import { findWorldByKey } from './service';
 
@@ -23,23 +30,37 @@ export async function initialiseWorldState(
 ): Promise<void> {
   const { worldId, realNow } = options;
   // Game time starts out equal to real time, which keeps it readable.
-  const [started] = await tx
-    .insert(gameClocks)
-    .values({
-      worldId,
-      anchorRealTime: realNow,
-      anchorGameTime: realNow,
-      speedMultiplier: options.gameSpeed,
-      updatedAt: realNow,
-    })
-    .onConflictDoNothing()
-    .returning({ worldId: gameClocks.worldId });
+  const [started] = await remember(
+    tx,
+    gameClocks,
+    tx
+      .insert(gameClocks)
+      .values({
+        worldId,
+        anchorRealTime: realNow,
+        anchorGameTime: realNow,
+        speedMultiplier: options.gameSpeed,
+        updatedAt: realNow,
+      })
+      .onConflictDoNothing()
+      .returning(),
+  );
   if (started) {
-    await tx.insert(gameClockPoints).values({ worldId, realTime: realNow, gameTime: realNow });
+    await remember(
+      tx,
+      gameClockPoints,
+      tx
+        .insert(gameClockPoints)
+        .values({ worldId, realTime: realNow, gameTime: realNow })
+        .returning(),
+    );
   }
   await createSystemAccounts(tx, worldId);
 
-  const gameNow = await getGameTime({ wallClock: { now: () => realNow } }, tx, worldId);
+  // Not from memory: a world that is being imported is in no server yet.
+  const [clock] = await tx.select().from(gameClocks).where(eq(gameClocks.worldId, worldId));
+  if (!clock) throw new Error(`World ${worldId} has no game clock`);
+  const gameNow = gameTimeAt(toEngineClock(clock), realNow.getTime());
   const collection = registry.config.autoCollectionIntervalMinutes * MINUTE_MS;
   await keepRepeating(tx, worldId, 'AUTO_COLLECTION', {
     gameTime: nextOccurrence(gameNow, collection),

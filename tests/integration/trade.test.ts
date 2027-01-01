@@ -7,7 +7,7 @@ import { getBalances, getSystemAccountId } from '../../apps/server/src/assets/ac
 import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
-import { inTurn } from '../../apps/server/src/world/queue';
+import { inTurn, readWorld } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -74,7 +74,10 @@ const place = async (player: TestPlayer, buildingType: string, x: number, y: num
   (await player.mustBuild({ buildingType, x, y })).building.id;
 const row = async (id: string) =>
   (await t.ctx.db.select().from(buildings).where(eq(buildings.id, id)))[0]!;
-const inside = async (id: string) => getBalances(t.ctx.db, (await row(id)).inventoryAccountId);
+const inside = async (id: string) => {
+  const { inventoryAccountId } = await row(id);
+  return readWorld(t.ctx, () => getBalances(t.ctx.db, inventoryAccountId));
+};
 const listArmies = async (player: TestPlayer): Promise<Army[]> =>
   (await player.request('GET', '/api/armies')).json().armies;
 const ownArmies = async (player: TestPlayer) =>
@@ -331,8 +334,8 @@ describe('buildings', () => {
 
 describe('trophies', () => {
   it('can be given, and come back from a cancelled offer', async () => {
-    const [accountId, trophyId] = await inTurn(t.ctx, async (tx) => {
-      const { accountId } = await alice.assets();
+    const { accountId } = await alice.assets();
+    const trophyId = await inTurn(t.ctx, async (tx) => {
       const source = await getSystemAccountId(tx, worldId, 'battle');
       const [type] = [...t.ctx.definitions.trophies.keys()];
       const id = await createUniqueAsset(tx, type!, source, {
@@ -350,9 +353,8 @@ describe('trophies', () => {
         gameTime: t.clock.now().getTime(),
         entries: instanceTransferEntries(source, accountId, type!, id),
       });
-      return [accountId, id];
+      return id;
     });
-    expect(accountId).toBeTruthy();
 
     const held = async (player: TestPlayer) =>
       (await player.assets()).uniqueAssets

@@ -53,14 +53,16 @@ it('deletes old processed events and finished jobs, and nothing else', async () 
     completesAt: at,
     createdAt: at,
   });
-  await t.ctx.db
-    .insert(productionJobs)
-    .values([
-      job('old-completed', 'completed', old),
-      job('old-lost', 'lost', old),
-      job('old-running', 'in_progress', old),
-      job('recent', 'completed', recent),
-    ]);
+  await t.edit((db) =>
+    db
+      .insert(productionJobs)
+      .values([
+        job('old-completed', 'completed', old),
+        job('old-lost', 'lost', old),
+        job('old-running', 'in_progress', old),
+        job('recent', 'completed', recent),
+      ]),
+  );
 
   // In batches smaller than the work, to go round more than once.
   expect(await purgeFinishedWork(t.ctx, 2)).toEqual({ events: 3, jobs: 2 });

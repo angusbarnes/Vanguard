@@ -106,8 +106,7 @@ async function claimDueEvent(ctx: GameContext, tx: DbExecutor, worldId: string) 
         ),
       )
       .orderBy(asc(column), asc(scheduledEvents.id))
-      .limit(1)
-      .for('update', { skipLocked: true });
+      .limit(1);
     return event;
   };
 

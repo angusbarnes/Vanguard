@@ -1,5 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { assetInstances, buildings, type Transaction, type WorldRow } from '@vanguard/db';
+import { eq } from 'drizzle-orm';
+import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
   countOf,
@@ -20,6 +20,7 @@ import type {
   moveStockRequestSchema,
 } from '@vanguard/shared';
 import type { z } from 'zod';
+import { memoryOf, remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -43,11 +44,7 @@ export async function requireWarehouse(
   playerId: string,
   buildingId: string,
 ): Promise<BuildingRecord> {
-  const [building] = await loadBuildings(
-    tx,
-    and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-    { lock: true },
-  );
+  const [building] = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
   if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
   if (!isWarehouse(ctx.definitions, building.buildingType)) {
     const name = buildingName(ctx, building).toLowerCase();
@@ -64,11 +61,7 @@ async function requireStoreFor(
   buildingId: string,
   { goods }: Cargo,
 ): Promise<BuildingRecord> {
-  const [building] = await loadBuildings(
-    tx,
-    and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-    { lock: true },
-  );
+  const [building] = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
   if (!building || !ctx.definitions.buildings.get(building.buildingType)?.exhibits) {
     return requireWarehouse(ctx, tx, playerId, buildingId);
   }
@@ -96,21 +89,20 @@ export async function setLogistics(
     };
     if (autoCollect) refuse('collects', 'collect');
     if (autoSupply) refuse('supplies', 'supply');
-    await tx
-      .update(buildings)
-      .set({
-        autoCollect: autoCollect ?? building.autoCollect,
-        autoSupply: autoSupply ?? building.autoSupply,
-      })
-      .where(eq(buildings.id, building.id));
-    await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
-    const [changed] = await loadOwnedBuildings(
-      ctx,
+    await remember(
       tx,
-      world.id,
-      eq(buildings.id, buildingId),
-      now,
+      buildings,
+      tx
+        .update(buildings)
+        .set({
+          autoCollect: autoCollect ?? building.autoCollect,
+          autoSupply: autoSupply ?? building.autoSupply,
+        })
+        .where(eq(buildings.id, building.id))
+        .returning(),
     );
+    await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
+    const [changed] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
     if (!changed) throw new Error('Building could not be read back');
     return changed;
   });
@@ -135,10 +127,7 @@ export async function moveStock(
     if (statusAt(warehouse, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
     }
-    const owned = await loadBuildings(
-      tx,
-      and(eq(buildings.worldId, world.id), eq(buildings.ownerPlayerId, playerId)),
-    );
+    const owned = await loadBuildings(tx, { worldId: world.id, ownerPlayerId: playerId });
     if (!owned.some((b) => isInReach(ctx.definitions, b, warehouse, now))) {
       throw new AppError(
         409,
@@ -165,7 +154,7 @@ export async function moveStock(
     const balances = await getBalances(tx, playerAccountId);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
     return {
-      buildings: await loadOwnedBuildings(ctx, tx, world.id, eq(buildings.id, buildingId), now),
+      buildings: await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now),
       balances,
     };
   });
@@ -233,10 +222,10 @@ export async function cargoEntries(
 ): Promise<JournalEntry[]> {
   const entries = transferEntries(from, to, goods);
   if (trophyIds.length === 0) return entries;
-  const trophies = await tx
-    .select()
-    .from(assetInstances)
-    .where(and(inArray(assetInstances.id, trophyIds), eq(assetInstances.accountId, from)));
+  const { instances } = memoryOf(tx);
+  const trophies = trophyIds
+    .flatMap((id) => instances.get(id) ?? [])
+    .filter((t) => t.accountId === from);
   if (
     trophies.length !== trophyIds.length ||
     trophies.some((t) => !ctx.definitions.trophies.has(t.assetDefinitionId))

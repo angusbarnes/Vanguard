@@ -8,6 +8,7 @@ import {
   unitTotal,
   type JournalEntry,
 } from '@vanguard/game-engine';
+import { remember } from '../world/memory';
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults } from '../bank/accounts';
@@ -78,15 +79,20 @@ export async function payIncome(
     entries.push(...deposit(ctx.definitions, vaults, earned, source, 'lose'));
   }
 
-  await tx
-    .update(buildings)
-    .set({ lastProductionAt: new Date(now) })
-    .where(
-      inArray(
-        buildings.id,
-        paying.map((b) => b.id),
-      ),
-    );
+  await remember(
+    tx,
+    buildings,
+    tx
+      .update(buildings)
+      .set({ lastProductionAt: new Date(now) })
+      .where(
+        inArray(
+          buildings.id,
+          paying.map((b) => b.id),
+        ),
+      )
+      .returning(),
+  );
   if (entries.length === 0) return;
   const only = paying.length === 1;
   await postTransaction(tx, {

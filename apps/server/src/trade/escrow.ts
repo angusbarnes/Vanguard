@@ -56,8 +56,7 @@ export async function lockOffer(
   const [offer] = await tx
     .select()
     .from(tradeOffers)
-    .where(and(eq(tradeOffers.id, offerId), eq(tradeOffers.worldId, worldId)))
-    .for('update');
+    .where(and(eq(tradeOffers.id, offerId), eq(tradeOffers.worldId, worldId)));
   return offer;
 }
 
@@ -209,8 +208,7 @@ export async function voidOffersFor(
         or(eq(tradeOffers.receiveAtBuildingId, buildingId), inArray(tradeOffers.id, naming)),
       ),
     )
-    .orderBy(tradeOffers.id)
-    .for('update');
+    .orderBy(tradeOffers.id);
   for (const offer of open) {
     await returnOffer(ctx, tx, offer, 'void', at, reason);
     for (const playerId of [offer.sellerPlayerId, offer.recipientPlayerId]) {

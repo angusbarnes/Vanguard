@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { gameClockPoints, gameClocks, type DbExecutor, type GameClockRow } from '@vanguard/db';
 import {
   adjustClock,
@@ -9,17 +9,17 @@ import {
   type Timeline,
 } from '@vanguard/game-engine';
 import type { ClockState, ClockTimeline, UpdateClockRequest } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import type { GameContext } from '../context';
-import { inTurn } from '../world/queue';
+import { inTurn, readWorld } from '../world/queue';
 import { publishToWorld } from '../realtime/publish';
 
 /**
- * Game clock service (spec 5). The clock row is read inside each command's
- * transaction rather than cached, so a speed change takes effect everywhere
- * at once.
+ * Game clock service (spec 5). Changing it takes a turn like everything
+ * else, so a speed change takes effect everywhere at once.
  */
 
-const toEngineClock = (row: GameClockRow): GameClock => ({
+export const toEngineClock = (row: GameClockRow): GameClock => ({
   anchorRealTime: row.anchorRealTime.getTime(),
   anchorGameTime: row.anchorGameTime.getTime(),
   speedMultiplier: row.speedMultiplier,
@@ -27,7 +27,7 @@ const toEngineClock = (row: GameClockRow): GameClock => ({
 });
 
 async function loadClock(db: DbExecutor, worldId: string): Promise<GameClock> {
-  const [row] = await db.select().from(gameClocks).where(eq(gameClocks.worldId, worldId));
+  const row = memoryOf(db).clocks.get(worldId);
   if (!row) throw new Error(`World ${worldId} has no game clock`);
   return toEngineClock(row);
 }
@@ -42,11 +42,9 @@ export async function getGameTime(
 }
 
 async function loadPoints(db: DbExecutor, worldId: string) {
-  return db
-    .select({ realTime: gameClockPoints.realTime, gameTime: gameClockPoints.gameTime })
-    .from(gameClockPoints)
-    .where(eq(gameClockPoints.worldId, worldId))
-    .orderBy(asc(gameClockPoints.id));
+  return memoryOf(db)
+    .clockPoints.by('world', worldId)
+    .sort((a, b) => a.id - b.id);
 }
 
 async function loadHistory(db: DbExecutor, worldId: string) {
@@ -88,18 +86,19 @@ const describeClock = (clock: GameClock, realNow: Date): ClockState => ({
 });
 
 export async function getClockState(ctx: GameContext, worldId: string): Promise<ClockState> {
-  return describeClock(await loadClock(ctx.db, worldId), ctx.wallClock.now());
+  return readWorld(ctx, async () =>
+    describeClock(await loadClock(ctx.db, worldId), ctx.wallClock.now()),
+  );
 }
 
 export async function getClockTimeline(ctx: GameContext, worldId: string): Promise<ClockTimeline> {
-  const points = await loadPoints(ctx.db, worldId);
-  return {
-    points: points.map((p) => ({
+  return readWorld(ctx, async () => ({
+    points: (await loadPoints(ctx.db, worldId)).map((p) => ({
       realTime: p.realTime.toISOString(),
       gameTime: p.gameTime.toISOString(),
     })),
     speedMultiplier: (await loadClock(ctx.db, worldId)).speedMultiplier,
-  };
+  }));
 }
 
 /** Changes speed and/or pause without game time jumping (spec 5.1). */
@@ -109,30 +108,35 @@ export async function updateClock(
   change: UpdateClockRequest,
 ): Promise<ClockState> {
   return inTurn(ctx, async (tx) => {
-    const [row] = await tx
-      .select()
-      .from(gameClocks)
-      .where(eq(gameClocks.worldId, worldId))
-      .for('update');
-    if (!row) throw new Error(`World ${worldId} has no game clock`);
-
     const realNow = ctx.wallClock.now();
-    const clock = adjustClock(toEngineClock(row), realNow.getTime(), change);
-    await tx
-      .update(gameClocks)
-      .set({
-        anchorRealTime: new Date(clock.anchorRealTime),
-        anchorGameTime: new Date(clock.anchorGameTime),
-        speedMultiplier: clock.speedMultiplier,
-        paused: clock.paused,
-        updatedAt: realNow,
-      })
-      .where(eq(gameClocks.worldId, worldId));
-    await tx.insert(gameClockPoints).values({
-      worldId,
-      realTime: new Date(clock.anchorRealTime),
-      gameTime: new Date(clock.anchorGameTime),
-    });
+    const clock = adjustClock(await loadClock(tx, worldId), realNow.getTime(), change);
+    await remember(
+      tx,
+      gameClocks,
+      tx
+        .update(gameClocks)
+        .set({
+          anchorRealTime: new Date(clock.anchorRealTime),
+          anchorGameTime: new Date(clock.anchorGameTime),
+          speedMultiplier: clock.speedMultiplier,
+          paused: clock.paused,
+          updatedAt: realNow,
+        })
+        .where(eq(gameClocks.worldId, worldId))
+        .returning(),
+    );
+    await remember(
+      tx,
+      gameClockPoints,
+      tx
+        .insert(gameClockPoints)
+        .values({
+          worldId,
+          realTime: new Date(clock.anchorRealTime),
+          gameTime: new Date(clock.anchorGameTime),
+        })
+        .returning(),
+    );
 
     const state = describeClock(clock, realNow);
     await publishToWorld(tx, worldId, 'world.clock.changed', state);

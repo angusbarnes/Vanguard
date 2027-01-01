@@ -10,7 +10,7 @@ import {
 import type { AdminMarketResponse, UpdateCommodityRequest } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import {
-  findMarketAccountId,
+  getMarketStock,
   getBalances,
   getSystemAccountId,
   marketAccountId,
@@ -18,6 +18,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 import { publishToWorld } from '../realtime/publish';
 import { recordChanges } from '../world/settings';
 import { loadPrices, savePrice } from './prices';
@@ -30,8 +31,7 @@ export async function getAdminMarket(
   world: WorldRow,
 ): Promise<AdminMarketResponse> {
   const terms = ctx.definitions.config.market;
-  const accountId = await findMarketAccountId(ctx.db, world.id);
-  const stock = accountId ? await getBalances(ctx.db, accountId) : {};
+  const stock = await readWorld(ctx, () => getMarketStock(ctx.db, world.id));
   const priceOf = await loadPrices(ctx.db, world.id);
   const now = ctx.wallClock.now().getTime();
   return {

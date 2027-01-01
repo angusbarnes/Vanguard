@@ -1,17 +1,10 @@
-import { and, eq, gt, inArray, ne } from 'drizzle-orm';
-import {
-  assetAccounts,
-  assetBalances,
-  bankAccounts,
-  buildings,
-  type DbExecutor,
-  type Transaction,
-} from '@vanguard/db';
+import { assetAccounts, bankAccounts, type DbExecutor, type Transaction } from '@vanguard/db';
 import { transferEntries } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
+import { meetPlayer, memoryOf, remember } from '../world/memory';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
-import { inTurn } from '../world/queue';
+import { inTurn, readWorld } from '../world/queue';
 import { postTransaction } from './ledger';
 
 /**
@@ -44,16 +37,21 @@ export const SYSTEM_ACCOUNT_KEYS = [
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
 
 export async function createSystemAccounts(tx: Transaction, worldId: string): Promise<void> {
-  await tx
-    .insert(assetAccounts)
-    .values(
-      SYSTEM_ACCOUNT_KEYS.map((systemKey) => ({
-        worldId,
-        accountType: 'SYSTEM' as const,
-        systemKey,
-      })),
-    )
-    .onConflictDoNothing();
+  await remember(
+    tx,
+    assetAccounts,
+    tx
+      .insert(assetAccounts)
+      .values(
+        SYSTEM_ACCOUNT_KEYS.map((systemKey) => ({
+          worldId,
+          accountType: 'SYSTEM' as const,
+          systemKey,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning(),
+  );
 }
 
 export async function getSystemAccountId(
@@ -61,10 +59,9 @@ export async function getSystemAccountId(
   worldId: string,
   key: SystemAccountKey,
 ): Promise<string> {
-  const [account] = await db
-    .select({ id: assetAccounts.id })
-    .from(assetAccounts)
-    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.systemKey, key)));
+  const account = memoryOf(db)
+    .accounts.by('system', key)
+    .find((a) => a.worldId === worldId);
   if (!account) throw new Error(`World ${worldId} has no "${key}" system account`);
   return account.id;
 }
@@ -87,10 +84,11 @@ async function createHolderAccount(
   worldId: string,
   accountType: 'BUILDING' | 'ARMY' | 'ESCROW' | 'CONVOY' | 'MARKET',
 ): Promise<string> {
-  const [account] = await tx
-    .insert(assetAccounts)
-    .values({ worldId, accountType })
-    .returning({ id: assetAccounts.id });
+  const [account] = await remember(
+    tx,
+    assetAccounts,
+    tx.insert(assetAccounts).values({ worldId, accountType }).returning(),
+  );
   if (!account) throw new Error('Account insert returned no row');
   return account.id;
 }
@@ -102,34 +100,38 @@ export async function openBankAccount(
   playerId: string,
   bankBuildingId: string | null,
 ): Promise<string> {
-  const [account] = await tx
-    .insert(assetAccounts)
-    .values({ worldId, accountType: 'BANK' })
-    .returning({ id: assetAccounts.id });
+  const [account] = await remember(
+    tx,
+    assetAccounts,
+    tx.insert(assetAccounts).values({ worldId, accountType: 'BANK' }).returning(),
+  );
   if (!account) throw new Error('Account insert returned no row');
-  await tx
-    .insert(bankAccounts)
-    .values({ accountId: account.id, worldId, playerId, bankBuildingId });
+  await remember(
+    tx,
+    bankAccounts,
+    tx
+      .insert(bankAccounts)
+      .values({ accountId: account.id, worldId, playerId, bankBuildingId })
+      .returning(),
+  );
   return account.id;
 }
 
 /**
  * What the commodities market has in stock. Unlike a SYSTEM account it can run
- * out, so nobody can buy more than it has. It is opened when it is first needed; the caller holds the world lock.
+ * out, so nobody can buy more than it has. It is opened when it is first needed.
  */
 export async function marketAccountId(tx: Transaction, worldId: string): Promise<string> {
-  return (await findMarketAccountId(tx, worldId)) ?? createHolderAccount(tx, worldId, 'MARKET');
+  return findMarketAccountId(tx, worldId) ?? createHolderAccount(tx, worldId, 'MARKET');
 }
 
-export async function findMarketAccountId(
-  db: DbExecutor,
-  worldId: string,
-): Promise<string | undefined> {
-  const [account] = await db
-    .select({ id: assetAccounts.id })
-    .from(assetAccounts)
-    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.accountType, 'MARKET')));
-  return account?.id;
+const findMarketAccountId = (db: DbExecutor, worldId: string): string | undefined =>
+  memoryOf(db).accounts.by('market', worldId)[0]?.id;
+
+/** What the market has. Nothing before it is opened. */
+export async function getMarketStock(db: DbExecutor, worldId: string): Promise<AssetBalances> {
+  const accountId = findMarketAccountId(db, worldId);
+  return accountId === undefined ? {} : getBalances(db, accountId);
 }
 
 export async function findPlayerAccountId(
@@ -137,11 +139,9 @@ export async function findPlayerAccountId(
   worldId: string,
   playerId: string,
 ): Promise<string | undefined> {
-  const [account] = await db
-    .select({ id: assetAccounts.id })
-    .from(assetAccounts)
-    .where(and(eq(assetAccounts.worldId, worldId), eq(assetAccounts.ownerPlayerId, playerId)));
-  return account?.id;
+  return memoryOf(db)
+    .accounts.by('player', playerId)
+    .find((a) => a.worldId === worldId)?.id;
 }
 
 /**
@@ -158,15 +158,20 @@ export async function ensurePlayerAccount(
   world: { id: string },
   playerId: string,
 ): Promise<string> {
-  const existing = await findPlayerAccountId(ctx.db, world.id, playerId);
+  const existing = await readWorld(ctx, () => findPlayerAccountId(ctx.db, world.id, playerId));
   if (existing) return existing;
 
   return inTurn(ctx, async (tx) => {
-    const [created] = await tx
-      .insert(assetAccounts)
-      .values({ worldId: world.id, accountType: 'PLAYER', ownerPlayerId: playerId })
-      .onConflictDoNothing()
-      .returning({ id: assetAccounts.id });
+    await meetPlayer(tx, playerId);
+    const [created] = await remember(
+      tx,
+      assetAccounts,
+      tx
+        .insert(assetAccounts)
+        .values({ worldId: world.id, accountType: 'PLAYER', ownerPlayerId: playerId })
+        .onConflictDoNothing()
+        .returning(),
+    );
     if (!created) {
       const winner = await findPlayerAccountId(tx, world.id, playerId);
       if (!winner) throw new Error('Player account was neither created nor found');
@@ -196,50 +201,15 @@ export async function getBalancesByAccount(
   db: DbExecutor,
   accountIds: readonly string[],
 ): Promise<Map<string, AssetBalances>> {
-  const result = new Map<string, AssetBalances>(accountIds.map((id) => [id, {}]));
-  if (accountIds.length === 0) return result;
-  const rows = await db
-    .select()
-    .from(assetBalances)
-    .where(and(inArray(assetBalances.accountId, [...accountIds]), gt(assetBalances.quantity, 0)));
-  for (const row of rows) {
-    const balances = result.get(row.accountId);
-    if (balances) balances[row.assetDefinitionId] = row.quantity;
-  }
-  return result;
-}
-
-/**
- * Non-zero balances in all standing buildings of a world, keyed by account id.
- * Asking by world instead of by hundreds of ids matters: a request of more than
- * 16 KB takes 44 ms to reach PostgreSQL in Docker (spec 18.16).
- */
-export async function getBuildingBalances(
-  db: DbExecutor,
-  worldId: string,
-): Promise<Map<string, AssetBalances>> {
-  const rows = await db
-    .select({
-      accountId: assetBalances.accountId,
-      assetId: assetBalances.assetDefinitionId,
-      quantity: assetBalances.quantity,
-    })
-    .from(assetBalances)
-    .innerJoin(buildings, eq(buildings.inventoryAccountId, assetBalances.accountId))
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        ne(buildings.status, 'destroyed'),
-        gt(assetBalances.quantity, 0),
+  const { balances } = memoryOf(db);
+  return new Map(
+    accountIds.map((id) => [
+      id,
+      Object.fromEntries(
+        balances.by('account', id).map((b) => [b.assetDefinitionId, b.quantity] as const),
       ),
-    );
-  const result = new Map<string, AssetBalances>();
-  for (const { accountId, assetId, quantity } of rows) {
-    const balances = result.get(accountId) ?? {};
-    balances[assetId] = quantity;
-    result.set(accountId, balances);
-  }
-  return result;
+    ]),
+  );
 }
 
 export async function getBalances(db: DbExecutor, accountId: string): Promise<AssetBalances> {

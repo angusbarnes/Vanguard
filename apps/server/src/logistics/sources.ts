@@ -1,5 +1,4 @@
-import { and, eq } from 'drizzle-orm';
-import { buildings, type Transaction } from '@vanguard/db';
+import { type Transaction } from '@vanguard/db';
 import {
   drawFrom,
   fullestFirst,
@@ -38,10 +37,7 @@ export async function loadWarehouses(
   /** Game time, ms. */
   now: number,
 ): Promise<BuildingRecord[]> {
-  const owned = await loadBuildings(
-    tx,
-    and(eq(buildings.worldId, worldId), eq(buildings.ownerPlayerId, playerId)),
-  );
+  const owned = await loadBuildings(tx, { worldId, ownerPlayerId: playerId });
   return owned
     .filter((b) => isWarehouse(registry, b.buildingType) && statusAt(b, now) === 'active')
     .sort(byAge);

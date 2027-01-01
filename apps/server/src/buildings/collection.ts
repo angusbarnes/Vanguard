@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
@@ -20,6 +20,7 @@ import type {
   CollectAllRequest,
   CollectResponse,
 } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -103,10 +104,15 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
       }
       entries.push(...transferEntries(productionAccountId, accountId, production.made));
       if (production.lastProductionAt !== building.lastProductionAt?.getTime()) {
-        await tx
-          .update(buildings)
-          .set({ lastProductionAt: new Date(production.lastProductionAt) })
-          .where(eq(buildings.id, building.id));
+        await remember(
+          tx,
+          buildings,
+          tx
+            .update(buildings)
+            .set({ lastProductionAt: new Date(production.lastProductionAt) })
+            .where(eq(buildings.id, building.id))
+            .returning(),
+        );
       }
     }
 
@@ -171,11 +177,7 @@ export async function collectFromBuilding(
 ): Promise<CollectResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const [building] = await loadBuildings(
-      tx,
-      and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-      { lock: true },
-    );
+    const [building] = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (statusAt(building, now) !== 'active') {
       throw new AppError(409, 'BUILDING_NOT_READY', 'This building is still under construction.');
@@ -204,11 +206,7 @@ export async function collectFromAllBuildings(
 ): Promise<CollectResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const owned = await loadBuildings(
-      tx,
-      and(eq(buildings.worldId, world.id), eq(buildings.ownerPlayerId, playerId)),
-      { lock: true },
-    );
+    const owned = await loadBuildings(tx, { worldId: world.id, ownerPlayerId: playerId });
     let sources = owned.filter((b) => isCollectable(ctx, b, now));
     if (request.capitalId) {
       const capital = owned.find((b) => b.id === request.capitalId);
@@ -264,13 +262,10 @@ async function collectAutomatically(
   onlyPlayerId?: string,
 ): Promise<void> {
   const now = event.dueGameTime;
-  const all = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.worldId, event.worldId),
-      onlyPlayerId ? eq(buildings.ownerPlayerId, onlyPlayerId) : undefined,
-    ),
-  );
+  const all = await loadBuildings(tx, {
+    worldId: event.worldId,
+    ownerPlayerId: onlyPlayerId,
+  });
   const absences = await loadAbsences(tx, event.worldId);
   // Time away is counted on the real clock (spec 5.6).
   const realNow = event.dueRealTime ?? (await getRealTimeAt(tx, event.worldId, now));
@@ -291,14 +286,7 @@ async function collectAutomatically(
   const relevant = all.filter((b) => isServed(b) || hasIncome(ctx, b));
   if (relevant.length === 0) return;
 
-  const locked = await loadBuildings(
-    tx,
-    inArray(
-      buildings.id,
-      relevant.map((b) => b.id),
-    ),
-    { lock: true },
-  );
+  const locked = await loadBuildings(tx, { ids: relevant.map((b) => b.id) });
   const byOwner = Map.groupBy(locked, (b) => b.ownerPlayerId);
   for (const playerId of [...byOwner.keys()].sort()) {
     const playerAccountId = await findPlayerAccountId(tx, event.worldId, playerId);

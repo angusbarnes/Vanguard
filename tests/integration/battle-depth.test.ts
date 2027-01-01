@@ -7,7 +7,7 @@ import { getBalances, getSystemAccountId } from '../../apps/server/src/assets/ac
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
-import { inTurn } from '../../apps/server/src/world/queue';
+import { inTurn, readWorld } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -79,7 +79,7 @@ const balances = async (player: TestPlayer) =>
   (await player.request('GET', '/api/assets')).json().balances as Record<string, number>;
 const inArmy = async (army: Army) => {
   const [record] = await t.ctx.db.select().from(armies).where(eq(armies.id, army.id));
-  return getBalances(t.ctx.db, record!.inventoryAccountId);
+  return readWorld(t.ctx, () => getBalances(t.ctx.db, record!.inventoryAccountId));
 };
 
 /** Puts units into a building without waiting for them. */
@@ -204,15 +204,17 @@ describe('a watchtower', () => {
   it('needs research, and shoots at soldiers who come close', async () => {
     const attempt = await bob.build({ buildingType: 'watchtower', x: 25, y: 3 });
     expect(attempt.json().error.code).toBe('RESEARCH_REQUIRED');
-    await t.ctx.db.insert(playerResearch).values({
-      worldId,
-      playerId: bob.id,
-      researchId: 'military_engineering',
-      status: 'completed',
-      completedAt: t.clock.now(),
-      startedAt: t.clock.now(),
-      countedFrom: t.clock.now(),
-    });
+    await t.edit((db) =>
+      db.insert(playerResearch).values({
+        worldId,
+        playerId: bob.id,
+        researchId: 'military_engineering',
+        status: 'completed',
+        completedAt: t.clock.now(),
+        startedAt: t.clock.now(),
+        countedFrom: t.clock.now(),
+      }),
+    );
     await place(bob, 'watchtower', 25, 3);
     t.clock.advanceHours(1);
     await stock(camp, { infantry: 2 });

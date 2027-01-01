@@ -1,8 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { assetInstances, convoys, type DbExecutor } from '@vanguard/db';
+import { type DbExecutor } from '@vanguard/db';
 import { countOf, type DefinitionRegistry } from '@vanguard/game-engine';
 import { getBalancesByAccount } from '../assets/accounts';
 import type { BuildingRecord } from '../buildings/records';
+import { memoryOf } from '../world/memory';
 
 /**
  * How much more fits into each of these warehouses and museums (spec 8.9, 8.12), by building id.
@@ -19,29 +19,18 @@ export async function loadFreeSpace(
     return capacity === undefined ? [] : [{ b, capacity }];
   });
   if (warehouses.length === 0) return new Map();
-  const coming = await db
-    .select({ buildingId: convoys.toBuildingId, accountId: convoys.inventoryAccountId })
-    .from(convoys)
-    .where(
-      and(
-        inArray(
-          convoys.toBuildingId,
-          warehouses.map(({ b }) => b.id),
-        ),
-        eq(convoys.status, 'travelling'),
-      ),
-    );
+  const { convoys } = memoryOf(db);
+  const coming = warehouses
+    .flatMap(({ b }) => convoys.by('destination', b.id))
+    .map((c) => ({ buildingId: c.toBuildingId, accountId: c.inventoryAccountId }));
   const accountIds = [
     ...warehouses.map(({ b }) => b.inventoryAccountId),
     ...coming.map((c) => c.accountId),
   ];
   const goods = await getBalancesByAccount(db, accountIds);
-  const trophies = await db
-    .select({ accountId: assetInstances.accountId })
-    .from(assetInstances)
-    .where(inArray(assetInstances.accountId, accountIds));
+  const { instances } = memoryOf(db);
   const held = (accountId: string) =>
-    countOf(goods.get(accountId) ?? {}) + trophies.filter((t) => t.accountId === accountId).length;
+    countOf(goods.get(accountId) ?? {}) + instances.by('account', accountId).length;
   return new Map(
     warehouses.map(({ b, capacity }) => {
       const expected = coming

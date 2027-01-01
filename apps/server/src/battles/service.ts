@@ -18,8 +18,8 @@ import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { transact } from '../realtime/live';
+import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
-import { loadParticipants } from './military';
 
 /** Battle queries (spec 20.7). Everyone sees sizes; players who took part see compositions. */
 
@@ -111,6 +111,19 @@ export async function getBattle(
 export const battleNotFound = () =>
   new AppError(404, 'BATTLE_NOT_FOUND', 'There is no such battle.');
 
+/** Also those of battles that are long over, so these come from the database. */
+async function loadParticipants(
+  db: DbExecutor,
+  battleIds: readonly string[],
+): Promise<BattleParticipantRow[]> {
+  if (battleIds.length === 0) return [];
+  return db
+    .select()
+    .from(battleParticipants)
+    .where(inArray(battleParticipants.battleId, [...battleIds]))
+    .orderBy(battleParticipants.joinedAt, battleParticipants.armyId);
+}
+
 async function toBattles(
   db: DbExecutor,
   rows: readonly BattleRow[],
@@ -168,6 +181,7 @@ export async function honorGrave(
   playerId: string,
   battleId: string,
 ): Promise<void> {
+  const now = await readWorld(ctx, () => getGameTime(ctx, ctx.db, world.id));
   await transact(ctx, async (tx) => {
     const [battle] = await tx
       .select({ status: battles.status })
@@ -179,7 +193,7 @@ export async function honorGrave(
     }
     await tx
       .insert(honoredGraves)
-      .values({ playerId, battleId, honoredAt: new Date(await getGameTime(ctx, tx, world.id)) })
+      .values({ playerId, battleId, honoredAt: new Date(now) })
       .onConflictDoNothing();
     await publishToPlayer(tx, playerId, 'player.grave.honored', { battleId });
   });

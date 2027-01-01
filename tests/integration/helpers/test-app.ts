@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
-import { createDatabase } from '@vanguard/db';
+import { createDatabase, type Database } from '@vanguard/db';
 import { SESSION_COOKIE_NAME } from '@vanguard/shared';
 import { buildApp, type App } from '../../../apps/server/src/app';
 import type { WallClock } from '../../../apps/server/src/clock/wall-clock';
@@ -27,6 +27,8 @@ export interface TestApp extends App {
   close: () => Promise<void>;
   /** Resets the clock and removes all rows from every table except the static asset definitions. Call in beforeEach. */
   reset: () => Promise<void>;
+  /** Changes the world behind the back of the server, which then reads it again. */
+  edit: (change: (db: Database) => Promise<unknown>) => Promise<void>;
 }
 
 /**
@@ -57,15 +59,35 @@ export async function createTestApp(
     };
   }
 
+  // After every turn, whether it worked or was refused, memory and database must agree.
+  const { queue, memory } = built.ctx;
+  const run = queue.run.bind(queue);
+  queue.run = (turn) =>
+    run(async () => {
+      try {
+        return await turn();
+      } finally {
+        const differences = await memory.compare(connection.db);
+        // Thrown on purpose: whatever else happened, this is worse.
+        // eslint-disable-next-line no-unsafe-finally
+        if (differences.length > 0) throw new Error(`Memory is wrong: ${differences.join('; ')}`);
+      }
+    });
+
   return {
     ...built,
     clock,
+    edit: async (change) => {
+      await change(connection.db);
+      memory.forget();
+    },
     reset: async () => {
       clock.reset();
       await connection.db.execute(
         // Cascades to everything that references them: sessions, tiles, the ledger, buildings...
         sql`truncate players, worlds cascade`,
       );
+      memory.forget();
     },
     close: async () => {
       await built.app.close();

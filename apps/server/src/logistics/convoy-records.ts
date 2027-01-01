@@ -1,10 +1,6 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
-  assetInstances,
-  buildings,
   convoys,
-  players,
-  playerSettings,
   type AssetInstanceRow,
   type ConvoyRow,
   type DbExecutor,
@@ -21,6 +17,7 @@ import {
   type MapPoint,
 } from '@vanguard/game-engine';
 import type { Convoy } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import { foreignArmyName, legColumns } from '../armies/records';
 import {
   createConvoyAccount,
@@ -31,7 +28,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { recordOf, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
-import { loadBuildings } from '../buildings/records';
+import { byId, loadBuildings } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { describeCargo } from './stock';
@@ -44,38 +41,35 @@ export interface ConvoyRecord extends ConvoyRow {
   ownerColour: number;
 }
 
-/** Loads convoys on their way, ordered by id. Changing them requires `withMilitary`. */
-export async function loadConvoys(db: DbExecutor, where: SQL | undefined): Promise<ConvoyRecord[]> {
-  const rows = await db
-    .select({
-      convoy: convoys,
-      username: players.username,
-      displayName: playerSettings.displayName,
-      ownerColour: players.colour,
-    })
-    .from(convoys)
-    .innerJoin(players, eq(players.id, convoys.ownerPlayerId))
-    .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
-    .where(and(eq(convoys.status, 'travelling'), where))
-    .orderBy(asc(convoys.id));
-  return rows.map((r) => ({
-    ...r.convoy,
-    ownerName: r.displayName ?? r.username,
-    ownerColour: r.ownerColour,
-  }));
+/** Convoys on their way, ordered by id. Changing them requires `withMilitary`. */
+export async function loadConvoys(
+  db: DbExecutor,
+  { id, worldId }: { id?: string; worldId?: string },
+): Promise<ConvoyRecord[]> {
+  const memory = memoryOf(db);
+  const { convoys } = memory;
+  const found =
+    id !== undefined
+      ? [convoys.get(id)].filter((c) => c !== undefined)
+      : worldId !== undefined
+        ? convoys.by('world', worldId)
+        : convoys.all();
+  return found.sort(byId).map((convoy) => {
+    const { name: ownerName, colour: ownerColour } = memory.player(convoy.ownerPlayerId);
+    return { ...convoy, ownerName, ownerColour };
+  });
 }
 
-export const loadTrophiesIn = (
+/** Everything unique in these accounts, the oldest first. */
+export async function loadTrophiesIn(
   db: DbExecutor,
   accountIds: readonly string[],
-): Promise<AssetInstanceRow[]> =>
-  accountIds.length === 0
-    ? Promise.resolve([])
-    : db
-        .select()
-        .from(assetInstances)
-        .where(inArray(assetInstances.accountId, [...accountIds]))
-        .orderBy(assetInstances.createdAt);
+): Promise<AssetInstanceRow[]> {
+  const { instances } = memoryOf(db);
+  return [...new Set(accountIds)]
+    .flatMap((id) => instances.by('account', id))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || byId(a, b));
+}
 
 /** Convoys as the simulation sees them. */
 export async function loadConvoyStates(
@@ -102,7 +96,7 @@ export async function loadConvoyStates(
         destinationId: c.toBuildingId,
         raidableFrom: c.raidableFrom.getTime(),
         safeFrom: c.safeFromPlayerId,
-        tolledBy: c.tolledBy,
+        tolledBy: [...c.tolledBy],
       },
     ]),
   );
@@ -190,16 +184,23 @@ async function insertConvoy(
   state: ConvoyState,
   about: Pick<ConvoyRow, 'kind' | 'tradeOfferId'>,
 ): Promise<ConvoyRecord> {
-  await tx.insert(convoys).values({
-    ...about,
-    ...columnsOf(state),
-    id: state.id,
-    worldId,
-    ownerPlayerId: state.ownerId,
-    safeFromPlayerId: state.safeFrom,
-    inventoryAccountId: await createConvoyAccount(tx, worldId),
-  });
-  const [record] = await loadConvoys(tx, eq(convoys.id, state.id));
+  await remember(
+    tx,
+    convoys,
+    tx
+      .insert(convoys)
+      .values({
+        ...about,
+        ...columnsOf(state),
+        id: state.id,
+        worldId,
+        ownerPlayerId: state.ownerId,
+        safeFromPlayerId: state.safeFrom,
+        inventoryAccountId: await createConvoyAccount(tx, worldId),
+      })
+      .returning(),
+  );
+  const [record] = await loadConvoys(tx, { id: state.id });
   if (!record) throw new Error('New convoy could not be read back');
   return record;
 }
@@ -224,7 +225,11 @@ export async function storeConvoys(
       await publishToWorld(tx, worldId, 'world.convoy.removed', { convoyId: id });
       continue;
     }
-    await tx.update(convoys).set(columnsOf(convoy)).where(eq(convoys.id, id));
+    await remember(
+      tx,
+      convoys,
+      tx.update(convoys).set(columnsOf(convoy)).where(eq(convoys.id, id)).returning(),
+    );
     await publishToWorld(tx, worldId, 'world.convoy.changed', toConvoy(record, convoy, null));
   }
 }
@@ -244,7 +249,7 @@ export async function recordConvoy(
   const notify = (playerId: string, message: string) =>
     publishToPlayer(tx, playerId, 'player.notification', { message });
   const placeOf = async (buildingId: string) => {
-    const [b] = await loadBuildings(tx, eq(buildings.id, buildingId));
+    const [b] = await loadBuildings(tx, { id: buildingId });
     if (!b) throw new Error(`Building ${buildingId} is not standing`);
     return { building: b, name: `${b.name ?? buildingName(ctx, b)} at (${b.tileX}, ${b.tileY})` };
   };
@@ -306,7 +311,11 @@ export async function recordConvoy(
           ),
         ],
       });
-      await tx.update(convoys).set({ status: 'arrived' }).where(eq(convoys.id, record.id));
+      await remember(
+        tx,
+        convoys,
+        tx.update(convoys).set({ status: 'arrived' }).where(eq(convoys.id, record.id)).returning(),
+      );
       if (into === mainAccountId) {
         const balances = await getBalances(tx, mainAccountId);
         await publishToPlayer(tx, owner, 'player.assets.changed', { balances });
@@ -341,7 +350,15 @@ export async function recordConvoy(
         entries: transferEntries(record.inventoryAccountId, into, event.taken),
       });
       if (event.emptied) {
-        await tx.update(convoys).set({ status: 'plundered' }).where(eq(convoys.id, record.id));
+        await remember(
+          tx,
+          convoys,
+          tx
+            .update(convoys)
+            .set({ status: 'plundered' })
+            .where(eq(convoys.id, record.id))
+            .returning(),
+        );
       }
       const load = describeCargo(ctx.definitions, { goods: event.taken, trophyIds: [] });
       await notify(owner, `${foreignArmyName(raider)} raided your convoy and took ${load}.`);

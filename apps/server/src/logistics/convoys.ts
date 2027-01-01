@@ -1,5 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { buildings, convoys, type Transaction, type WorldRow } from '@vanguard/db';
+import { type Transaction, type WorldRow } from '@vanguard/db';
 import { isStore, isWarehouse, tileCentre } from '@vanguard/game-engine';
 import type { Convoy, sendConvoyRequestSchema } from '@vanguard/shared';
 import type { z } from 'zod';
@@ -10,6 +9,7 @@ import { runInWorld } from '../world/commands';
 import { buildingName } from '../buildings/construction';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import {
   launchConvoy,
@@ -28,16 +28,18 @@ export async function listConvoys(
   world: WorldRow,
   playerId: string,
 ): Promise<Convoy[]> {
-  const records = await loadConvoys(ctx.db, eq(convoys.worldId, world.id));
-  const states = await loadConvoyStates(ctx.db, records);
-  const own = records.filter((c) => c.ownerPlayerId === playerId);
-  const trophies = await loadTrophiesIn(
-    ctx.db,
-    own.map((c) => c.inventoryAccountId),
-  );
-  return records.map((c) =>
-    toConvoy(c, states.get(c.id)!, c.ownerPlayerId === playerId ? trophies : null),
-  );
+  return readWorld(ctx, async () => {
+    const records = await loadConvoys(ctx.db, { worldId: world.id });
+    const states = await loadConvoyStates(ctx.db, records);
+    const own = records.filter((c) => c.ownerPlayerId === playerId);
+    const trophies = await loadTrophiesIn(
+      ctx.db,
+      own.map((c) => c.inventoryAccountId),
+    );
+    return records.map((c) =>
+      toConvoy(c, states.get(c.id)!, c.ownerPlayerId === playerId ? trophies : null),
+    );
+  });
 }
 
 export async function sendConvoy(
@@ -115,15 +117,7 @@ export async function loadStores(
   now: number,
   ids: readonly string[],
 ): Promise<BuildingRecord[]> {
-  const found = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.worldId, worldId),
-      eq(buildings.ownerPlayerId, playerId),
-      inArray(buildings.id, [...ids]),
-    ),
-    { lock: true },
-  );
+  const found = await loadBuildings(tx, { worldId, ownerPlayerId: playerId, ids: [...ids] });
   return ids.map((id) => {
     const store = found.find((b) => b.id === id);
     if (!store) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');

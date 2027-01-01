@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { buildings, type Transaction } from '@vanguard/db';
+import { type Transaction } from '@vanguard/db';
 import { transferEntries, unitTotal, type MilitaryOccurrence } from '@vanguard/game-engine';
 import { foreignArmyName } from '../armies/records';
 import { getSystemAccountId } from '../assets/accounts';
@@ -47,7 +46,7 @@ export async function recordFire(
     shooterId = shooter.ownerPlayerId;
     source = foreignArmyName(shooter);
   } else {
-    const [building] = await loadBuildings(tx, eq(buildings.id, event.buildingId));
+    const [building] = await loadBuildings(tx, { id: event.buildingId });
     if (!building) throw new Error(`Building ${event.buildingId} does not exist`);
     shooterId = building.ownerPlayerId;
     source = `${building.ownerName}'s ${buildingName(ctx, building)}`;

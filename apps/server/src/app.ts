@@ -20,6 +20,8 @@ import { marketRoutes } from './market/routes';
 import { tradeRoutes } from './trade/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { preferenceRoutes } from './preferences/routes';
+import { worldLockName } from './world/lock';
+import { attachMemory, WorldMemory } from './world/memory';
 import { WorldQueue } from './world/queue';
 import { worldRoutes } from './world/routes';
 import { prepareGameData } from './world/state';
@@ -61,8 +63,14 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     wallClock: options.wallClock ?? systemWallClock,
     events: new EventEmitter<ServerEvents>(),
     queue: new WorldQueue(),
+    memory: new WorldMemory(),
     live: new LiveChannel(),
   };
+
+  attachMemory(ctx.db, () => {
+    if (ctx.queue.isMyTurn()) return ctx.memory;
+    throw new Error('The world can only be read in a turn: see `readWorld`');
+  });
 
   await claimWorld(app, ctx, options.waitForWorldMs ?? 0);
   await prepareGameData(ctx, options.config);
@@ -101,13 +109,15 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
  */
 async function claimWorld(app: FastifyInstance, ctx: AppContext, waitMs: number): Promise<void> {
   const { WORLD_KEY: key, DATABASE_URL: url } = ctx.config;
-  const lock = await holdLock(url, `world:${key}`, {
+  const lock = await holdLock(url, worldLockName(key), {
     waitMs,
     onLost: () => {
       ctx.queue.close('The world is not available at the moment. Try again in a few seconds.');
       app.log.warn({ world: key }, 'Lost the lock of the world; nothing changes until it is back');
     },
     onRegained: () => {
+      // Another server may have changed the world in the meantime.
+      ctx.memory.forget();
       ctx.queue.open();
       app.log.info({ world: key }, 'Got the lock of the world back');
     },

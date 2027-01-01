@@ -1,3 +1,4 @@
+import { readWorld } from '../world/queue';
 import type { FastifyInstance } from 'fastify';
 import {
   adjustAssetsRequestSchema,
@@ -39,6 +40,20 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const state = await updateClock(ctx, (await currentWorld()).id, change);
     request.log.info({ adminId: player.id, ...change }, 'Game clock changed');
     return state;
+  });
+
+  // A difference is a bug in the server. It goes on with what the database has.
+  app.post('/api/admin/world/verify', async (request): Promise<{ differences: string[] }> => {
+    requireAdmin(request);
+    const differences = await readWorld(ctx, async () => {
+      const found = await ctx.memory.compare(ctx.db);
+      if (found.length > 0) ctx.memory.forget(); // Before anybody else has a turn.
+      return found;
+    });
+    if (differences.length > 0) {
+      request.log.error({ differences }, 'The world in memory differs from the database');
+    }
+    return { differences };
   });
 
   app.get('/api/admin/settings', async (request): Promise<WorldSettingsResponse> => {

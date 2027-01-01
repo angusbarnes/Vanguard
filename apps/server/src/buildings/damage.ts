@@ -1,5 +1,11 @@
-import { and, eq, lte, min } from 'drizzle-orm';
-import { buildings, productionJobs, type Transaction, type WorldRow } from '@vanguard/db';
+import { eq } from 'drizzle-orm';
+import {
+  buildings,
+  productionJobs,
+  type DbExecutor,
+  type Transaction,
+  type WorldRow,
+} from '@vanguard/db';
 import {
   distanceBetween,
   MINUTE_MS,
@@ -9,6 +15,7 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import type { BuildingCommandResponse } from '@vanguard/shared';
+import { memoryOf, remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -58,7 +65,15 @@ export async function damageBuilding(
   const building = await cancelRepair(ctx, tx, hit, at);
   const damagedAt = building.damagedAt ?? new Date(at);
   await changingWork(ctx, tx, building, at, building.damagedAt === null, async () => {
-    await tx.update(buildings).set({ health, damagedAt }).where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({ health, damagedAt })
+        .where(eq(buildings.id, building.id))
+        .returning(),
+    );
   });
   await publishToWorld(
     tx,
@@ -105,11 +120,7 @@ export async function repairBuilding(
 ): Promise<BuildingCommandResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now, military) => {
-    const [building] = await loadBuildings(
-      tx,
-      and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId)),
-      { lock: true },
-    );
+    const [building] = await loadBuildings(tx, { id: buildingId, ownerPlayerId: playerId });
     const definition = building && ctx.definitions.buildings.get(building.buildingType);
     if (!definition) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (!building.damagedAt) {
@@ -151,7 +162,11 @@ export async function repairBuilding(
       repairStartedAt: new Date(startsAt),
       repairCompletesAt: new Date(completesAt),
     };
-    await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
+    );
     await scheduleProjectEnd(tx, world.id, building.id, 'repair', completesAt);
 
     const balances = await getBalances(tx, playerAccountId);
@@ -163,19 +178,18 @@ export async function repairBuilding(
     );
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
     return {
-      buildings: await loadOwnedBuildings(ctx, tx, world.id, eq(buildings.id, buildingId), now),
+      buildings: await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now),
       balances,
     };
   });
 }
 
 /** When the first of the repairs in a world is finished (game time, ms), if there are any. */
-export async function nextRepairEnd(tx: Transaction, worldId: string): Promise<number | null> {
-  const [row] = await tx
-    .select({ at: min(buildings.repairCompletesAt) })
-    .from(buildings)
-    .where(eq(buildings.worldId, worldId));
-  return row?.at?.getTime() ?? null;
+export async function nextRepairEnd(tx: DbExecutor, worldId: string): Promise<number | null> {
+  const ends = memoryOf(tx)
+    .buildings.by('world', worldId)
+    .flatMap((b) => b.repairCompletesAt?.getTime() ?? []);
+  return ends.length === 0 ? null : Math.min(...ends);
 }
 
 /** Finishes the repairs that are due by a moment in game time (ms), each at its own time. */
@@ -185,10 +199,8 @@ export async function finishRepairs(
   worldId: string,
   until: number,
 ): Promise<void> {
-  const due = await loadBuildings(
-    tx,
-    and(eq(buildings.worldId, worldId), lte(buildings.repairCompletesAt, new Date(until))),
-    { lock: true },
+  const due = (await loadBuildings(tx, { worldId })).filter(
+    (b) => b.repairCompletesAt && b.repairCompletesAt.getTime() <= until,
   );
   const at = (b: BuildingRecord) => b.repairCompletesAt?.getTime() ?? until;
   for (const b of due.sort((a, z) => at(a) - at(z))) await finishRepair(ctx, tx, b, at(b));
@@ -233,7 +245,11 @@ async function finishRepair(
   };
   await closeSurroundings(ctx, tx, building, now);
   await changingWork(ctx, tx, building, now, true, async () => {
-    await tx.update(buildings).set(change).where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
+    );
   });
   if (now > stoppedAt) await resumeJob(tx, building, now - stoppedAt);
   if (housesBuilders(ctx, building)) {
@@ -291,7 +307,11 @@ export async function cancelRepair(
       gameTime: at,
       entries: refund,
     });
-  await tx.update(buildings).set(NO_REPAIR).where(eq(buildings.id, building.id));
+  await remember(
+    tx,
+    buildings,
+    tx.update(buildings).set(NO_REPAIR).where(eq(buildings.id, building.id)).returning(),
+  );
   const balances = await getBalances(tx, ownerAccountId);
   await publishToPlayer(tx, ownerPlayerId, 'player.assets.changed', { balances });
   await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
@@ -310,13 +330,18 @@ async function resumeJob(tx: Transaction, building: BuildingRecord, pause: numbe
   const job = (await loadCurrentJobs(tx, [building.id])).get(building.id);
   if (!job) return;
   const completesAt = job.completesAt.getTime() + pause;
-  await tx
-    .update(productionJobs)
-    .set({
-      startedAt: new Date(job.startedAt.getTime() + pause),
-      completesAt: new Date(completesAt),
-    })
-    .where(eq(productionJobs.id, job.id));
+  await remember(
+    tx,
+    productionJobs,
+    tx
+      .update(productionJobs)
+      .set({
+        startedAt: new Date(job.startedAt.getTime() + pause),
+        completesAt: new Date(completesAt),
+      })
+      .where(eq(productionJobs.id, job.id))
+      .returning(),
+  );
   await scheduleEvent(tx, {
     worldId: building.worldId,
     type: 'MANUFACTURING_COMPLETE',

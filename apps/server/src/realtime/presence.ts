@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { playerAbsences, players, type DbExecutor, type Transaction } from '@vanguard/db';
 import { HOUR_MS } from '@vanguard/game-engine';
+import { absenceKey, memoryOf, remember } from '../world/memory';
 import type { GameContext } from '../context';
 import { inTurn } from '../world/queue';
 import { scheduleEvent } from '../scheduler/events';
@@ -25,6 +26,7 @@ export async function setPresence(
     await tx
       .delete(playerAbsences)
       .where(and(eq(playerAbsences.worldId, worldId), eq(playerAbsences.playerId, playerId)));
+    memoryOf(tx).absences.remove(absenceKey(worldId, playerId));
   });
 }
 
@@ -50,11 +52,15 @@ async function beginAbsence(
 ): Promise<void> {
   if (playerIds.length === 0) return;
   const now = ctx.wallClock.now().getTime();
-  const left = await tx
-    .insert(playerAbsences)
-    .values(playerIds.map((playerId) => ({ worldId, playerId, since: new Date(now) })))
-    .onConflictDoNothing()
-    .returning({ playerId: playerAbsences.playerId });
+  const left = await remember(
+    tx,
+    playerAbsences,
+    tx
+      .insert(playerAbsences)
+      .values(playerIds.map((playerId) => ({ worldId, playerId, since: new Date(now) })))
+      .onConflictDoNothing()
+      .returning(),
+  );
   for (const { playerId } of left) {
     await scheduleEvent(tx, {
       worldId,
@@ -68,6 +74,6 @@ async function beginAbsence(
 
 /** Since when players have been away (real time, ms), by player id. Those present are missing. */
 export async function loadAbsences(db: DbExecutor, worldId: string): Promise<Map<string, number>> {
-  const rows = await db.select().from(playerAbsences).where(eq(playerAbsences.worldId, worldId));
+  const rows = memoryOf(db).absences.by('world', worldId);
   return new Map(rows.map((r) => [r.playerId, r.since.getTime()]));
 }

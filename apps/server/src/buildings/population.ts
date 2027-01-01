@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   assetsMeeting,
@@ -14,6 +14,7 @@ import {
   type JournalEntry,
   type Source,
 } from '@vanguard/game-engine';
+import { remember } from '../world/memory';
 import {
   findPlayerAccountId,
   getBalances,
@@ -45,7 +46,7 @@ export async function feedPopulations(
   /** Game time, ms. */
   now: number,
 ): Promise<void> {
-  const standing = await loadBuildings(tx, eq(buildings.worldId, worldId));
+  const standing = await loadBuildings(tx, { worldId });
   const owners = new Set(standing.filter((b) => isHouse(ctx, b, now)).map((b) => b.ownerPlayerId));
   for (const playerId of [...owners].sort()) await feedPlayer(ctx, tx, worldId, playerId, now);
 }
@@ -62,12 +63,9 @@ async function feedPlayer(
   playerId: string,
   now: number,
 ): Promise<void> {
-  const locked = await loadBuildings(
-    tx,
-    and(eq(buildings.worldId, worldId), eq(buildings.ownerPlayerId, playerId)),
-    { lock: true },
-  );
-  const owned = await settleBuildings(ctx, tx, locked, now);
+  const locked = await loadBuildings(tx, { worldId, ownerPlayerId: playerId });
+  // Copies, because the number of people in them is about to change.
+  const owned = (await settleBuildings(ctx, tx, locked, now)).map((b) => ({ ...b }));
   // The oldest houses eat first.
   const houses = owned.filter((b) => isHouse(ctx, b, now)).sort(byAge);
   const households: Household[] = houses.map((b) => ({
@@ -110,7 +108,11 @@ async function feedPlayer(
   for (const house of houses) {
     const population = meal.people.get(house.id) ?? house.population;
     if (population === house.population) continue;
-    await tx.update(buildings).set({ population }).where(eq(buildings.id, house.id));
+    await remember(
+      tx,
+      buildings,
+      tx.update(buildings).set({ population }).where(eq(buildings.id, house.id)).returning(),
+    );
     changed.push(house.id);
     house.population = population; // For the count of builders below.
   }

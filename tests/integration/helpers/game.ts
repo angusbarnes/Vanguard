@@ -68,6 +68,7 @@ export async function importGameWorld(t: TestApp): Promise<string> {
     map: GAME_MAP,
     startedAt: t.clock.now(),
   });
+  t.ctx.memory.forget();
   return worldId;
 }
 

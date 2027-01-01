@@ -3,6 +3,7 @@ import { createDatabase } from '@vanguard/db';
 import { loadDefaultDefinitions } from '@vanguard/game-engine';
 import { loadConfig } from '../config';
 import { importWorldFromFile } from '../world/bootstrap';
+import { withoutServer } from '../world/lock';
 
 /**
  * Imports a Tiled map into the database.
@@ -23,16 +24,18 @@ const { values } = parseArgs({
 
 const { db, close } = createDatabase(config.DATABASE_URL, { maxConnections: 1 });
 try {
-  const result = await importWorldFromFile(db, loadDefaultDefinitions(), {
-    key: values.key,
-    ...(values.file && { file: values.file }),
-    ...(values.name && { name: values.name }),
-    replace: values.replace,
-    initialGameSpeed: config.INITIAL_GAME_SPEED,
+  await withoutServer(config, async () => {
+    const result = await importWorldFromFile(db, loadDefaultDefinitions(), {
+      key: values.key,
+      ...(values.file && { file: values.file }),
+      ...(values.name && { name: values.name }),
+      replace: values.replace,
+      initialGameSpeed: config.INITIAL_GAME_SPEED,
+    });
+    console.log(
+      `Imported world "${values.key}": ${result?.tiles} tiles, ${result?.deposits} deposits.`,
+    );
   });
-  console.log(
-    `Imported world "${values.key}": ${result?.tiles} tiles, ${result?.deposits} deposits.`,
-  );
 } catch (error) {
   console.error((error as Error).message);
   process.exitCode = 1;

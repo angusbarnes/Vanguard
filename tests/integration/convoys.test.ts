@@ -156,7 +156,7 @@ describe('sending goods', () => {
     const { loadBuildings } = await import('../../apps/server/src/buildings/records');
     const { destroyBuilding } = await import('../../apps/server/src/buildings/destruction');
     await inTurn(t.ctx, async (tx) => {
-      const [record] = await loadBuildings(tx, eq(buildings.id, depot), { lock: true });
+      const [record] = await loadBuildings(tx, { id: depot });
       await destroyBuilding(t.ctx, tx, record!, {
         at: t.clock.now().getTime(),
         playerId: bob.id,

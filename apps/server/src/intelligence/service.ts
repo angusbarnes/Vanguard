@@ -1,5 +1,4 @@
-import { and, eq, ne } from 'drizzle-orm';
-import { armies, buildings, convoys, type WorldRow } from '@vanguard/db';
+import { type WorldRow } from '@vanguard/db';
 import {
   asSeenByOthers,
   canSee,
@@ -15,6 +14,7 @@ import { getBalancesByAccount } from '../assets/accounts';
 import { loadBuildings, siteOf } from '../buildings/records';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { readWorld } from '../world/queue';
 import { loadConvoys, loadConvoyStates } from '../logistics/convoy-records';
 
 /**
@@ -22,7 +22,13 @@ import { loadConvoys, loadConvoyStates } from '../logistics/convoy-records';
  * Nothing is remembered: whatever leaves their reach is unknown again. Public
  * views stay the same for everybody, so this is asked for separately.
  */
-export async function gatherIntelligence(
+export const gatherIntelligence = (
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+): Promise<IntelligenceResponse> => readWorld(ctx, () => gather(ctx, world, playerId));
+
+async function gather(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
@@ -30,14 +36,13 @@ export async function gatherIntelligence(
   const { definitions, db } = ctx;
   const found: IntelligenceResponse = { armies: {}, garrisons: {}, convoys: {} };
   const now = await getGameTime(ctx, db, world.id);
-  const standing = await loadBuildings(db, eq(buildings.worldId, world.id));
+  const standing = await loadBuildings(db, { worldId: world.id });
   const own = standing.filter((b) => b.ownerPlayerId === playerId).map(siteOf);
   const sees = (what: Revealed, point: MapPoint) => canSee(definitions, own, what, point, now);
   if (!own.some((b) => definitions.buildings.get(b.type)?.reveals)) return found;
 
-  const foreign = await loadArmies(
-    db,
-    and(eq(armies.worldId, world.id), ne(armies.ownerPlayerId, playerId)),
+  const foreign = (await loadArmies(db, { worldId: world.id })).filter(
+    (a) => a.ownerPlayerId !== playerId,
   );
   const seen = foreign.filter((a) => sees('armies', positionAt(legOf(a), now)));
   for (const { army, units } of await withHoldings(definitions, db, seen)) {
@@ -59,9 +64,8 @@ export async function gatherIntelligence(
     found.garrisons[b.id] = asSeenByOthers(definitions, splitContents(definitions, inside).units);
   }
 
-  const others = await loadConvoys(
-    db,
-    and(eq(convoys.worldId, world.id), ne(convoys.ownerPlayerId, playerId)),
+  const others = (await loadConvoys(db, { worldId: world.id })).filter(
+    (c) => c.ownerPlayerId !== playerId,
   );
   for (const convoy of (await loadConvoyStates(db, others)).values()) {
     if (sees('cargo', positionAt(convoy.leg, now))) found.convoys[convoy.id] = convoy.goods;

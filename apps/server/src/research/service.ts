@@ -1,6 +1,5 @@
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
-  buildings,
   playerResearch,
   type DbExecutor,
   type PlayerResearchRow,
@@ -17,6 +16,9 @@ import {
   type ResearchSource,
 } from '@vanguard/game-engine';
 import type { ResearchResponse, StartResearchResponse } from '@vanguard/shared';
+import { byAge, byId } from '../buildings/records';
+import { memoryOf, remember } from '../world/memory';
+import { readWorld } from '../world/queue';
 import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from '../assets/accounts';
@@ -68,37 +70,30 @@ export async function loadResearch(
       d.research ? [[d.id, d.research.pointsPerHour] as const] : [],
     ),
   );
-  const universities = await db
-    .select({
-      playerId: buildings.ownerPlayerId,
-      type: buildings.buildingType,
-      completesAt: buildings.constructionCompletesAt,
-    })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.worldId, worldId),
-        inArray(buildings.ownerPlayerId, [...playerIds]),
-        inArray(buildings.buildingType, [...pointsPerHour.keys()]),
-        ne(buildings.status, 'destroyed'),
-        isNull(buildings.damagedAt),
-      ),
+  const memory = memoryOf(db);
+  const universities = playerIds
+    .flatMap((id) => memory.buildings.by('owner', id))
+    .filter(
+      (b) =>
+        pointsPerHour.has(b.buildingType) &&
+        b.worldId === worldId &&
+        b.status !== 'destroyed' &&
+        b.damagedAt === null,
     )
-    .orderBy(asc(buildings.constructionCompletesAt), asc(buildings.id));
+    .sort(byAge);
   for (const u of universities) {
-    states.get(u.playerId)?.universities.push({
-      activeFrom: u.completesAt.getTime(),
-      pointsPerHour: pointsPerHour.get(u.type) ?? 0,
+    states.get(u.ownerPlayerId)?.universities.push({
+      activeFrom: u.constructionCompletesAt.getTime(),
+      pointsPerHour: pointsPerHour.get(u.buildingType) ?? 0,
     });
   }
 
-  const rows = await db
-    .select()
-    .from(playerResearch)
-    .where(
-      and(eq(playerResearch.worldId, worldId), inArray(playerResearch.playerId, [...playerIds])),
-    )
-    .orderBy(asc(playerResearch.completedAt), asc(playerResearch.id));
+  const rows = playerIds
+    .flatMap((id) => memory.research.by('player', id))
+    .filter((r) => r.worldId === worldId)
+    .sort(
+      (a, b) => (a.completedAt?.getTime() ?? 0) - (b.completedAt?.getTime() ?? 0) || byId(a, b),
+    );
   for (const row of rows) {
     const state = states.get(row.playerId);
     if (!state) continue;
@@ -193,8 +188,10 @@ export async function getResearch(
   world: WorldRow,
   playerId: string,
 ): Promise<ResearchResponse> {
-  const now = await getGameTime(ctx, ctx.db, world.id);
-  return toResponse(await loadPlayerResearch(ctx, ctx.db, world.id, playerId), now);
+  return readWorld(ctx, async () => {
+    const now = await getGameTime(ctx, ctx.db, world.id);
+    return toResponse(await loadPlayerResearch(ctx, ctx.db, world.id, playerId), now);
+  });
 }
 
 /** Pays for a project and starts it. One at a time per player. */
@@ -238,16 +235,20 @@ export async function startResearch(
         );
       }
 
-      const [row] = await tx
-        .insert(playerResearch)
-        .values({
-          worldId: world.id,
-          playerId,
-          researchId,
-          startedAt: new Date(now),
-          countedFrom: new Date(now),
-        })
-        .returning();
+      const [row] = await remember(
+        tx,
+        playerResearch,
+        tx
+          .insert(playerResearch)
+          .values({
+            worldId: world.id,
+            playerId,
+            researchId,
+            startedAt: new Date(now),
+            countedFrom: new Date(now),
+          })
+          .returning(),
+      );
       if (!row) throw new Error('Research insert returned no row');
       const cost = await payForOrder(
         ctx.definitions,
@@ -331,13 +332,18 @@ export async function interruptResearch(
     const counted = toProject(ctx.definitions, project.row);
     const from = Math.max(at, project.row.countedFrom.getTime());
     if (counted) {
-      await tx
-        .update(playerResearch)
-        .set({
-          bankedProgress: researchProgressAt(counted, universities, from),
-          countedFrom: new Date(from),
-        })
-        .where(eq(playerResearch.id, project.row.id));
+      await remember(
+        tx,
+        playerResearch,
+        tx
+          .update(playerResearch)
+          .set({
+            bankedProgress: researchProgressAt(counted, universities, from),
+            countedFrom: new Date(from),
+          })
+          .where(eq(playerResearch.id, project.row.id))
+          .returning(),
+      );
     }
   }
   await change();
@@ -356,11 +362,15 @@ async function finishProject(
   { row, completesAt }: ResearchProjectState,
 ): Promise<void> {
   if (completesAt === null) throw new Error('Cannot finish research that has no completion time');
-  const finished = await tx
-    .update(playerResearch)
-    .set({ status: 'completed', completedAt: new Date(completesAt) })
-    .where(and(eq(playerResearch.id, row.id), eq(playerResearch.status, 'in_progress')))
-    .returning({ id: playerResearch.id });
+  const finished = await remember(
+    tx,
+    playerResearch,
+    tx
+      .update(playerResearch)
+      .set({ status: 'completed', completedAt: new Date(completesAt) })
+      .where(and(eq(playerResearch.id, row.id), eq(playerResearch.status, 'in_progress')))
+      .returning(),
+  );
   if (finished.length === 0) return; // Someone else was first.
   const name = ctx.definitions.research.get(row.researchId)?.name ?? row.researchId;
   await publishToPlayer(tx, row.playerId, 'player.research.changed', {
@@ -377,11 +387,7 @@ export async function completeResearch(
   tx: Transaction,
   event: DueEvent,
 ): Promise<void> {
-  const [row] = await tx
-    .select()
-    .from(playerResearch)
-    .where(eq(playerResearch.id, event.entityId))
-    .for('update');
+  const row = memoryOf(tx).research.get(event.entityId);
   if (!row || row.status !== 'in_progress') return; // An earlier event already did it.
 
   const { project } = await loadPlayerResearch(ctx, tx, event.worldId, row.playerId);

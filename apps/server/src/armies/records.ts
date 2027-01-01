@@ -1,5 +1,4 @@
-import { and, asc, eq, type SQL } from 'drizzle-orm';
-import { armies, players, playerSettings, type ArmyRow, type DbExecutor } from '@vanguard/db';
+import { type ArmyRow, type DbExecutor } from '@vanguard/db';
 import {
   healedWounds,
   researchEffects,
@@ -15,6 +14,8 @@ import {
 } from '@vanguard/game-engine';
 import type { Army, AssetBalances } from '@vanguard/shared';
 import { getBalancesByAccount } from '../assets/accounts';
+import { byId } from '../buildings/records';
+import { memoryOf } from '../world/memory';
 
 /** An army row together with its owner's name and colour. */
 export interface ArmyRecord extends ArmyRow {
@@ -22,25 +23,23 @@ export interface ArmyRecord extends ArmyRow {
   ownerColour: number;
 }
 
-/** Loads active armies, ordered by id. Changing them requires `withMilitary`. */
-export async function loadArmies(db: DbExecutor, where: SQL | undefined): Promise<ArmyRecord[]> {
-  const rows = await db
-    .select({
-      army: armies,
-      username: players.username,
-      displayName: playerSettings.displayName,
-      ownerColour: players.colour,
-    })
-    .from(armies)
-    .innerJoin(players, eq(players.id, armies.ownerPlayerId))
-    .leftJoin(playerSettings, eq(playerSettings.playerId, players.id))
-    .where(and(eq(armies.status, 'active'), where))
-    .orderBy(asc(armies.id));
-  return rows.map((r) => ({
-    ...r.army,
-    ownerName: r.displayName ?? r.username,
-    ownerColour: r.ownerColour,
-  }));
+/** Active armies, ordered by id. Changing them requires `withMilitary`. */
+export async function loadArmies(
+  db: DbExecutor,
+  { id, worldId }: { id?: string; worldId?: string },
+): Promise<ArmyRecord[]> {
+  const memory = memoryOf(db);
+  const { armies } = memory;
+  const found =
+    id !== undefined
+      ? [armies.get(id)].filter((a) => a !== undefined)
+      : worldId !== undefined
+        ? armies.by('world', worldId)
+        : armies.all();
+  return found.sort(byId).map((army) => {
+    const { name: ownerName, colour: ownerColour } = memory.player(army.ownerPlayerId);
+    return { ...army, ownerName, ownerColour };
+  });
 }
 
 /** "Bob's Phoenix Platoon", for an army that is called "The Phoenix Platoon". */

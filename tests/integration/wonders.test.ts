@@ -40,15 +40,17 @@ beforeEach(async () => {
     await player.balances();
     await adjust(player, { wood: 20_000, iron: 20_000, copper: 20_000, gold: 5000 });
     for (const researchId of t.ctx.definitions.research.keys()) {
-      await t.ctx.db.insert(playerResearch).values({
-        worldId,
-        playerId: player.id,
-        researchId,
-        status: 'completed',
-        completedAt: t.clock.now(),
-        startedAt: t.clock.now(),
-        countedFrom: t.clock.now(),
-      });
+      await t.edit((db) =>
+        db.insert(playerResearch).values({
+          worldId,
+          playerId: player.id,
+          researchId,
+          status: 'completed',
+          completedAt: t.clock.now(),
+          startedAt: t.clock.now(),
+          countedFrom: t.clock.now(),
+        }),
+      );
     }
   }
 });
@@ -69,15 +71,17 @@ async function adjust(player: TestPlayer, assets: Record<string, number>) {
 async function place(player: TestPlayer, buildingType: string, x: number, y: number) {
   const { building } = await player.mustBuild({ buildingType, x, y });
   const now = t.clock.now();
-  await t.ctx.db
-    .update(buildings)
-    .set({
-      status: 'active',
-      constructionStartedAt: now,
-      constructionCompletesAt: now,
-      lastProductionAt: now,
-    })
-    .where(eq(buildings.id, building.id));
+  await t.edit((db) =>
+    db
+      .update(buildings)
+      .set({
+        status: 'active',
+        constructionStartedAt: now,
+        constructionCompletesAt: now,
+        lastProductionAt: now,
+      })
+      .where(eq(buildings.id, building.id)),
+  );
   return building.id;
 }
 /** Game time in steps, as it passes when the worker is there. */
@@ -93,10 +97,9 @@ const post = (player: TestPlayer, id: string, what: string, payload: object = {}
   player.request('POST', `/api/buildings/${id}/${what}`, payload);
 const error = (res: { json: () => { error: { code: string } } }) => res.json().error.code;
 const damage = (id: string) =>
-  t.ctx.db
-    .update(buildings)
-    .set({ health: 1, damagedAt: t.clock.now() })
-    .where(eq(buildings.id, id));
+  t.edit((db) =>
+    db.update(buildings).set({ health: 1, damagedAt: t.clock.now() }).where(eq(buildings.id, id)),
+  );
 
 /** Puts things into a building from nowhere. */
 async function fill(player: TestPlayer, id: string, assets: Record<string, number>, trophies = 0) {

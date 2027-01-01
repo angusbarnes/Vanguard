@@ -1,10 +1,8 @@
-import { and, asc, eq, gt, inArray, isNull, sum } from 'drizzle-orm';
+import { and, eq, gt, isNull, sum } from 'drizzle-orm';
 import {
-  armies,
   assetJournalEntries,
   assetTransactions,
   bankAccounts,
-  buildings,
   type BankAccountRow,
   type DbExecutor,
   type Transaction,
@@ -22,6 +20,7 @@ import {
   type JournalEntry,
   type Vault,
 } from '@vanguard/game-engine';
+import { memoryOf, remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { legOf } from '../armies/records';
 import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
@@ -53,19 +52,11 @@ async function underAttack(
   now: number,
 ): Promise<Set<string>> {
   if (banks.length === 0) return new Set();
-  const attackers = await db
-    .select()
-    .from(armies)
-    .where(
-      and(
-        eq(armies.status, 'active'),
-        eq(armies.targetOrder, 'attack'),
-        inArray(
-          armies.targetBuildingId,
-          banks.map((b) => b.id),
-        ),
-      ),
-    );
+  const attackers = banks.flatMap((b) =>
+    memoryOf(db)
+      .armies.by('world', b.worldId)
+      .filter((a) => a.targetOrder === 'attack' && a.targetBuildingId === b.id),
+  );
   const { engagementRadius } = registry.config.battle;
   return new Set(
     banks
@@ -96,19 +87,13 @@ export async function loadVaults(
   now: number,
 ): Promise<PlayerVault[]> {
   const { anyAccount } = await loadPayingChoice(db, worldId, playerId);
-  const rows = await db
-    .select()
-    .from(bankAccounts)
-    .where(
-      and(
-        eq(bankAccounts.worldId, worldId),
-        eq(bankAccounts.playerId, playerId),
-        isNull(bankAccounts.closedAt),
-      ),
-    );
+  const rows = memoryOf(db)
+    .bankAccounts.by('player', playerId)
+    .filter((a) => a.worldId === worldId && a.closedAt === null)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const bankIds = rows.flatMap((r) => r.bankBuildingId ?? []);
   const banks = new Map(
-    (bankIds.length === 0 ? [] : await loadBuildings(db, inArray(buildings.id, bankIds)))
+    (bankIds.length === 0 ? [] : await loadBuildings(db, { ids: bankIds }))
       .filter((b) => statusAt(b, now) === 'active')
       .map((b) => [b.id, b]),
   );
@@ -237,11 +222,13 @@ export const preferring = (
 
 /** The open accounts in a bank, and what is in them, whoever they belong to. */
 async function accountsIn(registry: DefinitionRegistry, db: DbExecutor, buildingId: string) {
-  const rows = await db
-    .select()
-    .from(bankAccounts)
-    .where(and(eq(bankAccounts.bankBuildingId, buildingId), isNull(bankAccounts.closedAt)))
-    .orderBy(asc(bankAccounts.createdAt), asc(bankAccounts.accountId));
+  const rows = memoryOf(db)
+    .bankAccounts.by('bank', buildingId)
+    .filter((a) => a.closedAt === null)
+    .sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() || (a.accountId < b.accountId ? -1 : 1),
+    );
   const balances = await getBalancesByAccount(
     db,
     rows.map((r) => r.accountId),
@@ -321,10 +308,15 @@ export async function closeBankAccounts(
   const { currency } = definitions.config.money;
   const open = await accountsIn(definitions, tx, bank.id);
   if (open.length === 0) return;
-  await tx
-    .update(bankAccounts)
-    .set({ closedAt: ctx.wallClock.now() })
-    .where(and(eq(bankAccounts.bankBuildingId, bank.id), isNull(bankAccounts.closedAt)));
+  await remember(
+    tx,
+    bankAccounts,
+    tx
+      .update(bankAccounts)
+      .set({ closedAt: ctx.wallClock.now() })
+      .where(and(eq(bankAccounts.bankBuildingId, bank.id), isNull(bankAccounts.closedAt)))
+      .returning(),
+  );
   for (const { accountId, playerId, balance } of open) {
     if (balance > 0) {
       const place = `the bank at (${bank.tileX}, ${bank.tileY})`;

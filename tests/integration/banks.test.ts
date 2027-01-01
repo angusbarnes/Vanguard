@@ -235,7 +235,9 @@ describe('accounts', () => {
     await work();
     await fillBank(10_000);
     await give(bob, { coins: 5000 });
-    await t.ctx.db.update(buildings).set({ damagedAt: new Date() }).where(eq(buildings.id, bank));
+    await t.edit((db) =>
+      db.update(buildings).set({ damagedAt: new Date() }).where(eq(buildings.id, bank)),
+    );
     const offer = (coins: number) =>
       bob.request('POST', '/api/trades', {
         offer: { goods: { coins } },

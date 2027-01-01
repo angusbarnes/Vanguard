@@ -7,6 +7,7 @@ import {
   markEveryoneAbsent,
   setPresence,
 } from '../../apps/server/src/realtime/presence';
+import { readWorld } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -86,7 +87,8 @@ describe('realtime connection', () => {
 it('knows who is away: nobody with an open connection', async () => {
   const worldId = await importGameWorld(t);
   const alice = await addPlayer(t, 'Alice');
-  const away = async () => (await loadAbsences(t.ctx.db, worldId)).get(alice.id);
+  const absent = () => readWorld(t.ctx, () => loadAbsences(t.ctx.db, worldId));
+  const away = async () => (await absent()).get(alice.id);
   const connected = async () => {
     const socket = open(alice.cookie);
     await new Promise((resolve) => socket.once('session.ready', resolve));
@@ -107,7 +109,7 @@ it('knows who is away: nobody with an open connection', async () => {
   const bob = await addPlayer(t, 'Bob');
   t.clock.advanceHours(1);
   await markEveryoneAbsent(t.ctx, worldId);
-  const absences = await loadAbsences(t.ctx.db, worldId);
+  const absences = await absent();
   expect(absences.get(bob.id)).toBe(t.clock.now().getTime());
   expect(absences.get(alice.id)).toBe(t.clock.now().getTime() - 3_600_000);
 });

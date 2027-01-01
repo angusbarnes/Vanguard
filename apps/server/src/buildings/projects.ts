@@ -1,4 +1,4 @@
-import { and, eq, gt, ne, or } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   builderCount,
@@ -6,6 +6,7 @@ import {
   rescheduleProjects,
   type Project,
 } from '@vanguard/game-engine';
+import { remember } from '../world/memory';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
 import { scheduleCompletion } from '../research/service';
@@ -32,17 +33,10 @@ async function loadProjects(
   at: number,
 ): Promise<BuildingProject[]> {
   const time = new Date(at);
-  const records = await loadBuildings(
-    tx,
-    and(
-      eq(buildings.worldId, owner.worldId),
-      eq(buildings.ownerPlayerId, owner.playerId),
-      or(
-        and(ne(buildings.status, 'active'), gt(buildings.constructionCompletesAt, time)),
-        gt(buildings.repairCompletesAt, time),
-      ),
-    ),
-  );
+  const records = await loadBuildings(tx, {
+    worldId: owner.worldId,
+    ownerPlayerId: owner.playerId,
+  });
   return records.flatMap((building) => {
     const { constructionStartedAt, constructionCompletesAt, repairStartedAt, repairCompletesAt } =
       building;
@@ -74,10 +68,10 @@ async function countBuilders(
   owner: { worldId: string; playerId: string },
   at: number,
 ): Promise<number> {
-  const standing = await loadBuildings(
-    tx,
-    and(eq(buildings.worldId, owner.worldId), eq(buildings.ownerPlayerId, owner.playerId)),
-  );
+  const standing = await loadBuildings(tx, {
+    worldId: owner.worldId,
+    ownerPlayerId: owner.playerId,
+  });
   return builderCount(
     ctx.definitions,
     standing.map((b) => ({
@@ -137,16 +131,21 @@ export async function reassignBuilders(
   for (const { building, kind, startsAt, completesAt } of moved) {
     const start = new Date(startsAt);
     const end = new Date(completesAt);
-    await tx
-      .update(buildings)
-      .set(
-        kind === 'construction'
-          ? { constructionStartedAt: start, constructionCompletesAt: end }
-          : { repairStartedAt: start, repairCompletesAt: end },
-      )
-      .where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set(
+          kind === 'construction'
+            ? { constructionStartedAt: start, constructionCompletesAt: end }
+            : { repairStartedAt: start, repairCompletesAt: end },
+        )
+        .where(eq(buildings.id, building.id))
+        .returning(),
+    );
     await scheduleProjectEnd(tx, owner.worldId, building.id, kind, completesAt);
-    const [changed] = await loadBuildings(tx, eq(buildings.id, building.id));
+    const [changed] = await loadBuildings(tx, { id: building.id });
     if (changed) {
       const view = toPublicBuilding(changed, at);
       await publishToWorld(tx, owner.worldId, 'world.building.changed', view);

@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { armies, type Transaction, type WorldRow } from '@vanguard/db';
+import { type Transaction, type WorldRow } from '@vanguard/db';
 import {
   changeCourse,
   distanceBetween,
@@ -28,10 +27,10 @@ import type {
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import type { Military } from '../battles/military';
-import { withMilitary } from '../world/commands';
+import { commandWorld } from '../world/commands';
 import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
-import { inTurn } from '../world/queue';
+import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { getGameTime } from '../clock/service';
@@ -53,16 +52,18 @@ export async function listArmies(
   world: WorldRow,
   playerId: string,
 ): Promise<Army[]> {
-  const records = await loadArmies(ctx.db, eq(armies.worldId, world.id));
-  const research = await loadResearch(ctx.definitions, ctx.db, world.id, [playerId]);
-  const view = {
-    definitions: ctx.definitions,
-    research: knownCompletions(research.get(playerId)),
-    now: await getGameTime(ctx, ctx.db, world.id),
-  };
-  return (await withHoldings(ctx.definitions, ctx.db, records)).map(({ army, ...holdings }) =>
-    toArmy(army, holdings, army.ownerPlayerId === playerId ? view : null),
-  );
+  return readWorld(ctx, async () => {
+    const records = await loadArmies(ctx.db, { worldId: world.id });
+    const research = await loadResearch(ctx.definitions, ctx.db, world.id, [playerId]);
+    const view = {
+      definitions: ctx.definitions,
+      research: knownCompletions(research.get(playerId)),
+      now: await getGameTime(ctx, ctx.db, world.id),
+    };
+    return (await withHoldings(ctx.definitions, ctx.db, records)).map(({ army, ...holdings }) =>
+      toArmy(army, holdings, army.ownerPlayerId === playerId ? view : null),
+    );
+  });
 }
 
 /**
@@ -119,20 +120,18 @@ export async function stationArmy(
   armyId: string,
   buildingId: string,
 ): Promise<StationArmyResponse> {
-  return inTurn(ctx, async (tx) => {
-    const military = await withMilitary(ctx, tx, world.id, async (m) => {
-      const army = ownArmy(m, playerId, armyId);
-      const building = m.state.buildings.get(buildingId);
-      if (building?.ownerId !== playerId) {
-        throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
-      }
-      requireGarrison(ctx, building, m.now);
-      requireWayOut(ctx, m, army, building.position);
-      sendToBuilding(m.simulation, m.state, army, { buildingId, order: 'station' }, m.now);
-    });
-    // It may have been next to the building, and be inside already.
-    return { army: military.state.armies.has(armyId) ? ownView(military, armyId) : null };
+  const military = await commandWorld(ctx, world.id, async (tx, m) => {
+    const army = ownArmy(m, playerId, armyId);
+    const building = m.state.buildings.get(buildingId);
+    if (building?.ownerId !== playerId) {
+      throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
+    }
+    requireGarrison(ctx, building, m.now);
+    requireWayOut(ctx, m, army, building.position);
+    sendToBuilding(m.simulation, m.state, army, { buildingId, order: 'station' }, m.now);
   });
+  // It may have been next to the building, and be inside already.
+  return { army: military.state.armies.has(armyId) ? ownView(military, armyId) : null };
 }
 
 /** Whether units can live in a building of the player now. */
@@ -352,7 +351,7 @@ export async function announceArrival(
   tx: Transaction,
   event: DueEvent,
 ): Promise<void> {
-  const [army] = await loadArmies(tx, eq(armies.id, event.entityId));
+  const [army] = await loadArmies(tx, { id: event.entityId });
   if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== event.dueGameTime) return;
   const at = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
   await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
@@ -367,12 +366,10 @@ async function giveOrder(
   armyId: string,
   order: (military: Military, army: ArmyState) => void,
 ): Promise<Army> {
-  return inTurn(ctx, async (tx) => {
-    const military = await withMilitary(ctx, tx, world.id, async (m) => {
-      order(m, ownArmy(m, playerId, armyId));
-    });
-    return ownView(military, armyId);
+  const military = await commandWorld(ctx, world.id, async (tx, m) => {
+    order(m, ownArmy(m, playerId, armyId));
   });
+  return ownView(military, armyId);
 }
 
 export function ownArmy({ state }: Military, playerId: string, armyId: string): ArmyState {

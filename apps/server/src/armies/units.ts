@@ -1,5 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { armies, buildings, type Transaction, type WorldRow } from '@vanguard/db';
+import { eq } from 'drizzle-orm';
+import { armies, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   addUnits,
   assetName,
@@ -25,17 +25,17 @@ import type {
   TransferArmyUnitsRequest,
   UnitHolder,
 } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { createArmyAccount } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { recordOf, toArmyState, type Military } from '../battles/military';
-import { withMilitary } from '../world/commands';
+import { commandWorld } from '../world/commands';
 import { newNameSeed } from '../battles/seeds';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
-import { inTurn } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { nameOf, ownArmy, ownView, refuseInBattle, requireGarrison } from './orders';
 import { legColumns, loadArmies, type ArmyRecord } from './records';
@@ -67,36 +67,34 @@ export async function createArmy(
   { from, units }: CreateArmyRequest,
 ): Promise<Army> {
   requireUnits(ctx, units);
-  return inTurn(ctx, async (tx) => {
-    let createdId = '';
-    const military = await withMilitary(ctx, tx, world.id, async (m) => {
-      const [source] = await loadHolders(ctx, tx, m, playerId, [from]);
-      if (!source) throw new Error('Source of the units was not loaded');
+  let createdId = '';
+  const military = await commandWorld(ctx, world.id, async (tx, m) => {
+    const [source] = await loadHolders(ctx, tx, m, playerId, [from]);
+    if (!source) throw new Error('Source of the units was not loaded');
 
-      const { maxPerPlayer } = ctx.definitions.config.army;
-      const active = [...m.state.armies.values()].filter((a) => a.ownerId === playerId);
-      if (active.length >= maxPerPlayer) {
-        throw new AppError(
-          409,
-          'ARMY_LIMIT_REACHED',
-          `You can have at most ${maxPerPlayer} armies at once.`,
-        );
-      }
-      const army = await insertArmy(tx, m, playerId, source, unitTotal(units));
-      createdId = army.id;
-      const target: Holder = {
-        accountId: m.records.get(army.id)?.inventoryAccountId ?? '',
-        position: source.position,
-        label: nameOf(m, army),
-        army,
-      };
-      await moveUnits(ctx, tx, m, playerId, 'ARMY_DEPLOYED', source, target, units);
-      if (source.army && unitTotal(source.army.units) === 0) {
-        throw new AppError(409, 'ARMY_WOULD_BE_EMPTY', 'Leave at least one unit behind.');
-      }
-    });
-    return ownView(military, createdId);
+    const { maxPerPlayer } = ctx.definitions.config.army;
+    const active = [...m.state.armies.values()].filter((a) => a.ownerId === playerId);
+    if (active.length >= maxPerPlayer) {
+      throw new AppError(
+        409,
+        'ARMY_LIMIT_REACHED',
+        `You can have at most ${maxPerPlayer} armies at once.`,
+      );
+    }
+    const army = await insertArmy(tx, m, playerId, source, unitTotal(units));
+    createdId = army.id;
+    const target: Holder = {
+      accountId: m.records.get(army.id)?.inventoryAccountId ?? '',
+      position: source.position,
+      label: nameOf(m, army),
+      army,
+    };
+    await moveUnits(ctx, tx, m, playerId, 'ARMY_DEPLOYED', source, target, units);
+    if (source.army && unitTotal(source.army.units) === 0) {
+      throw new AppError(409, 'ARMY_WOULD_BE_EMPTY', 'Leave at least one unit behind.');
+    }
   });
+  return ownView(military, createdId);
 }
 
 /** Moves units between an army and another army or a garrison beside it. */
@@ -107,21 +105,19 @@ export async function transferArmyUnits(
   { from, to, units }: TransferArmyUnitsRequest,
 ): Promise<void> {
   requireUnits(ctx, units);
-  await inTurn(ctx, (tx) =>
-    withMilitary(ctx, tx, world.id, async (m) => {
-      const [source, target] = await loadHolders(ctx, tx, m, playerId, [from, to]);
-      if (!source || !target) throw new Error('Both sides of the transfer must be loaded');
-      const range = ctx.definitions.config.army.interactionRange;
-      if (distanceBetween(source.position, target.position) > range) {
-        throw new AppError(
-          409,
-          'OUT_OF_RANGE',
-          `They must be within ${range} ${range === 1 ? 'tile' : 'tiles'} of each other.`,
-        );
-      }
-      await moveUnits(ctx, tx, m, playerId, 'ARMY_UNITS_MOVED', source, target, units);
-    }),
-  );
+  await commandWorld(ctx, world.id, async (tx, m) => {
+    const [source, target] = await loadHolders(ctx, tx, m, playerId, [from, to]);
+    if (!source || !target) throw new Error('Both sides of the transfer must be loaded');
+    const range = ctx.definitions.config.army.interactionRange;
+    if (distanceBetween(source.position, target.position) > range) {
+      throw new AppError(
+        409,
+        'OUT_OF_RANGE',
+        `They must be within ${range} ${range === 1 ? 'tile' : 'tiles'} of each other.`,
+      );
+    }
+    await moveUnits(ctx, tx, m, playerId, 'ARMY_UNITS_MOVED', source, target, units);
+  });
 }
 
 function requireUnits(ctx: GameContext, units: AssetAmounts): void {
@@ -145,15 +141,7 @@ async function loadHolders(
   const lockedBuildings =
     buildingIds.length === 0
       ? []
-      : await loadBuildings(
-          tx,
-          and(
-            eq(buildings.worldId, worldId),
-            eq(buildings.ownerPlayerId, playerId),
-            inArray(buildings.id, buildingIds),
-          ),
-          { lock: true },
-        );
+      : await loadBuildings(tx, { worldId, ownerPlayerId: playerId, ids: buildingIds });
 
   const holders = refs.map((ref): Holder => {
     if (ref.type === 'army') {
@@ -219,16 +207,20 @@ export async function insertArmyRow(
   army: Omit<typeof armies.$inferInsert, 'worldId' | 'name' | 'inventoryAccountId'>,
 ): Promise<ArmyRecord> {
   const { records, worldId } = military;
-  const [created] = await tx
-    .insert(armies)
-    .values({
-      ...army,
-      worldId,
-      name: randomName(military, army.ownerPlayerId, size),
-      inventoryAccountId: await createArmyAccount(tx, worldId),
-    })
-    .returning({ id: armies.id });
-  const [record] = created ? await loadArmies(tx, eq(armies.id, created.id)) : [];
+  const [created] = await remember(
+    tx,
+    armies,
+    tx
+      .insert(armies)
+      .values({
+        ...army,
+        worldId,
+        name: randomName(military, army.ownerPlayerId, size),
+        inventoryAccountId: await createArmyAccount(tx, worldId),
+      })
+      .returning(),
+  );
+  const [record] = created ? await loadArmies(tx, { id: created.id }) : [];
   if (!record) throw new Error('New army could not be read back');
   records.set(record.id, record);
   return record;
@@ -256,7 +248,11 @@ export async function setArmyName(
   const record = recordOf(military, armyId);
   if (record.name === name) return;
   record.name = name;
-  await tx.update(armies).set({ name }).where(eq(armies.id, armyId));
+  await remember(
+    tx,
+    armies,
+    tx.update(armies).set({ name }).where(eq(armies.id, armyId)).returning(),
+  );
   military.state.changedArmies.add(armyId);
 }
 

@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import type { OwnedBuilding } from '@vanguard/shared';
+import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
@@ -21,8 +22,8 @@ export async function setDefensive(
   defensive: boolean,
 ): Promise<OwnedBuilding> {
   return runInWorld(ctx, world.id, async (tx, now) => {
-    const mine = and(eq(buildings.id, buildingId), eq(buildings.ownerPlayerId, playerId));
-    const [building] = await loadBuildings(tx, mine, { lock: true });
+    const mine = { id: buildingId, ownerPlayerId: playerId };
+    const [building] = await loadBuildings(tx, mine);
     if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     if (!ctx.definitions.buildings.get(building.buildingType)?.garrison?.defensiveRadius) {
       throw new AppError(
@@ -31,7 +32,11 @@ export async function setDefensive(
         `A ${buildingName(ctx, building).toLowerCase()} has no defensive setting.`,
       );
     }
-    await tx.update(buildings).set({ defensive }).where(eq(buildings.id, building.id));
+    await remember(
+      tx,
+      buildings,
+      tx.update(buildings).set({ defensive }).where(eq(buildings.id, building.id)).returning(),
+    );
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
     const [changed] = await loadOwnedBuildings(ctx, tx, world.id, mine, now);
     if (!changed) throw new Error('Building could not be read back');

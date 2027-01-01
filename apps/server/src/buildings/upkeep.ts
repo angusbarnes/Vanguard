@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import { drawFrom, MINUTE_MS, needName } from '@vanguard/game-engine';
+import { remember } from '../world/memory';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
@@ -25,12 +26,12 @@ export async function payUpkeep(
 ): Promise<void> {
   const { definitions } = ctx;
   const needs = (type: string) => definitions.buildings.get(type)?.upkeep;
-  const standing = await loadBuildings(tx, eq(buildings.worldId, worldId));
+  const standing = await loadBuildings(tx, { worldId });
   const hungry = standing.filter(
     (b) => needs(b.buildingType) && statusAt(b, now) === 'active' && b.damagedAt === null,
   );
   for (const { id } of hungry) {
-    const locked = await loadBuildings(tx, eq(buildings.id, id), { lock: true });
+    const locked = await loadBuildings(tx, { id });
     const [building] = await settleBuildings(ctx, tx, locked, now);
     const upkeep = building && needs(building.buildingType);
     if (!upkeep) continue;
@@ -67,13 +68,18 @@ export async function payUpkeep(
     });
     if (!goesOn) await closeSurroundings(ctx, tx, building, now);
     const interval = definitions.config.autoCollectionIntervalMinutes * MINUTE_MS;
-    await tx
-      .update(buildings)
-      .set({
-        suppliedFrom: goesOn ? suppliedFrom : new Date(now),
-        suppliedUntil: new Date(now + interval),
-      })
-      .where(eq(buildings.id, id));
+    await remember(
+      tx,
+      buildings,
+      tx
+        .update(buildings)
+        .set({
+          suppliedFrom: goesOn ? suppliedFrom : new Date(now),
+          suppliedUntil: new Date(now + interval),
+        })
+        .where(eq(buildings.id, id))
+        .returning(),
+    );
     const accountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
     if (accountId) {
       const balances = await getBalances(tx, accountId);
