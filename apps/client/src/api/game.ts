@@ -28,7 +28,9 @@ export const fetchTransactions = (cursor?: number) =>
     `/api/assets/transactions${cursor ? `?cursor=${cursor}` : ''}`,
   );
 
-export const fetchOwnBuildings = () => apiRequest<BuildingListResponse>('GET', '/api/buildings');
+/** All of the player's buildings, or only some. */
+export const fetchOwnBuildings = (ids?: readonly string[]) =>
+  apiRequest<BuildingListResponse>('GET', `/api/buildings${ids ? `?ids=${ids.join()}` : ''}`);
 
 export const constructBuilding = (request: ConstructBuildingRequest) =>
   apiRequest<ConstructBuildingResponse>('POST', '/api/buildings', request);

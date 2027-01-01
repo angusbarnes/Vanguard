@@ -48,3 +48,19 @@ export const publishToPlayer = <E extends keyof ServerToClientEvents>(
   event: E,
   payload: RealtimeMessage<E>['payload'],
 ) => publish(db, { room: socketRooms.player(playerId), event, payload });
+
+/** More ids than this would not fit in one message. */
+const IDS_PER_MESSAGE = 150;
+
+/** Tells a player to reload what is in some of their buildings. */
+export async function publishStocks(
+  db: DbExecutor,
+  playerId: string,
+  buildingIds: readonly string[],
+): Promise<void> {
+  for (let i = 0; i < buildingIds.length; i += IDS_PER_MESSAGE) {
+    await publishToPlayer(db, playerId, 'player.stocks.changed', {
+      buildingIds: buildingIds.slice(i, i + IDS_PER_MESSAGE),
+    });
+  }
+}

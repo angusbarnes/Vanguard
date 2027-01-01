@@ -23,6 +23,11 @@ export interface PlayerBuildingChangedPayload {
   buildingId: string;
 }
 
+/** Goods, units, trophies or people went into or out of these buildings. */
+export interface PlayerStocksChangedPayload {
+  buildingIds: string[];
+}
+
 /** Tells the player to reload their research, which also affects production. */
 export interface PlayerResearchChangedPayload {
   researchId: string;
@@ -71,6 +76,11 @@ export interface ServerToClientEvents {
   'player.assets.changed': (payload: PlayerAssetsChangedPayload) => void;
   /** Private: a building's contents or job changed. */
   'player.building.changed': (payload: PlayerBuildingChangedPayload) => void;
+  /**
+   * Private: what is in some buildings changed. The ledger sends it for every
+   * movement, so that nobody has to reload all buildings when something moves.
+   */
+  'player.stocks.changed': (payload: PlayerStocksChangedPayload) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: an offer to or from the player was made or closed. */

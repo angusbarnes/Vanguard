@@ -1,4 +1,4 @@
-import { and, between, eq } from 'drizzle-orm';
+import { and, between, eq, inArray } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import { splitContents } from '@vanguard/game-engine';
 import type {
@@ -48,10 +48,18 @@ export async function listOwnedBuildings(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
+  /** Only these, if given. Those that are gone or belong to somebody else are left out. */
+  ids?: readonly string[],
 ): Promise<BuildingListResponse> {
   const now = await getGameTime(ctx, ctx.db, world.id);
   const [owned, freeConstructions] = await Promise.all([
-    loadOwnedBuildings(ctx, ctx.db, world.id, eq(buildings.ownerPlayerId, playerId), now),
+    loadOwnedBuildings(
+      ctx,
+      ctx.db,
+      world.id,
+      and(eq(buildings.ownerPlayerId, playerId), ids && inArray(buildings.id, [...ids])),
+      now,
+    ),
     listFreeConstructions(ctx, world.id, playerId),
   ]);
   return { buildings: owned, freeConstructions };

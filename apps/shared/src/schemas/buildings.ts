@@ -34,6 +34,17 @@ export const publicBuildingSchema = z.object({
   repairCompletesAt: z.string().nullable(),
 });
 
+/** Most buildings that GET /api/buildings looks up by id at once. */
+export const MAX_BUILDING_IDS = 50;
+/** Query string for GET /api/buildings: `ids=a,b` for some of the player's own, or all of them. */
+export const ownBuildingsQuerySchema = z.object({
+  ids: z
+    .string()
+    .transform((s) => s.split(','))
+    .pipe(z.array(z.string().uuid()).min(1).max(MAX_BUILDING_IDS))
+    .optional(),
+});
+
 export const depositRefSchema = z.object({
   x: z.number().int().nonnegative(),
   y: z.number().int().nonnegative(),

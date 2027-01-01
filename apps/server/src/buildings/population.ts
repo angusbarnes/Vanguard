@@ -23,7 +23,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
 import { suppliesFor } from '../logistics/sources';
-import { publishToPlayer } from '../realtime/publish';
+import { publishStocks, publishToPlayer } from '../realtime/publish';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
@@ -77,8 +77,7 @@ async function feedPlayer(
     damaged: b.damagedAt !== null,
   }));
   const rules = ctx.definitions.config.population;
-  const [first] = houses;
-  if (!first || foodDemand(rules, households) === 0) return;
+  if (houses.length === 0 || foodDemand(rules, households) === 0) return;
 
   const playerAccountId = await findPlayerAccountId(tx, worldId, playerId);
   if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
@@ -107,10 +106,12 @@ async function feedPlayer(
     return wanted - (missing[rules.eats] ?? 0);
   });
   const before = builderCountOf(ctx, owned, now);
+  const changed: string[] = [];
   for (const house of houses) {
     const population = meal.people.get(house.id) ?? house.population;
     if (population === house.population) continue;
     await tx.update(buildings).set({ population }).where(eq(buildings.id, house.id));
+    changed.push(house.id);
     house.population = population; // For the count of builders below.
   }
   if (entries.length > 0) {
@@ -124,7 +125,7 @@ async function feedPlayer(
     });
   }
 
-  await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId: first.id });
+  await publishStocks(tx, playerId, changed);
   if (entries.some((e) => e.accountId === playerAccountId)) {
     const balances = await getBalances(tx, playerAccountId);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });

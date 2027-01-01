@@ -6,6 +6,7 @@ import {
   constructBuildingRequestSchema,
   moveStockRequestSchema,
   nameBuildingRequestSchema,
+  ownBuildingsQuerySchema,
   setCropRequestSchema,
   setDefensiveRequestSchema,
   setLogisticsRequestSchema,
@@ -43,7 +44,8 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
 
   app.get('/api/buildings', async (request): Promise<BuildingListResponse> => {
     const { player } = requireAuth(request);
-    return listOwnedBuildings(ctx, await currentWorld(), player.id);
+    const { ids } = parseInput(ownBuildingsQuerySchema, request.query);
+    return listOwnedBuildings(ctx, await currentWorld(), player.id, ids);
   });
 
   app.post('/api/buildings', async (request, reply) => {

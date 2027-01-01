@@ -5,6 +5,7 @@ import {
   assetInstances,
   assetJournalEntries,
   assetTransactions,
+  buildings,
   type Transaction,
 } from '@vanguard/db';
 import {
@@ -14,6 +15,7 @@ import {
   type JournalEntry,
 } from '@vanguard/game-engine';
 import { AppError } from '../api/errors';
+import { publishStocks } from '../realtime/publish';
 
 /**
  * The asset ledger (spec 9.5). This is the only code that may change a
@@ -97,7 +99,23 @@ export async function postTransaction(tx: Transaction, posting: LedgerPosting): 
 
   await applyBalanceChanges(tx, entries);
   await applyInstanceMoves(tx, entries);
+  await announceStocks(tx, entries);
   return transaction.id;
+}
+
+/** Tells owners which of their buildings something went into or out of. */
+async function announceStocks(tx: Transaction, entries: readonly JournalEntry[]) {
+  const touched = await tx
+    .select({ id: buildings.id, ownerPlayerId: buildings.ownerPlayerId })
+    .from(buildings)
+    .where(inArray(buildings.inventoryAccountId, [...new Set(entries.map((e) => e.accountId))]));
+  for (const [playerId, own] of Map.groupBy(touched, (b) => b.ownerPlayerId)) {
+    await publishStocks(
+      tx,
+      playerId,
+      own.map((b) => b.id),
+    );
+  }
 }
 
 async function applyBalanceChanges(tx: Transaction, entries: readonly JournalEntry[]) {

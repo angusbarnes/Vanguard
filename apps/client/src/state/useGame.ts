@@ -7,7 +7,6 @@ import type {
   BombardmentTarget,
   AssetBalances,
   Battle,
-  BuildingListResponse,
   ClockState,
   ClockTimeline,
   CollectResponse,
@@ -37,11 +36,12 @@ import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
 import * as logisticsApi from '../api/logistics';
 import * as tradeApi from '../api/trades';
-import { fetchTimeline, fetchWorldBuildings } from '../api/world';
+import { fetchTimeline } from '../api/world';
 import { buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
+import { useOwnBuildings, useWorldBuildings } from './ownBuildings';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
 import { usePinnedResources, type PinnedResources } from './usePinnedResources';
 
@@ -155,7 +155,6 @@ const withPrivateOf = (army: Army, known: Army | undefined): Army =>
         target: known.target,
       }
     : army;
-const NO_BUILDINGS: BuildingListResponse = { buildings: [], freeConstructions: [] };
 
 /** Anchors the server's clock reading to this browser's monotonic timer (spec 5.3). */
 const toLocalClock = (state: ClockState): GameClock => ({
@@ -200,9 +199,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [realTimeOffset, setRealTimeOffset] = useState(0);
   const [balances, setBalances] = useState<AssetBalances>({});
-  const [own, setOwn] = useState<BuildingListResponse>(NO_BUILDINGS);
+  const { own, refreshOwn, refreshSome } = useOwnBuildings();
+  const { worldBuildings, refreshWorld, changeWorld } = useWorldBuildings();
   const [research, setResearch] = useState<ResearchResponse | null>(null);
-  const [worldBuildings, setWorldBuildings] = useState<readonly PublicBuilding[]>([]);
   const [armies, setArmies] = useState<readonly Army[]>([]);
   const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
@@ -215,8 +214,6 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [honored, setHonored] = useState<ReadonlySet<string>>(new Set());
   const nextToastId = useRef(0);
   const latestTimeline = useLatest();
-  const latestOwn = useLatest();
-  const latestWorld = useLatest();
   const latestAssets = useLatest();
   const latestResearch = useLatest();
   const latestArmies = useLatest();
@@ -246,16 +243,6 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
 
   // A failed background refresh is not worth interrupting the player for: the
   // connection indicator shows trouble, and reconnecting reloads everything.
-  const refreshOwn = useCallback(
-    () => latestOwn(gameApi.fetchOwnBuildings, setOwn).catch(console.warn),
-    [latestOwn],
-  );
-  const refreshWorld = useCallback(
-    () =>
-      latestWorld(fetchWorldBuildings, (r) => setWorldBuildings(r.buildings)).catch(console.warn),
-    [latestWorld],
-  );
-
   const refreshTimeline = useCallback(
     () => latestTimeline(fetchTimeline, (t) => setTimeline(toTimeline(t))).catch(console.warn),
     [latestTimeline],
@@ -313,6 +300,12 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     // Whenever something changes on the map, there may be news.
   }, [listens, armies, convoys, worldBuildings, latestHeard]);
 
+  /** Reloads one own building, or all if it has an aura: others then work differently (spec 7.6). */
+  const refreshBuilding = (
+    id: string,
+    type = own.buildings.find((b) => b.id === id)?.buildingType,
+  ) => void (type && !buildingDefinition(type)?.auras ? refreshSome([id]) : refreshOwn());
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
     switch (event) {
       case 'session.ready':
@@ -339,10 +332,12 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'player.assets.changed':
         void latestAssets(async () => payload.balances, setBalances);
-        void refreshOwn();
         return;
       case 'player.building.changed':
-        void refreshOwn();
+        refreshBuilding(payload.buildingId);
+        return;
+      case 'player.stocks.changed':
+        void refreshSome(payload.buildingIds);
         return;
       case 'player.research.changed':
         void refreshResearch();
@@ -351,19 +346,20 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'world.building.created':
       case 'world.building.completed':
       case 'world.building.changed':
-        setWorldBuildings((all) => [...all.filter((b) => b.id !== payload.id), payload]);
-        // Also discards any world refresh still in flight, which may predate this event.
-        void refreshWorld();
+        changeWorld({ put: payload });
         if (payload.ownerId === playerId) {
-          void refreshOwn();
-          void refreshResearch(); // It may be a university.
+          refreshBuilding(payload.id, payload.buildingType);
+          if (buildingDefinition(payload.buildingType)?.research) void refreshResearch();
+        } else if (own.buildings.some((b) => b.id === payload.id)) {
+          void refreshOwn(); // It has a new owner.
         }
         return;
       case 'world.building.removed':
-        setWorldBuildings((all) => all.filter((b) => b.id !== payload.buildingId));
-        void refreshWorld();
-        void refreshOwn();
-        void refreshResearch(); // It may have been a university.
+        changeWorld({ remove: payload.buildingId });
+        if (own.buildings.some((b) => b.id === payload.buildingId)) {
+          void refreshOwn();
+          void refreshResearch(); // It may have been a university.
+        }
         return;
       case 'world.army.changed':
         // The public view leaves out what only the owner is told. Keep what is
@@ -383,6 +379,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.convoy.changed':
         void refreshConvoys();
+        // Room is kept at the destination for what is on its way.
+        if (payload.ownerId === playerId && payload.toBuildingId) {
+          void refreshSome([payload.toBuildingId]);
+        }
         return;
       case 'world.convoy.removed':
         setConvoys((all) => all.filter((c) => c.id !== payload.convoyId));
@@ -426,48 +426,50 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
           ? `Collected ${formatAmounts(collected)}.`
           : 'Nothing to collect yet.',
       );
-      void refreshOwn();
     };
     return {
       build: async (request: ConstructBuildingRequest) => {
-        const { balances } = await gameApi.constructBuilding(request);
+        const { balances, building } = await gameApi.constructBuilding(request);
         setBalances(balances);
-        await refreshOwn();
+        await refreshSome([building.id]);
       },
-      collect: async (id: string) => reportCollection(await gameApi.collectFromBuilding(id)),
+      collect: async (id: string) => {
+        reportCollection(await gameApi.collectFromBuilding(id));
+        await refreshSome([id]);
+      },
       collectAll: async (capitalId?: string) =>
         reportCollection(await gameApi.collectFromAll(capitalId)),
       nameBuilding: async (id: string, name: string) => {
         await gameApi.nameBuilding(id, name);
-        await Promise.all([refreshWorld(), refreshOwn()]);
+        await refreshSome([id]);
       },
       repairBuilding: async (id: string) => {
         setBalances((await gameApi.repairBuilding(id)).balances);
-        await Promise.all([refreshWorld(), refreshOwn(), refreshResearch()]);
+        await refreshSome([id]);
       },
       setDefensive: async (id: string, defensive: boolean) => {
         await gameApi.setDefensive(id, defensive);
-        await Promise.all([refreshOwn(), refreshArmies()]);
+        await Promise.all([refreshSome([id]), refreshArmies()]);
       },
       startJob: async (buildingId: string, request: StartJobRequest) => {
         setBalances((await gameApi.startJob(buildingId, request)).balances);
-        await refreshOwn();
+        await refreshSome([buildingId]);
       },
       setRecipe: async (buildingId: string, recipeId: string | null) => {
         setBalances((await gameApi.setRecipe(buildingId, recipeId)).balances);
-        await refreshOwn();
+        await refreshSome([buildingId]);
       },
       setCrop: async (buildingId: string, cropId: string) => {
         await logisticsApi.setCrop(buildingId, cropId);
-        await refreshOwn();
+        await refreshSome([buildingId]);
       },
       setLogistics: async (warehouseId: string, settings: SetLogisticsRequest) => {
         await logisticsApi.setLogistics(warehouseId, settings);
-        await refreshOwn();
+        await refreshSome([warehouseId]);
       },
       moveStock: async (warehouseId: string, request: MoveStockRequest) => {
         setBalances((await logisticsApi.moveStock(warehouseId, request)).balances);
-        await Promise.all([refreshOwn(), refreshTrophies()]);
+        await Promise.all([refreshSome([warehouseId]), refreshTrophies()]);
       },
       sendConvoy: async (request: SendConvoyRequest) => {
         await logisticsApi.sendConvoy(request);
@@ -476,7 +478,6 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       placeOrder: async (request: MarketOrderRequest) => {
         const { coins, balances } = await logisticsApi.placeOrder(request);
         setBalances(balances);
-        await refreshOwn();
         return coins;
       },
       raidConvoy: async (id: string, convoyId: string) => {
@@ -489,7 +490,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       },
       transferUnits: async (buildingId: string, request: TransferUnitsRequest) => {
         await gameApi.transferUnits(buildingId, request);
-        await refreshOwn();
+        await refreshSome([buildingId]);
       },
       startResearch: async (researchId: string) => {
         setBalances((await gameApi.startResearch(researchId)).balances);
@@ -560,7 +561,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   }, [
     notify,
     refreshOwn,
-    refreshWorld,
+    refreshSome,
     refreshResearch,
     refreshArmies,
     refreshConvoys,
