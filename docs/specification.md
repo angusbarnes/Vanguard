@@ -1300,7 +1300,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 | Who needs something | Takes it from |
 |---|---|
 | Construction, repairs, research | *Automatic*: the store that holds the most goods, then the next. Or only the store the player chose |
-| Jobs, houses, guns, armies beside a building | The store that the building draws from, and no other (8.14). Without one: warehouses around the building that are set to supply, the nearest first, then the main inventory |
+| Jobs, houses, guns, armies beside a building | Warehouses around the building that are set to supply, the nearest first, then the main inventory. If a job, house or upkeep has a store to draw from: that one and no other (8.14) |
 | Trade offers and the market | The one store the player chooses |
 | Anything that costs coins | *Automatic*: the fullest account, then the next. Or only the account the player chose (9.8) |
 
@@ -1424,7 +1424,7 @@ The difference between "the rest stays" and "refused" is whether somebody is the
 
 A building can name one store that it **delivers to** and one that it **draws from**. The two are independent. Without them everything works as before (8.3, 8.8).
 
-- **Who can have one.** Delivering: whatever makes goods that are collected. Drawing: whatever uses goods, such as factories, houses and guns that need shells (`canLink`).
+- **Who can have one.** Delivering: whatever makes goods that are collected. Drawing: whatever uses goods, for recipes, people or upkeep, such as factories and houses (`canLink`). Guns cannot: they load in the military simulation, which looks for shells in supplying warehouses and the main inventory (8.8).
 - **Which stores.** The player's own finished storage buildings within 10 tiles (`storeLinkRange`). This is further than any warehouse reaches by itself, because it is a deliberate choice, but still a distance: longer ways are for convoys. A store needs no `collects` or `supplies` of its own, so the fulfillment centre and the recovery centre can be linked.
   - A keep takes no deliveries (8.13). Nothing is drawn from a recovery centre.
   - The main inventory cannot be named. It remains the automatic choice near a capital.

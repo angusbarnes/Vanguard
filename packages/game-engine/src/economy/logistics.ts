@@ -28,8 +28,7 @@ export function canLink(
     ? yieldsGoods(registry, definition)
     : recipesFor(registry, buildingType).length > 0 ||
         definition.upkeep !== undefined ||
-        definition.housing !== undefined ||
-        (definition.guns?.shells ?? 0) > 0;
+        definition.housing !== undefined;
 }
 
 export type LinkRefusal = 'NOT_A_WAREHOUSE' | 'LOOT_ONLY' | 'TO_BE_DESTROYED' | 'STORE_TOO_FAR';
