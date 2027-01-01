@@ -13,6 +13,7 @@ import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import { closeBankAccounts, raidBank } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { loadTrophiesIn } from '../logistics/convoy-records';
+import { forgetStore } from '../logistics/links';
 import { storeLoot } from '../logistics/loot';
 import { publishChange, publishToPlayer } from '../realtime/publish';
 import { voidOffersFor } from '../trade/escrow';
@@ -131,6 +132,7 @@ export async function destroyBuilding(
     });
   });
 
+  await forgetStore(ctx, tx, building, 'was destroyed');
   await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, by.at);
 
   publishChange(tx, 'building', building);

@@ -27,6 +27,8 @@ const TIMER_TYPES = [
   'OFFLINE_COLLECTION',
   // After everything that it could collect.
   'AUTO_COLLECTION',
+  // After that, so that it takes along what was just brought.
+  'CONVOY_SCHEDULE',
   'SERVER_TARIFF',
 ] as const;
 
@@ -48,7 +50,7 @@ interface Waiting {
 
 export interface Timer {
   type: TimerType;
-  /** What it is about: a building, job, research project, offer, player, or the world. */
+  /** What it is about: a building, job, research project, offer, player, convoy schedule, or the world. */
   entityId: string;
   /** The game time it is due, in ms. For one in real time, the game time at that moment. */
   gameTime: number;
@@ -145,6 +147,9 @@ async function waitingIn(ctx: GameContext, db: DbExecutor, worldId: string): Pro
     if (!finalCollectionDone) {
       inReality('OFFLINE_COLLECTION', playerId, since.getTime() + patience);
     }
+  }
+  for (const schedule of memory.schedules.by('world', worldId)) {
+    inGame('CONVOY_SCHEDULE', schedule.id, schedule.nextDepartureAt?.getTime());
   }
   inGame('AUTO_COLLECTION', worldId, world.nextCollectionAt?.getTime());
   inReality('SERVER_TARIFF', worldId, world.nextTariffAt?.getTime());

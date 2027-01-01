@@ -32,7 +32,8 @@ import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { isAtWork } from '../logistics/sources';
-import { loadFreeSpace, loadMainRoom } from '../logistics/space';
+import { processWaste } from '../logistics/recycling';
+import { loadMainRoom, loadStoreRooms } from '../logistics/space';
 import { getRealTimeAt } from '../clock/service';
 import { loadAbsences } from '../realtime/presence';
 import { publishToPlayer } from '../realtime/publish';
@@ -216,6 +217,7 @@ export async function runAutoCollection(
   event: DueEvent,
 ): Promise<void> {
   await collectAutomatically(ctx, tx, event);
+  await processWaste(ctx, tx, event.worldId, event.dueGameTime);
   await payUpkeep(ctx, tx, event.worldId, event.dueGameTime);
   await feedPopulations(ctx, tx, event.worldId, event.dueGameTime);
 }
@@ -232,7 +234,9 @@ export const runOfflineCollection = (ctx: GameContext, tx: Transaction, event: D
  * Automatic collection (spec 8.3): every building close to a warehouse of its
  * owner that collects, or within the collection radius of one of their active
  * capitals, is collected, unless the owner has been away for too long. The
- * nearest warehouse with room comes first. Capitals pay their income (spec 8.6)
+ * nearest warehouse with room comes first. A building that delivers to a store
+ * (spec 8.14) is collected for that one alone, wherever it is: what does not fit, or
+ * comes while the store is damaged, waits in the building. Capitals pay their income (spec 8.6)
  * in any case. Writes at most two ledger transactions per player.
  */
 async function collectAutomatically(
@@ -259,10 +263,17 @@ async function collectAutomatically(
       collectors.filter((w) => w.ownerPlayerId === b.ownerPlayerId),
       b,
     );
+  const linked = new Map(all.map((b) => [b.id, b]));
+  const delivers = (b: BuildingRecord) => {
+    const store = linked.get(b.deliverToId ?? '');
+    return store && isAtWork(store) && store.ownerPlayerId === b.ownerPlayerId ? [store] : [];
+  };
   const isServed = (b: BuildingRecord) =>
     isCollectable(ctx, b, now) &&
     isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, realNow) &&
-    (warehousesFor(b).length > 0 || isServedBy(ctx, b, all, now));
+    (b.deliverToId !== null
+      ? delivers(b).length > 0
+      : warehousesFor(b).length > 0 || isServedBy(ctx, b, all, now));
   const relevant = all.filter((b) => isServed(b) || paysIncome(ctx, b));
   if (relevant.length === 0) return;
 
@@ -276,24 +287,24 @@ async function collectAutomatically(
     // Check again after waiting for the locks: a building may have changed hands.
     const served = owned.filter(isServed);
     if (served.length > 0) {
-      const own = collectors.filter((w) => w.ownerPlayerId === playerId);
-      const space = await loadFreeSpace(ctx.definitions, tx, own);
-      const stores = new Map(
-        own.map((w) => [
-          w.id,
-          {
-            accountId: w.inventoryAccountId,
-            room: { of: 'everything' as const, free: space.get(w.id) ?? 0 },
-          },
+      const own = [
+        ...new Set([
+          ...collectors.filter((w) => w.ownerPlayerId === playerId),
+          ...served.flatMap(delivers),
         ]),
+      ];
+      const rooms = await loadStoreRooms(ctx.definitions, tx, own);
+      const stores = new Map<string, Destination>(
+        own.map((w) => [w.id, { accountId: w.inventoryAccountId, room: rooms.get(w.id)! }]),
       );
+      const into = (list: readonly BuildingRecord[]) => list.flatMap((w) => stores.get(w.id) ?? []);
       await collect(ctx, tx, {
         ...target,
         buildings: served,
-        destinationsOf: (b, main) => [
-          ...warehousesFor(b).flatMap((w) => stores.get(w.id) ?? []),
-          ...(isServedBy(ctx, b, all, now) ? [main] : []),
-        ],
+        destinationsOf: (b, main) =>
+          b.deliverToId !== null
+            ? into(delivers(b))
+            : [...into(warehousesFor(b)), ...(isServedBy(ctx, b, all, now) ? [main] : [])],
         automatic: true,
       });
     }

@@ -12,6 +12,7 @@ import {
   battleParticipants,
   battles,
   buildings,
+  convoySchedules,
   convoys,
   gameClockPoints,
   gameClocks,
@@ -57,6 +58,7 @@ type Mirrored =
   | typeof armies
   | typeof battles
   | typeof battleParticipants
+  | typeof convoySchedules
   | typeof convoys
   | typeof assetAccounts
   | typeof assetBalances
@@ -155,6 +157,11 @@ export class WorldMemory {
     (p: typeof battleParticipants.$inferSelect) => `${p.battleId}:${p.armyId}`,
     { battle: (p) => p.battleId },
   );
+  readonly schedules = this.table((s: typeof convoySchedules.$inferSelect) => s.id, {
+    world: (s) => s.worldId,
+    owner: (s) => s.ownerPlayerId,
+    escort: (s) => s.escortArmyId,
+  });
   readonly convoys = this.table(
     (c: typeof convoys.$inferSelect) => c.id,
     {
@@ -228,6 +235,7 @@ export class WorldMemory {
         [battleParticipants, this.participants],
         [armies, this.armies],
         [tradeOffers, this.offers],
+        [convoySchedules, this.schedules],
         [convoys, this.convoys],
       ] as const
     ).map(([table, rows]) => [table, rows as unknown as MemoryTable<object, string>]),
@@ -388,6 +396,7 @@ export class WorldMemory {
     );
     this.put(playerResearch, await tx.select().from(playerResearch));
     this.put(armies, await tx.select().from(armies).where(eq(armies.status, 'active')));
+    this.put(convoySchedules, await tx.select().from(convoySchedules));
     this.put(convoys, await tx.select().from(convoys).where(eq(convoys.status, 'travelling')));
 
     const victories = tx
@@ -549,6 +558,10 @@ export function memoryOf(db: DbExecutor): WorldMemory {
  */
 export const addRow = <T extends Mirrored>(tx: Transaction, table: T, values: T['$inferInsert']) =>
   memoryOf(tx).add(table, values);
+
+/** Deletes something for good, also from the database. */
+export const deleteRow = (tx: Transaction, table: Mirrored, key: string): void =>
+  memoryOf(tx).erase(table, key);
 
 /**
  * Changes something in the world that is there. Returns the whole row as it is now.

@@ -3,6 +3,7 @@ import {
   drawFrom,
   fullestVaults,
   isMoney,
+  isRecycler,
   isWarehouse,
   needName,
   payingStores,
@@ -28,7 +29,10 @@ async function mainInventory(tx: Transaction, worldId: string, playerId: string)
   return { accountId, holds: await getBalances(tx, accountId) };
 }
 
-/** The finished warehouses of a player, the oldest first. */
+/**
+ * The finished warehouses of a player that things can be paid from, the oldest
+ * first. Not one that destroys what is in it (spec 8.16).
+ */
 export async function loadWarehouses(
   registry: DefinitionRegistry,
   tx: Transaction,
@@ -39,7 +43,12 @@ export async function loadWarehouses(
 ): Promise<BuildingRecord[]> {
   const owned = await loadBuildings(tx, { worldId, ownerPlayerId: playerId });
   return owned
-    .filter((b) => isWarehouse(registry, b.buildingType) && statusAt(b, now) === 'active')
+    .filter(
+      (b) =>
+        isWarehouse(registry, b.buildingType) &&
+        !isRecycler(registry, b.buildingType) &&
+        statusAt(b, now) === 'active',
+    )
     .sort(byAge);
 }
 
@@ -113,8 +122,9 @@ export async function payForOrder(
 }
 
 /**
- * What a building works with: the warehouses around it that are set to supply,
- * the nearest first, and then the main inventory.
+ * What a building works with: the store that it draws from and no other (spec
+ * 8.14), or else the warehouses around it that are set to supply, the nearest
+ * first, and then the main inventory. A damaged store gives nothing.
  */
 export async function suppliesFor(
   registry: DefinitionRegistry,
@@ -125,12 +135,26 @@ export async function suppliesFor(
   needs: Readonly<Needs> = {},
 ): Promise<Source[]> {
   const { worldId, ownerPlayerId } = building;
-  const warehouses = await loadWarehouses(registry, tx, worldId, ownerPlayerId, now);
-  const suppliers = warehouses.filter((w) => w.autoSupply && isAtWork(w));
+  const warehouses = (await loadWarehouses(registry, tx, worldId, ownerPlayerId, now)).filter(
+    isAtWork,
+  );
+  const money = await moneyFor(
+    registry,
+    tx,
+    { worldId, playerId: ownerPlayerId },
+    now,
+    needs,
+    false,
+  );
+  if (building.drawFromId !== null) {
+    const linked = warehouses.filter((w) => w.id === building.drawFromId);
+    return [...(await toSources(tx, linked)), ...money];
+  }
+  const suppliers = warehouses.filter((w) => w.autoSupply);
   return [
     ...(await toSources(tx, warehousesAround(registry, 'supplies', suppliers, building))),
     await mainInventory(tx, worldId, ownerPlayerId),
-    ...(await moneyFor(registry, tx, { worldId, playerId: ownerPlayerId }, now, needs, false)),
+    ...money,
   ];
 }
 

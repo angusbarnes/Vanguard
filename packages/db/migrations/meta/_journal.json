@@ -253,6 +253,13 @@
       "when": 1798799183834,
       "tag": "0035_goods_leave_the_journal",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798841283552,
+      "tag": "0036_storage_and_logistics",
+      "breakpoints": true
     }
   ]
 }

@@ -47,7 +47,7 @@ export interface TestPlayer {
   id: string;
   cookie: string;
   request: (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     payload?: object,
   ) => Promise<LightMyRequestResponse>;

@@ -231,6 +231,8 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
 
   const config = gameConfigSchema.safeParse(set.config);
   if (!config.success) issues.push(`game config is invalid: ${config.error.message}`);
+  const { min, max } = set.config.convoy.scheduleMinutes;
+  if (min > max) issues.push('convoys must be able to leave at least every `scheduleMinutes.max`');
   for (const id of Object.keys(set.config.startingGrant)) {
     if (!resources.has(id)) issues.push(`starting grant references unknown resource "${id}"`);
   }
@@ -283,6 +285,7 @@ function checkAbilities(
   for (const id of Object.keys(b.upkeep ?? {})) {
     if (!isPay(id) && !isKnownTag(id, known.tags)) issues.push(`${where} needs unknown "${id}"`);
   }
+  if (b.recycles && !b.storage) issues.push(`${where} recycles, but has no storage`);
   for (const id of Object.keys(b.recovers?.gives ?? {})) {
     if (!isGood(id)) issues.push(`${where} gives unknown "${id}"`);
   }

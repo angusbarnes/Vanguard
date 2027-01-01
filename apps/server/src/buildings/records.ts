@@ -296,6 +296,9 @@ export function toOwnedBuilding(
     defensive: b.defensive,
     autoCollect: b.autoCollect,
     autoSupply: b.autoSupply,
+    deliverToId: b.deliverToId,
+    drawFromId: b.drawFromId,
+    itemLimits: b.itemLimits,
     freeSpace: state.freeSpace,
     boosts: auraStatSchema.options
       .flatMap((stat) => activeBoosts(state.boosts, stat, now))

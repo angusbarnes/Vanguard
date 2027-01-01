@@ -54,7 +54,7 @@ import { changeOwner, closeAccounts } from '../buildings/ownership';
 import { loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { accountOf, loadStores } from '../logistics/convoys';
-import { loadFreeSpace, loadMainRoom } from '../logistics/space';
+import { loadMainRoom, loadStoreRooms } from '../logistics/space';
 import { requireRoom } from '../logistics/stock';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
@@ -738,8 +738,8 @@ async function requirePartnerRoom(
       'Their main inventory has no room for the payment at the moment.',
     );
   }
-  const free = (await loadFreeSpace(ctx.definitions, tx, [store])).get(store.id) ?? 0;
-  if (countOf(goods) > free) {
+  const room = (await loadStoreRooms(ctx.definitions, tx, [store])).get(store.id)!;
+  if (countOf(goods) > room.free || lacksRoomFor(goods, room)) {
     throw new AppError(
       409,
       'PARTNER_WAREHOUSE_FULL',

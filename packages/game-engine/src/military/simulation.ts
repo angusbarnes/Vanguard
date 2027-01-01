@@ -17,7 +17,14 @@ import {
 } from './combat';
 import { nameBattle, roundLuck } from './fate';
 import { areaOf, comeNear, firstContact, interceptLeg, leavesCircleAt } from './encounters';
-import { considerConvoys, type ConvoyOccurrence, type ConvoyState } from './convoys';
+import {
+  considerConvoys,
+  considerEscorts,
+  goesAlong,
+  setPace,
+  type ConvoyOccurrence,
+  type ConvoyState,
+} from './convoys';
 import { considerFire } from './fire';
 import { recoverLosses, type Recovery } from './recovery';
 import {
@@ -103,6 +110,11 @@ export interface ArmyState {
   convoy: string | null;
   /** Whether it raids every convoy of others that comes close. Stays until it is changed. */
   raiding: boolean;
+  /**
+   * The convoy of its owner that it protects (spec 8.10). Like a target, this
+   * outlives a battle that the army wins: it goes after the convoy afterwards.
+   */
+  escorting: string | null;
 }
 
 /** An army as it is when it comes into being: standing, unhurt, with empty wagons. */
@@ -125,6 +137,7 @@ export const newArmy = (
   safeConduct: null,
   convoy: null,
   raiding: false,
+  escorting: null,
   ...army,
 });
 
@@ -318,7 +331,7 @@ export function changeCourse(
   army: ArmyState,
   now: number,
   order: { leg: MovementLeg } & Partial<
-    Pick<ArmyState, 'pursuing' | 'joining' | 'target' | 'bombard' | 'convoy'>
+    Pick<ArmyState, 'pursuing' | 'joining' | 'target' | 'bombard' | 'convoy' | 'escorting'>
   >,
 ): void {
   partFromAllies(ctx, army, now);
@@ -336,7 +349,12 @@ export function changeCourse(
     if (isMoving(leg, now)) participant.dugIn = false;
     state.changedBattles.add(battle.id);
   }
+  const escorted = army.escorting === null ? undefined : state.convoys.get(army.escorting);
+  const leaves = escorted !== undefined && goesAlong(army, escorted);
   army.leg = leg;
+  army.escorting = null;
+  // The convoy need not wait for this army any more.
+  if (leaves) setPace(ctx, state, escorted, now);
   army.pursuing = order.pursuing ?? null;
   army.joining = order.joining ?? null;
   army.target = order.target ?? null;
@@ -345,6 +363,7 @@ export function changeCourse(
   army.nextBombardAt = null;
   army.safeConduct = null;
   army.convoy = order.convoy ?? null;
+  army.escorting = order.escorting ?? null;
   state.changedArmies.add(army.id);
   adjustPursuers(ctx, state, army, now);
 }
@@ -621,8 +640,8 @@ interface Upcoming {
  * Leaving comes before arriving, and arriving before the round, so newcomers
  * fight in it. Buildings come after armies: units that have just come out fight
  * before they would go back in, and before anyone strikes the building. Convoys
- * come last: an escort is fought before its convoy is raided, and one that has
- * just arrived is safe. A toll is paid before there is a raid.
+ * come last: an escort is fought, or closes up, before its convoy is raided, and
+ * one that has just arrived is safe. A toll is paid before there is a raid.
  */
 export const RANK = {
   leave: 0,
@@ -633,9 +652,10 @@ export const RANK = {
   bombard: 5,
   building: 6,
   deliver: 7,
-  toll: 8,
-  raid: 9,
-  round: 10,
+  escort: 8,
+  toll: 9,
+  raid: 10,
+  round: 11,
 } as const;
 
 /** Offers something that could happen next; the earliest of them does. */
@@ -742,6 +762,7 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
   }
   considerFire(ctx, state, consider);
   considerConvoys(ctx, state, consider);
+  considerEscorts(ctx, state, consider);
   return next;
 }
 
@@ -842,6 +863,7 @@ function enter(
   changeCourse(ctx, state, army, at, {
     leg: standingAt(positionAt(army.leg, at), at),
     target: army.target,
+    escorting: army.escorting,
   });
   army.battleId = battle.id;
   const entry = { side, status: 'fighting' as const, joinedAt: at, leftAt: null, dugIn };
@@ -1307,7 +1329,7 @@ function pursuitLeg(
 }
 
 /** Armies in pursuit follow every change of course. Each adjusts once, even if they chase in a circle. */
-function adjustPursuers(
+export function adjustPursuers(
   ctx: SimulationContext,
   state: MilitaryState,
   target: ArmyState,

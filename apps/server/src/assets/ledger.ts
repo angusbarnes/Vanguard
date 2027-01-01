@@ -43,6 +43,7 @@ export type TransactionType =
   | 'MARKET_SALE'
   | 'MARKET_PURCHASE'
   | 'MARKET_DELIVERY'
+  | 'RECYCLING'
   | 'CONVOY_SENT'
   | 'CONVOY_ARRIVED'
   | 'CONVOY_RAIDED'
@@ -78,6 +79,7 @@ const ROUTINE: ReadonlySet<TransactionType> = new Set([
   'JOB_COMPLETED',
   'INCOME',
   'SUPPLY',
+  'RECYCLING',
 ]);
 
 const isRoutine = ({ type, actorPlayerId }: LedgerPosting) =>

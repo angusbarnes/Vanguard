@@ -61,7 +61,17 @@ export const GAME_CONFIG = {
     capturedShare: 0.5,
   },
   /** Goods on their way (spec 8.10). Cavalry overtakes them, infantry has to cut them off. */
-  convoy: { speed: 6, maxPerPlayer: 10, raidRange: 1, plunderPerUnit: 20, raidPauseMinutes: 30 },
+  convoy: {
+    speed: 6,
+    maxPerPlayer: 10,
+    raidRange: 1,
+    plunderPerUnit: 20,
+    raidPauseMinutes: 30,
+    scheduleMinCapacity: 100_000,
+    scheduleMinutes: { min: 60, max: 30 * 24 * 60 },
+  },
+  /** Twice as far as a warehouse reaches by itself (spec 8.14). */
+  storeLinkRange: 10,
   /** The hours are real ones (spec 5.6). */
   trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
   /** Coins are in accounts, never in stores. Each bank has one more, with its own limit. */

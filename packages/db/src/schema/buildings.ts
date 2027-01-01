@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -12,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { assetAccounts, assetInstances } from './assets';
 import { players } from './players';
@@ -68,6 +70,14 @@ export const buildings = pgTable(
     /** For a warehouse: collects from the buildings around it, and supplies them (spec 8.9). */
     autoCollect: boolean('auto_collect').notNull().default(false),
     autoSupply: boolean('auto_supply').notNull().default(false),
+    /**
+     * The store that all it makes goes to, and the only one that it takes what it
+     * needs from (spec 8.14). Null for what happens around warehouses and capitals.
+     */
+    deliverToId: uuid('deliver_to_id').references((): AnyPgColumn => buildings.id),
+    drawFromId: uuid('draw_from_id').references((): AnyPgColumn => buildings.id),
+    /** For a warehouse: the most it takes of an item. Others are only limited by its size. */
+    itemLimits: jsonb('item_limits').$type<Record<string, number>>().notNull().default({}),
     /** For one with an upkeep: the time that has been paid for without a gap (spec 7.6). */
     suppliedFrom: timestamp('supplied_from', { withTimezone: true }),
     suppliedUntil: timestamp('supplied_until', { withTimezone: true }),

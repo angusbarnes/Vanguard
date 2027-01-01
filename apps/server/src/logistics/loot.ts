@@ -14,7 +14,7 @@ import { byId, loadBuildings, statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishStocks, publishToPlayer } from '../realtime/publish';
 import { describeCargo } from './stock';
-import { loadFreeSpace, loadMainRoom } from './space';
+import { loadMainRoom, loadStoreRooms } from './space';
 
 /** Where goods go that a player has taken from others (spec 8.13). */
 
@@ -62,12 +62,12 @@ export async function storeLoot(
   const keeps = owned
     .filter((b) => isKeep(ctx.definitions, b.buildingType) && statusAt(b, now) === 'active')
     .sort((a, b) => distance(a) - distance(b) || byId(a, b));
-  const space = await loadFreeSpace(ctx.definitions, tx, keeps, arrivingId);
+  const space = await loadStoreRooms(ctx.definitions, tx, keeps, arrivingId);
   const main = await loadMainRoom(ctx.definitions, tx, { worldId, playerId }, arrivingId);
   const { parts, left } = distribute(goods, [
     ...keeps.map((b) => ({
       accountId: b.inventoryAccountId,
-      room: { of: 'everything' as const, free: space.get(b.id) ?? 0 },
+      room: space.get(b.id)!,
     })),
     main,
   ]);

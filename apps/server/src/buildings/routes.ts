@@ -9,6 +9,7 @@ import {
   ownBuildingsQuerySchema,
   setCropRequestSchema,
   setDefensiveRequestSchema,
+  setLinksRequestSchema,
   setLogisticsRequestSchema,
   setRecipeRequestSchema,
   startJobRequestSchema,
@@ -26,6 +27,7 @@ import {
 import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
+import { setLinks } from '../logistics/links';
 import { moveStock, setLogistics } from '../logistics/stock';
 import { getWorldByKey } from '../world/service';
 import { collectFromAllBuildings, collectFromBuilding } from './collection';
@@ -117,6 +119,13 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { id } = parseInput(buildingIdParamsSchema, request.params);
     const input = parseInput(setLogisticsRequestSchema, request.body);
     return { building: await setLogistics(ctx, await currentWorld(), player.id, id, input) };
+  });
+
+  app.post('/api/buildings/:id/links', async (request): Promise<OwnedBuildingResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(buildingIdParamsSchema, request.params);
+    const input = parseInput(setLinksRequestSchema, request.body);
+    return { building: await setLinks(ctx, await currentWorld(), player.id, id, input) };
   });
 
   app.post('/api/buildings/:id/stock', async (request): Promise<BuildingCommandResponse> => {

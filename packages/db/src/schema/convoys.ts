@@ -1,4 +1,16 @@
-import { doublePrecision, index, pgEnum, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { armies } from './armies';
 import { assetAccounts } from './assets';
 import { buildings } from './buildings';
 import { players } from './players';
@@ -15,6 +27,53 @@ export const convoyStatusEnum = pgEnum('convoy_status', ['travelling', 'arrived'
 
 /** Why it was sent: by its owner, as part of a trade, or after a raid. */
 export const convoyKindEnum = pgEnum('convoy_kind', ['transfer', 'trade', 'plunder']);
+
+/** What came of the last time that a schedule was due (spec 8.15). */
+export const scheduleOutcomeEnum = pgEnum('schedule_outcome', [
+  'sent',
+  'on_the_road',
+  'nothing',
+  'no_room',
+  'damaged',
+  'awaiting_escort',
+]);
+
+/** How much of an item goes with each convoy, and how much always stays behind. */
+type ScheduledGoods = Record<string, { amount: number; keep: number }>;
+
+/** Convoys that leave again and again by themselves (spec 8.15, 18.11). */
+export const convoySchedules = pgTable(
+  'convoy_schedules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    ownerPlayerId: uuid('owner_player_id')
+      .notNull()
+      .references(() => players.id),
+    fromBuildingId: uuid('from_building_id')
+      .notNull()
+      .references(() => buildings.id),
+    toBuildingId: uuid('to_building_id')
+      .notNull()
+      .references(() => buildings.id),
+    goods: jsonb('goods').$type<ScheduledGoods>().notNull(),
+    /** Game time from one departure to the next. */
+    intervalMinutes: integer('interval_minutes').notNull(),
+    /** Game time. Null while it is paused. */
+    nextDepartureAt: timestamp('next_departure_at', { withTimezone: true }),
+    /** Goes along every time, and walks back in between. */
+    escortArmyId: uuid('escort_army_id').references(() => armies.id),
+    /** Null until it was due once. */
+    lastOutcome: scheduleOutcomeEnum('last_outcome'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('convoy_schedules_owner_idx').on(t.ownerPlayerId),
+    check('convoy_schedules_interval_positive', sql`${t.intervalMinutes} > 0`),
+  ],
+);
 
 export const convoys = pgTable(
   'convoys',
@@ -48,6 +107,8 @@ export const convoys = pgTable(
     /** The trade it delivers, and the other party of that, who cannot raid it. */
     tradeOfferId: uuid('trade_offer_id').references(() => tradeOffers.id, { onDelete: 'cascade' }),
     safeFromPlayerId: uuid('safe_from_player_id').references(() => players.id),
+    /** The schedule that it was sent by, as long as there is that. */
+    scheduleId: uuid('schedule_id').references(() => convoySchedules.id, { onDelete: 'set null' }),
     /** The players who have had their toll from it (spec 8.11). */
     tolledBy: uuid('tolled_by').array().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -59,3 +120,4 @@ export const convoys = pgTable(
 );
 
 export type ConvoyRow = typeof convoys.$inferSelect;
+export type ConvoyScheduleRow = typeof convoySchedules.$inferSelect;

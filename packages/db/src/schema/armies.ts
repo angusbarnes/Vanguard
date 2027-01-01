@@ -86,11 +86,13 @@ export const armies = pgTable(
       .default(sql`'epoch'`),
     bombard: jsonb('bombard').$type<BombardmentColumn>(),
     nextBombardAt: timestamp('next_bombard_at', { withTimezone: true }),
-    /** While delivering traded units: the other party, whose forces leave it alone. */
     /** The convoy it is sent to raid (spec 8.10). */
     targetConvoyId: uuid('target_convoy_id'),
     /** Whether it raids every convoy of others that comes close. */
     raiding: boolean('raiding').notNull().default(false),
+    /** The convoy of its owner that it protects, and stays with. */
+    escortConvoyId: uuid('escort_convoy_id'),
+    /** While delivering traded units: the other party, whose forces leave it alone. */
     safeConductPlayerId: uuid('safe_conduct_player_id').references(() => players.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

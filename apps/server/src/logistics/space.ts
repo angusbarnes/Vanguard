@@ -7,11 +7,15 @@ import {
   mainRoom,
   type DefinitionRegistry,
   type Destination,
+  type Room,
 } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { findPlayerAccountId, getBalances, getBalancesByAccount } from '../assets/accounts';
 import type { BuildingRecord } from '../buildings/records';
 import { memoryOf } from '../world/memory';
+
+/** How much more a warehouse or museum takes. */
+type StoreRoom = Extract<Room, { of: 'everything' }>;
 
 /**
  * How much more fits into each of these warehouses and museums (spec 8.9, 8.12), by building id.
@@ -24,6 +28,17 @@ export async function loadFreeSpace(
   /** A convoy that is there now, so that no room is kept for it any more. */
   arrivingId?: string,
 ): Promise<Map<string, number>> {
+  const rooms = await loadStoreRooms(registry, db, records, arrivingId);
+  return new Map([...rooms].map(([id, room]) => [id, room.free]));
+}
+
+/** The same, together with the limits that their owners have set for some items. */
+export async function loadStoreRooms(
+  registry: DefinitionRegistry,
+  db: DbExecutor,
+  records: readonly BuildingRecord[],
+  arrivingId?: string,
+): Promise<Map<string, StoreRoom>> {
   const warehouses = records.flatMap((b) => {
     const { storage, exhibits } = registry.buildings.get(b.buildingType) ?? {};
     const capacity = (storage ?? exhibits)?.capacity;
@@ -45,10 +60,15 @@ export async function loadFreeSpace(
     countOf(goods.get(accountId) ?? {}) + instances.by('account', accountId).length;
   return new Map(
     warehouses.map(({ b, capacity }) => {
-      const expected = coming
-        .filter((c) => c.buildingId === b.id)
-        .reduce((sum, c) => sum + held(c.accountId), 0);
-      return [b.id, freeSpace(capacity, held(b.inventoryAccountId), expected)];
+      const accounts = coming.filter((c) => c.buildingId === b.id).map((c) => c.accountId);
+      const expected = accounts.reduce((sum, id) => sum + held(id), 0);
+      const free = freeSpace(capacity, held(b.inventoryAccountId), expected);
+      if (Object.keys(b.itemLimits).length === 0) return [b.id, { of: 'everything', free }];
+      const taken = [b.inventoryAccountId, ...accounts].reduce<AssetBalances>(
+        (sum, id) => addUnits(sum, goods.get(id) ?? {}),
+        {},
+      );
+      return [b.id, { of: 'everything', free, limits: b.itemLimits, taken }];
     }),
   );
 }

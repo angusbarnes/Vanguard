@@ -97,6 +97,11 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   /** For a warehouse: whether it collects from the buildings around it, and supplies them. */
   autoCollect: z.boolean(),
   autoSupply: z.boolean(),
+  /** The store it delivers to, and the one it draws from (spec 8.14). Null without such a link. */
+  deliverToId: z.string().uuid().nullable(),
+  drawFromId: z.string().uuid().nullable(),
+  /** For a warehouse: the most it takes of an item. Those that are not listed have no limit. */
+  itemLimits: z.record(definitionIdSchema, z.number().int().nonnegative()),
   /** For a warehouse: how much more fits, with room kept for what is on its way. Null for others. */
   freeSpace: z.number().int().nonnegative().nullable(),
   boosts: z.array(boostSchema),
@@ -196,6 +201,14 @@ export const ownedBuildingResponseSchema = z.object({ building: ownedBuildingSch
 export const setLogisticsRequestSchema = z.object({
   autoCollect: z.boolean().optional(),
   autoSupply: z.boolean().optional(),
+  /** All limits that there are from now on, by item. */
+  itemLimits: z.record(definitionIdSchema, z.number().int().nonnegative()).optional(),
+});
+
+/** Which stores a building uses. Null removes a link; those that are left out stay as they are. */
+export const setLinksRequestSchema = z.object({
+  deliverToId: z.string().uuid().nullable().optional(),
+  drawFromId: z.string().uuid().nullable().optional(),
 });
 
 /** Goods and trophies, to be moved between stores. */
@@ -225,6 +238,7 @@ export type TransferUnitsResponse = z.infer<typeof transferUnitsResponseSchema>;
 export type NameBuildingResponse = z.infer<typeof nameBuildingResponseSchema>;
 export type OwnedBuildingResponse = z.infer<typeof ownedBuildingResponseSchema>;
 export type SetLogisticsRequest = z.infer<typeof setLogisticsRequestSchema>;
+export type SetLinksRequest = z.infer<typeof setLinksRequestSchema>;
 export type Cargo = z.infer<typeof cargoSchema>;
 export type MoveStockRequest = z.input<typeof moveStockRequestSchema>;
 export type BuildingListResponse = z.infer<typeof buildingListResponseSchema>;

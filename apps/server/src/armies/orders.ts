@@ -2,6 +2,7 @@ import { type Transaction, type WorldRow, type DbExecutor } from '@vanguard/db';
 import {
   changeCourse,
   distanceBetween,
+  escortConvoy,
   gunReach,
   isMoving,
   marchLeg,
@@ -188,7 +189,7 @@ export async function stopArmy(
 ): Promise<Army> {
   return giveOrder(ctx, world, playerId, armyId, (military, army) => {
     const { simulation, state, now } = military;
-    if (!isMoving(army.leg, now) && !army.target && !army.bombard) {
+    if (!isMoving(army.leg, now) && !army.target && !army.bombard && !army.escorting) {
       throw new AppError(409, 'ARMY_NOT_MOVING', `${nameOf(military, army)} has nothing to stop.`);
     }
     changeCourse(simulation, state, army, now, {
@@ -305,6 +306,25 @@ export async function raidConvoy(
   });
 }
 
+/** Sends an army to a convoy of its owner, to stay with it until it arrives (spec 8.10). */
+export async function escortConvoyWith(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  armyId: string,
+  convoyId: string,
+): Promise<Army> {
+  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+    const { simulation, state, now } = military;
+    refuseInBattle(military, army);
+    const convoy = state.convoys.get(convoyId);
+    if (convoy?.ownerId !== playerId) {
+      throw new AppError(404, 'CONVOY_NOT_FOUND', 'You have no such convoy on the road.');
+    }
+    escortConvoy(simulation, state, army, convoy, now);
+  });
+}
+
 /** Whether an army raids every convoy of others that comes close. */
 export async function setRaiding(
   ctx: GameContext,
@@ -364,6 +384,8 @@ export async function announceArrivals(
   for (const id of armyIds) {
     const [army] = await loadArmies(tx, { id });
     if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== at) continue;
+    // It comes and goes with convoys all the time.
+    if (memoryOf(tx).schedules.by('escort', id).length > 0) continue;
     const place = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
     await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
       message: `${army.name} arrived at ${place}.`,

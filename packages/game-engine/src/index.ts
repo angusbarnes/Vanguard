@@ -37,6 +37,8 @@ export * from './military/simulation';
 export * from './military/fire';
 export * from './military/convoys';
 export * from './military/recovery';
+export * from './economy/logistics';
+export * from './economy/recycling';
 export * from './military/sight';
 export * from './buildings/placement';
 export * from './buildings/range';

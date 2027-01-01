@@ -64,6 +64,8 @@ export interface ResearchEffects {
   digInMinutes: number;
   /** How much faster convoys go. */
   convoySpeedPercent: number;
+  /** How many more convoys the player can have. */
+  convoyLimit: number;
   /** Added to the share of soldiers that hospitals save. */
   recoveryPercent: number;
 }
@@ -80,6 +82,7 @@ export function researchEffects(
     supplyCapacityPercent: 0,
     digInMinutes: registry.config.battle.dugIn.minutes,
     convoySpeedPercent: 0,
+    convoyLimit: 0,
     recoveryPercent: 0,
   };
   for (const { researchId, completedAt } of completed) {
@@ -89,6 +92,7 @@ export function researchEffects(
     effects.rangeBonus += research.rangeBonus ?? 0;
     effects.supplyCapacityPercent += research.supplyCapacityPercent ?? 0;
     effects.convoySpeedPercent += research.convoySpeedPercent ?? 0;
+    effects.convoyLimit += research.convoyLimit ?? 0;
     effects.recoveryPercent += research.recoveryPercent ?? 0;
     effects.digInMinutes = Math.min(effects.digInMinutes, research.digInMinutes ?? Infinity);
   }

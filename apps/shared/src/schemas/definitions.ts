@@ -243,6 +243,16 @@ export const buildingDefinitionSchema = z.object({
       message: 'Storage for loot cannot collect from buildings',
     })
     .optional(),
+  /**
+   * It destroys what is stored in it, so many things an hour, and each of them may
+   * earn its owner a coin (spec 8.16). What is in it pays for nothing and supplies nobody.
+   */
+  recycles: z
+    .object({
+      perHour: z.number().int().positive(),
+      coinChancePercent: z.number().min(0).max(100),
+    })
+    .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
   trading: z.boolean().optional(),
   /** The owner can use the commodities market while one of these is finished and undamaged. */
@@ -442,6 +452,8 @@ export const researchDefinitionSchema = z.object({
   digInMinutes: z.number().positive().optional(),
   /** Makes every convoy of the player faster. */
   convoySpeedPercent: z.number().positive().optional(),
+  /** Added to the number of convoys that the player can have. */
+  convoyLimit: z.number().int().positive().optional(),
   /** Added to the share of soldiers that the player's hospitals save. */
   recoveryPercent: z.number().positive().optional(),
 });
@@ -559,7 +571,7 @@ export const gameConfigSchema = z.object({
   convoy: z.object({
     /** Tiles per game hour, whatever it carries. */
     speed: z.number().positive(),
-    /** How many a player can send at once. Trades and plunder do not count. */
+    /** How many a player can have, on the road or on a schedule. Trades and plunder do not count. */
     maxPerPlayer: z.number().int().positive(),
     /** An army raids a convoy from this many tiles away. */
     raidRange: z.number().positive(),
@@ -567,7 +579,16 @@ export const gameConfigSchema = z.object({
     plunderPerUnit: z.number().int().positive(),
     /** Game time after a raid in which neither the convoy nor the plunder can be raided. */
     raidPauseMinutes: z.number().positive(),
+    /** Convoys on a schedule only go between stores of this capacity or more (spec 8.15). */
+    scheduleMinCapacity: z.number().int().positive(),
+    /** Game time from one departure to the next. */
+    scheduleMinutes: z.object({
+      min: z.number().int().positive(),
+      max: z.number().int().positive(),
+    }),
   }),
+  /** How far a building can be from the store that it delivers to or draws from (spec 8.14). */
+  storeLinkRange: z.number().positive(),
   /** Trade offers (spec 10). */
   trade: z.object({
     /** Open offers that one player can have at once. */

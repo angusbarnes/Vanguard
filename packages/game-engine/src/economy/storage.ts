@@ -45,6 +45,10 @@ export const isWarehouse = (registry: DefinitionRegistry, buildingType: string):
 export const isKeep = (registry: DefinitionRegistry, buildingType: string): boolean =>
   registry.buildings.get(buildingType)?.storage?.lootOnly === true;
 
+/** Whether a warehouse is there to get rid of what is in it (spec 8.16). */
+export const isRecycler = (registry: DefinitionRegistry, buildingType: string): boolean =>
+  registry.buildings.get(buildingType)?.recycles !== undefined;
+
 /** What a warehouse can do by itself for the buildings around it. */
 export type StoreService = 'collects' | 'supplies';
 
@@ -84,7 +88,14 @@ export const freeSpace = (capacity: number, held: number, expected: number): num
  * so many of each item, as in the main inventory (spec 8.13).
  */
 export type Room =
-  | { of: 'everything'; free: number }
+  | {
+      of: 'everything';
+      free: number;
+      /** What its owner wants to have of some items at most (spec 8.9). */
+      limits?: Amounts;
+      /** What is there already, or on its way. Needed with limits only. */
+      taken?: Amounts;
+    }
   | {
       of: 'each';
       limit: number;
@@ -101,17 +112,22 @@ export const mainRoom = (registry: DefinitionRegistry, held: Amounts, expected: 
 
 /** How much more there is room for of one item. */
 export const roomFor = (room: Room, assetId: string): number =>
-  Math.max(0, room.of === 'everything' ? room.free : room.limit - (room.taken[assetId] ?? 0));
+  Math.max(
+    0,
+    room.of === 'everything'
+      ? Math.min(room.free, (room.limits?.[assetId] ?? Infinity) - (room.taken?.[assetId] ?? 0))
+      : room.limit - (room.taken[assetId] ?? 0),
+  );
 
 /** The part of some goods that there is room for. */
-export const fitting = (goods: Amounts, room: Room): Record<string, number> =>
-  room.of === 'everything'
-    ? fitInto(goods, room.free)
-    : Object.fromEntries(
-        Object.entries(goods)
-          .map(([id, n]): [string, number] => [id, Math.min(n, roomFor(room, id))])
-          .filter(([, n]) => n > 0),
-      );
+export function fitting(goods: Amounts, room: Room): Record<string, number> {
+  const allowed = Object.fromEntries(
+    Object.entries(goods)
+      .map(([id, n]): [string, number] => [id, Math.min(n, roomFor(room, id))])
+      .filter(([, n]) => n > 0),
+  );
+  return room.of === 'everything' ? fitInto(allowed, room.free) : allowed;
+}
 
 /** The first item that there is not enough room for; null if everything fits. */
 export function lacksRoomFor(goods: Amounts, room: Room): string | null {
@@ -121,7 +137,7 @@ export function lacksRoomFor(goods: Amounts, room: Room): string | null {
 
 const filled = (room: Room, goods: Amounts): Room =>
   room.of === 'everything'
-    ? { ...room, free: room.free - countOf(goods) }
+    ? { ...room, free: room.free - countOf(goods), taken: addUnits(room.taken ?? {}, goods) }
     : { ...room, taken: addUnits(room.taken, goods) };
 
 /** Somewhere that goods can go. */

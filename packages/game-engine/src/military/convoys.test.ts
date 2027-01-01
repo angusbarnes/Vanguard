@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOUR_MS, MINUTE_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { convoyLeg, pursueConvoy, type ConvoyState } from './convoys';
+import { convoyLeg, escortConvoy, goesAlong, pursueConvoy, type ConvoyState } from './convoys';
 import { standingAt } from './movement';
 import {
   advanceMilitary,
+  changeCourse,
   newArmy,
   type BuildingState,
   type MilitaryOccurrence,
@@ -185,5 +186,71 @@ describe('a raid', () => {
     raiders.leg = { ...state.convoys.get('convoy')!.leg };
     const raids = of(advance(DAY), 'convoy_raided').map((o) => o.at);
     expect(raids).toEqual([0, 1, 2].map((n) => n * raidPauseMinutes * MINUTE_MS));
+  });
+});
+
+describe('an escort', () => {
+  const ride = (o: { leg: unknown }) => o.leg;
+  const slowest = [...registry.units.values()].sort((a, b) => a.mobility - b.mobility)[0]!.id;
+
+  it('goes along at the pace of the slower of the two, and is free on arrival', () => {
+    const load = convoy({ iron: 5 });
+    const alone = load.leg.arrivalAt;
+    const guard = army('e', 'alice', 1, { [slowest]: 50 });
+    escortConvoy(ctx, state, guard, load, 0);
+    expect(load.leg.arrivalAt).toBeGreaterThan(alone);
+    expect(ride(guard)).toEqual(ride(load));
+    const { arrivalAt } = load.leg;
+    expect(of(advance(DAY), 'convoy_arrived')).toMatchObject([{ at: arrivalAt }]);
+    expect(guard).toMatchObject({ escorting: null, leg: { destination: { x: 24, y: 0 } } });
+  });
+
+  it('catches up first if it is further away', () => {
+    const load = convoy({ iron: 5 });
+    const guard = army('e', 'alice', 12, { cavalry: 5 }, 3);
+    escortConvoy(ctx, state, guard, load, 0);
+    expect(ride(guard)).not.toEqual(ride(load));
+    while (state.convoys.has('convoy') && state.now < DAY && !goesAlong(guard, load)) {
+      advance(state.now + 10 * MINUTE_MS);
+    }
+    expect(goesAlong(guard, load)).toBe(true);
+  });
+
+  it('fights raiders before they reach the convoy, and then goes after it', () => {
+    const load = convoy({ iron: 50 });
+    const raiders = army('r', 'bob', 12, { cavalry: 3 });
+    raiders.raiding = true;
+    const guard = army('e', 'alice', 0, { cavalry: 200 });
+    escortConvoy(ctx, state, guard, load, 0);
+    const log = advance(DAY);
+    expect(of(log, 'battle_started')).toHaveLength(1);
+    expect(of(log, 'convoy_raided')).toEqual([]);
+    expect(of(log, 'convoy_arrived')).toHaveLength(1);
+    expect(state.armies.has('r')).toBe(false);
+    // It did not stay where it had fought.
+    expect(guard.leg.destination.x).toBeGreaterThan(12);
+  });
+
+  it('lets the convoy go on at its own speed when it gets another order', () => {
+    const load = convoy({ iron: 5 });
+    const alone = load.leg.arrivalAt;
+    const guard = army('e', 'alice', 0, { [slowest]: 50 });
+    escortConvoy(ctx, state, guard, load, 0);
+    expect(load.leg.arrivalAt).toBeGreaterThan(alone);
+    changeCourse(ctx, state, guard, 0, { leg: standingAt({ x: 0, y: 0 }, 0) });
+    expect(guard.escorting).toBeNull();
+    expect(load.leg.arrivalAt).toBe(alone);
+  });
+
+  it('turns with a convoy that has lost its store', () => {
+    const load = convoy({ iron: 5 });
+    const guard = army('e', 'alice', 0, { infantry: 50 });
+    escortConvoy(ctx, state, guard, load, 0);
+    advance(HOUR_MS);
+    state.buildings.delete('home');
+    building('other', 'alice', 0, 'warehouse', 8);
+    advance(HOUR_MS + 1);
+    expect(load.destinationId).toBe('other');
+    expect(ride(guard)).toEqual(ride(load));
   });
 });

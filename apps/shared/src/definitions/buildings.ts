@@ -255,6 +255,19 @@ export const BUILDING_DEFINITIONS = [
     health: 600,
   },
   {
+    id: 'recovery_centre',
+    name: 'Resource Recovery Centre',
+    description:
+      'A tip for up to 1,000,000 goods that nobody needs. It slowly destroys whatever you send there, and now and then finds a coin in it. Trophies are not accepted.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 300, iron: 200 }, durationMinutes: 180, freeFirst: false },
+    production: null,
+    effects: null,
+    storage: { capacity: 1_000_000, collects: false, supplies: false },
+    recycles: { perHour: 1000, coinChancePercent: 10 },
+    health: 200,
+  },
+  {
     id: 'bank',
     name: 'Bank',
     description:

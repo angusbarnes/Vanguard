@@ -76,6 +76,8 @@ export interface ServerToClientEvents {
   'player.bank.changed': (payload: Record<string, never>) => void;
   /** Private: orders take their goods from another store now. */
   'player.store.chosen': (payload: GoodsSourceChoice) => void;
+  /** Private: a convoy schedule was changed, or was due: load them again. */
+  'player.schedules.changed': (payload: Record<string, never>) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: an offer to or from the player was made or closed. */

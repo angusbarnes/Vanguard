@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  convoyScheduleParamsSchema,
+  convoyScheduleRequestSchema,
   goodsSourceChoiceSchema,
   sendConvoyRequestSchema,
   type ConvoyListResponse,
   type ConvoyResponse,
+  type ConvoyScheduleResponse,
   type GoodsSourceChoice,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -12,6 +15,7 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { listConvoys, sendConvoy } from './convoys';
 import { chooseGoodsSource } from './paying';
+import { deleteSchedule, saveSchedule } from './schedules';
 
 /** Convoys, and which store pays (spec 20.10). What concerns one warehouse is with the buildings. */
 export async function logisticsRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
@@ -19,7 +23,7 @@ export async function logisticsRoutes(app: FastifyInstance, ctx: AppContext): Pr
 
   app.get('/api/convoys', async (request): Promise<ConvoyListResponse> => {
     const { player } = requireAuth(request);
-    return { convoys: await listConvoys(ctx, await currentWorld(), player.id) };
+    return listConvoys(ctx, await currentWorld(), player.id);
   });
 
   app.post('/api/convoys', async (request, reply) => {
@@ -29,6 +33,29 @@ export async function logisticsRoutes(app: FastifyInstance, ctx: AppContext): Pr
       convoy: await sendConvoy(ctx, await currentWorld(), player.id, input),
     };
     return reply.status(201).send(body);
+  });
+
+  app.post('/api/convoys/schedules', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const input = parseInput(convoyScheduleRequestSchema, request.body);
+    const body: ConvoyScheduleResponse = {
+      schedule: await saveSchedule(ctx, await currentWorld(), player.id, null, input),
+    };
+    return reply.status(201).send(body);
+  });
+
+  app.put('/api/convoys/schedules/:id', async (request): Promise<ConvoyScheduleResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(convoyScheduleParamsSchema, request.params);
+    const input = parseInput(convoyScheduleRequestSchema, request.body);
+    return { schedule: await saveSchedule(ctx, await currentWorld(), player.id, id, input) };
+  });
+
+  app.delete('/api/convoys/schedules/:id', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(convoyScheduleParamsSchema, request.params);
+    await deleteSchedule(ctx, await currentWorld(), player.id, id);
+    return reply.status(204).send();
   });
 
   app.put('/api/stores/paying', async (request): Promise<GoodsSourceChoice> => {

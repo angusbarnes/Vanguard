@@ -8,10 +8,12 @@ import {
 import {
   convoyLeg,
   countOf,
+  escortConvoy,
   instanceTransferEntries,
   isKeep,
   isWarehouse,
   transferEntries,
+  type ArmyState,
   type ConvoyOccurrence,
   type ConvoyState,
   type JournalEntry,
@@ -33,6 +35,7 @@ import { byId, loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishChange, publishStocks, publishToPlayer } from '../realtime/publish';
 import { noRoomFor, storeLoot, type StoredLoot } from './loot';
+import { recallEscort } from './escorts';
 import { describeCargo } from './stock';
 
 /** Convoys in the database, and what the simulation does with them (spec 8.10). */
@@ -125,6 +128,7 @@ export function toConvoy(
     size: countOf(state.goods) + state.trophies,
     kind: trophies && record.kind,
     toBuildingId: trophies && state.destinationId,
+    scheduleId: trophies && record.scheduleId,
     goods: trophies && state.goods,
     trophies:
       trophies &&
@@ -147,6 +151,10 @@ export interface NewConvoy {
   trophies: number;
   tradeOfferId?: string;
   safeFrom?: string;
+  /** The schedule that it leaves by. */
+  scheduleId?: string;
+  /** An army that stands at the store, and goes along. */
+  escort?: ArmyState;
 }
 
 /**
@@ -175,10 +183,12 @@ export async function launchConvoy(
   const record = await insertConvoy(tx, worldId, created, {
     kind: convoy.kind,
     tradeOfferId: convoy.tradeOfferId ?? null,
+    scheduleId: convoy.scheduleId ?? null,
   });
   convoyRecords.set(id, record);
   state.convoys.set(id, created);
   state.changedConvoys.add(id);
+  if (convoy.escort) escortConvoy(simulation, state, convoy.escort, created, now);
   return record;
 }
 
@@ -186,7 +196,7 @@ async function insertConvoy(
   tx: Transaction,
   worldId: string,
   state: ConvoyState,
-  about: Pick<ConvoyRow, 'kind' | 'tradeOfferId'>,
+  about: Pick<ConvoyRow, 'kind' | 'tradeOfferId' | 'scheduleId'>,
 ): Promise<ConvoyRecord> {
   addRow(tx, convoys, {
     ...about,
@@ -333,6 +343,12 @@ export async function recordConvoy(
           buildingId: event.buildingId,
         });
       }
+      if (record.scheduleId) {
+        // It comes again and again, so nobody has to be told.
+        const schedule = memoryOf(tx).schedules.get(record.scheduleId);
+        if (schedule) recallEscort(tx, military, schedule);
+        return;
+      }
       await notify(
         owner,
         `A convoy arrived at ${where}${load && `: ${load}`}.${loot ? noRoomFor(ctx, loot.lost) : ''}`,
@@ -347,6 +363,7 @@ export async function recordConvoy(
         const plunder = await insertConvoy(tx, worldId, event.plunder, {
           kind: 'plunder',
           tradeOfferId: null,
+          scheduleId: null,
         });
         convoyRecords.set(plunder.id, plunder);
         entries = transferEntries(

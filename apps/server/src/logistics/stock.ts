@@ -5,6 +5,7 @@ import {
   countOf,
   instanceTransferEntries,
   isKeep,
+  isRecycler,
   isWarehouse,
   lacksRoomFor,
   roomFor,
@@ -36,7 +37,7 @@ import {
 } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
-import { loadFreeSpace, loadMainRoom } from './space';
+import { loadMainRoom, loadStoreRooms } from './space';
 
 /** What players do with their warehouses (spec 8.9). */
 
@@ -74,13 +75,16 @@ async function requireStoreFor(
   return building;
 }
 
-/** Whether a warehouse collects from, or supplies, the buildings around it. */
+/**
+ * Whether a warehouse collects from, or supplies, the buildings around it, and how
+ * much it takes of each item. What is there above a new limit stays.
+ */
 export async function setLogistics(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
   buildingId: string,
-  { autoCollect, autoSupply }: SetLogisticsRequest,
+  { autoCollect, autoSupply, itemLimits }: SetLogisticsRequest,
 ): Promise<OwnedBuilding> {
   return runInWorld(ctx, world.id, async (tx, now) => {
     const building = await requireWarehouse(ctx, tx, playerId, buildingId);
@@ -91,9 +95,19 @@ export async function setLogistics(
     };
     if (autoCollect) refuse('collects', 'collect');
     if (autoSupply) refuse('supplies', 'supply');
+    for (const id of Object.keys(itemLimits ?? {})) {
+      if (!ctx.definitions.resources.has(id) && !ctx.definitions.items.has(id)) {
+        throw new AppError(400, 'UNKNOWN_ASSET', `"${id}" is not a resource or item.`);
+      }
+    }
+    if (itemLimits && isKeep(ctx.definitions, building.buildingType)) {
+      const name = buildingName(ctx, building).toLowerCase();
+      throw new AppError(409, 'LOOT_ONLY', `What comes to a ${name} cannot be limited.`);
+    }
     changeRow(tx, buildings, building.id, {
       autoCollect: autoCollect ?? building.autoCollect,
       autoSupply: autoSupply ?? building.autoSupply,
+      itemLimits: itemLimits ?? building.itemLimits,
     });
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
     const [changed] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
@@ -211,12 +225,28 @@ export async function requireRoom(
       `A ${type.name.toLowerCase()} only takes what was taken from others.`,
     );
   }
-  const free = (await loadFreeSpace(definitions, tx, [store])).get(store.id) ?? 0;
-  if (sizeOf(cargo) > free) {
+  if (isRecycler(definitions, store.buildingType) && cargo.trophyIds.length > 0) {
+    throw new AppError(
+      409,
+      'GOODS_ONLY',
+      `Everything in a ${type.name.toLowerCase()} is destroyed. It takes no trophies.`,
+    );
+  }
+  const room = (await loadStoreRooms(definitions, tx, [store])).get(store.id);
+  const free = room?.free ?? 0;
+  if (!room || sizeOf(cargo) > free) {
     throw new AppError(
       409,
       'WAREHOUSE_FULL',
       `There is only room for ${free.toLocaleString('en')} more.`,
+    );
+  }
+  const over = lacksRoomFor(cargo.goods, room);
+  if (over) {
+    throw new AppError(
+      409,
+      'ITEM_LIMIT_REACHED',
+      `You have set a limit there: only ${roomFor(room, over).toLocaleString('en')} more ${assetName(definitions, over).toLowerCase()}.`,
     );
   }
 }

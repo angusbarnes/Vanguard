@@ -1,7 +1,7 @@
 import { boostAt, boostsFor, isWorking, type AuraSite } from '../buildings/auras';
 import { MINUTE_MS } from '../clock/game-clock';
 import type { DefinitionRegistry } from '../definitions/registry';
-import { countOf, fitInto, isKeep } from '../economy/storage';
+import { countOf, fitInto, isKeep, isRecycler } from '../economy/storage';
 import type { UnitCounts } from './combat';
 import { firstContact, interceptLeg } from './encounters';
 import {
@@ -13,10 +13,12 @@ import {
   type MovementLeg,
 } from './movement';
 import {
+  adjustPursuers,
   changeCourse,
   effectsOf,
   RANK,
   speedOf,
+  THERE,
   wonBeside,
   type ArmyState,
   type BuildingState,
@@ -81,12 +83,18 @@ export const isStore = (
   return building.activeFrom <= at && (!!definition?.storage || !!definition?.effects);
 };
 
-/** Whether goods can be sent to a building. A keep only takes what was looted (spec 8.13). */
+/**
+ * Whether goods can go to a building by themselves. A keep only takes what was
+ * looted (spec 8.13), and what is to be destroyed is for the player to say (spec 8.16).
+ */
 export const takesGoods = (
   ctx: Pick<SimulationContext, 'registry'>,
   building: Pick<BuildingState, 'type' | 'activeFrom'>,
   at: number,
-): boolean => isStore(ctx, building, at) && !isKeep(ctx.registry, building.type);
+): boolean =>
+  isStore(ctx, building, at) &&
+  !isKeep(ctx.registry, building.type) &&
+  !isRecycler(ctx.registry, building.type);
 
 /**
  * The store of a player closest to a point. Plunder goes to the closest keep if
@@ -150,7 +158,7 @@ const siteOf = (b: BuildingState): AuraSite => ({
   y: Math.floor(b.position.y),
 });
 
-/** The way of a convoy of a player. */
+/** The way of a convoy of a player. Armies that go along can only slow it down. */
 export function convoyLeg(
   ctx: SimulationContext,
   state: MilitaryState,
@@ -158,16 +166,130 @@ export function convoyLeg(
   start: MapPoint,
   destination: MapPoint,
   at: number,
+  escorts: readonly ArmyState[] = [],
 ): MovementLeg {
   const own = [...state.buildings.values()].filter((b) => b.ownerId === ownerId).map(siteOf);
   const { convoySpeedPercent } = effectsOf(ctx, state, ownerId, at);
-  const speed = convoySpeed(ctx.registry, own, [start, destination], convoySpeedPercent, at);
+  const speed = Math.min(
+    convoySpeed(ctx.registry, own, [start, destination], convoySpeedPercent, at),
+    ...escorts.map((army) => speedOf(ctx, state, army, at)),
+  );
   return {
     start,
     destination,
     departureAt: at,
     arrivalAt: at + travelTime(distanceBetween(start, destination), speed),
   };
+}
+
+/** Whether an army is with the convoy that it protects: then they have the same way. */
+export const goesAlong = (army: ArmyState, { id, leg }: ConvoyState): boolean =>
+  army.escorting === id &&
+  army.battleId === null &&
+  army.leg.departureAt === leg.departureAt &&
+  army.leg.arrivalAt === leg.arrivalAt &&
+  distanceBetween(army.leg.destination, leg.destination) === 0;
+
+const escortsOf = (state: MilitaryState, convoy: ConvoyState): ArmyState[] =>
+  [...state.armies.values()].filter((army) => goesAlong(army, convoy));
+
+/** Sends a convoy on from where it is, with its escorts. Those who are after it adjust. */
+function setCourse(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  convoy: ConvoyState,
+  destination: MapPoint,
+  escorts: readonly ArmyState[],
+  at: number,
+): void {
+  const position = positionAt(convoy.leg, at);
+  convoy.leg = convoyLeg(ctx, state, convoy.ownerId, position, destination, at, escorts);
+  state.changedConvoys.add(convoy.id);
+  for (const army of state.armies.values()) {
+    if (escorts.includes(army)) army.leg = { ...convoy.leg };
+    else if (army.convoy === convoy.id) army.leg = huntLeg(ctx, state, army, convoy, at);
+    else if (army.escorting === convoy.id && army.battleId === null)
+      army.leg = followLeg(ctx, state, army, convoy, at);
+    else continue;
+    state.changedArmies.add(army.id);
+    adjustPursuers(ctx, state, army, at);
+  }
+}
+
+/** Lets a convoy go as fast as it can with the armies that are with it now. */
+export const setPace = (
+  ctx: SimulationContext,
+  state: MilitaryState,
+  convoy: ConvoyState,
+  at: number,
+): void => setCourse(ctx, state, convoy, convoy.leg.destination, escortsOf(state, convoy), at);
+
+/** Sends an army to a convoy of its owner, to stay with it until it arrives. */
+export function escortConvoy(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  convoy: ConvoyState,
+  now: number,
+): void {
+  changeCourse(ctx, state, army, now, {
+    leg: standingAt(positionAt(army.leg, now), now),
+    escorting: convoy.id,
+  });
+  closeUp(ctx, state, army, convoy, now);
+}
+
+/** An escort that is close to its convoy falls in with it. Any other goes after it. */
+function closeUp(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  convoy: ConvoyState,
+  at: number,
+): void {
+  if (isBeside(ctx, army, convoy, at)) {
+    setCourse(ctx, state, convoy, convoy.leg.destination, [...escortsOf(state, convoy), army], at);
+    return;
+  }
+  army.leg = followLeg(ctx, state, army, convoy, at);
+  state.changedArmies.add(army.id);
+  adjustPursuers(ctx, state, army, at);
+}
+
+const isBeside = (
+  ctx: SimulationContext,
+  army: ArmyState,
+  convoy: ConvoyState,
+  at: number,
+): boolean =>
+  distanceBetween(positionAt(army.leg, at), positionAt(convoy.leg, at)) <=
+  ctx.registry.config.army.interactionRange + THERE;
+
+const followLeg = (
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  convoy: ConvoyState,
+  now: number,
+): MovementLeg =>
+  interceptLeg(positionAt(army.leg, now), speedOf(ctx, state, army, now), convoy.leg, now, now);
+
+/** Offers the moments at which escorts reach their convoys, or set out after them. */
+export function considerEscorts(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  consider: Consider,
+): void {
+  const { interactionRange } = ctx.registry.config.army;
+  for (const army of state.armies.values()) {
+    if (army.escorting === null || army.battleId !== null) continue;
+    const convoy = state.convoys.get(army.escorting);
+    if (!convoy || goesAlong(army, convoy)) continue;
+    const meets = firstContact(army.leg, convoy.leg, interactionRange, state.now);
+    consider(meets ?? army.leg.arrivalAt, RANK.escort, army.id, (at) =>
+      closeUp(ctx, state, army, convoy, at),
+    );
+  }
 }
 
 /** How many goods an army can carry off at once. Decoys carry nothing. */
@@ -305,8 +427,10 @@ function removeConvoy(state: MilitaryState, convoyId: string): void {
   state.convoys.delete(convoyId);
   state.changedConvoys.add(convoyId);
   for (const army of state.armies.values()) {
-    if (army.convoy !== convoyId) continue;
-    army.convoy = null; // It finishes its walk.
+    if (army.convoy !== convoyId && army.escorting !== convoyId) continue;
+    // They finish their walk.
+    if (army.convoy === convoyId) army.convoy = null;
+    if (army.escorting === convoyId) army.escorting = null;
     state.changedArmies.add(army.id);
   }
 }
@@ -326,13 +450,7 @@ function redirect(
     return;
   }
   convoy.destinationId = store.id;
-  convoy.leg = convoyLeg(ctx, state, convoy.ownerId, position, store.position, at);
-  state.changedConvoys.add(convoy.id);
-  for (const army of state.armies.values()) {
-    if (army.convoy !== convoy.id) continue;
-    army.leg = huntLeg(ctx, state, army, convoy, at);
-    state.changedArmies.add(army.id);
-  }
+  setCourse(ctx, state, convoy, store.position, escortsOf(state, convoy), at);
   log.push({ type: 'convoy_redirected', at, convoyId: convoy.id, buildingId: store.id });
 }
 

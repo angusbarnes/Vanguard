@@ -81,6 +81,8 @@ export const armySchema = z.object({
   /** The convoy it is sent to raid, and whether it raids all that come close. */
   raidingConvoyId: z.string().uuid().nullable(),
   raiding: z.boolean().nullable(),
+  /** The convoy of its owner that it protects. */
+  escortingConvoyId: z.string().uuid().nullable(),
 });
 
 export const armyListResponseSchema = z.object({ armies: z.array(armySchema) });

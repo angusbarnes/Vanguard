@@ -10,12 +10,12 @@ import { postTransaction } from './ledger';
 /**
  * SYSTEM accounts: where value enters and leaves the game.
  * - production: source of everything buildings produce, and of the income from capitals
- * - consumption: sink for the food that people eat
+ * - consumption: sink for the food that people eat, and for what is thrown away
  * - construction: sink for construction and repair costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
- * - mint: source and sink of the money that the commodities market pays and takes, sink
- *   for the server tariff
+ * - mint: source and sink of the money that the commodities market pays and takes,
+ *   source of the coins found in waste, sink for the server tariff
  * - merchants: source of the goods that the commodities market gets from elsewhere
  * - battle: sink for units lost in battle and for destroyed buildings with what was lost
  *   in them, source of trophies

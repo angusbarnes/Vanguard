@@ -6,6 +6,7 @@ import { runAutoCollection, runOfflineCollection } from '../buildings/collection
 import { completeConstruction } from '../buildings/construction';
 import { completeJob } from '../buildings/jobs';
 import type { GameContext } from '../context';
+import { runSchedule, skipDeparture } from '../logistics/schedules';
 import { completeResearch } from '../research/service';
 import { expireTrade } from '../trade/service';
 import { withMilitary } from '../world/commands';
@@ -94,6 +95,18 @@ export const timerHandlers: TimerHandlers = {
       const next = nextOccurrence(dueGameTime, collectionInterval(ctx.definitions));
       changeRow(tx, worlds, worldId, { nextCollectionAt: new Date(next) });
     },
+  },
+  CONVOY_SCHEDULE: {
+    handle: async (ctx, tx, { worldId, entityId, dueGameTime }) => {
+      await withMilitary(
+        ctx,
+        tx,
+        worldId,
+        (military) => runSchedule(ctx, tx, military, entityId),
+        dueGameTime,
+      );
+    },
+    moveOn: async (_ctx, tx, { entityId, dueGameTime }) => skipDeparture(tx, entityId, dueGameTime),
   },
   SERVER_TARIFF: {
     handle: inStep((ctx, tx, event) => chargeServerTariff(ctx, tx, event)),

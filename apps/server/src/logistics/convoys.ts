@@ -1,10 +1,11 @@
 import { type Transaction, type WorldRow } from '@vanguard/db';
 import { isStore, isWarehouse, tileCentre } from '@vanguard/game-engine';
-import type { Convoy, sendConvoyRequestSchema } from '@vanguard/shared';
+import type { Convoy, ConvoyListResponse, sendConvoyRequestSchema } from '@vanguard/shared';
 import type { z } from 'zod';
 import { AppError } from '../api/errors';
 import { findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { getGameTime } from '../clock/service';
 import { runInWorld } from '../world/commands';
 import { buildingName } from '../buildings/construction';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
@@ -18,6 +19,8 @@ import {
   loadTrophiesIn,
   toConvoy,
 } from './convoy-records';
+import { requireEscort } from './escorts';
+import { convoyLimit, requireFreeConvoy, schedulesOf, toSchedule } from './schedules';
 import { cargoEntries, requireGoods, requireRoom } from './stock';
 
 /** Sending goods from one store to another (spec 8.10). */
@@ -27,7 +30,7 @@ export async function listConvoys(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
-): Promise<Convoy[]> {
+): Promise<ConvoyListResponse> {
   return readWorld(ctx, async () => {
     const records = (await loadConvoys(ctx.db, { worldId: world.id })).filter(
       (c) => c.ownerPlayerId === playerId,
@@ -37,7 +40,12 @@ export async function listConvoys(
       ctx.db,
       records.map((c) => c.inventoryAccountId),
     );
-    return records.map((c) => toConvoy(c, states.get(c.id)!, trophies));
+    const now = await getGameTime(ctx, ctx.db, world.id);
+    return {
+      convoys: records.map((c) => toConvoy(c, states.get(c.id)!, trophies)),
+      schedules: schedulesOf(ctx.db, world.id, playerId).map(toSchedule),
+      limit: await convoyLimit(ctx, ctx.db, world.id, playerId, now),
+    };
   });
 }
 
@@ -45,7 +53,12 @@ export async function sendConvoy(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
-  { fromBuildingId, toBuildingId, ...cargo }: z.output<typeof sendConvoyRequestSchema>,
+  {
+    fromBuildingId,
+    toBuildingId,
+    escortArmyId,
+    ...cargo
+  }: z.output<typeof sendConvoyRequestSchema>,
 ): Promise<Convoy> {
   requireGoods(ctx.definitions, cargo);
   return runInWorld(ctx, world.id, async (tx, now, military) => {
@@ -62,18 +75,8 @@ export async function sendConvoy(
         'All your capitals share the main inventory. Choose a warehouse.',
       );
     }
-    const { maxPerPlayer } = ctx.definitions.config.convoy;
-    const underWay = [...military.state.convoys.keys()].filter((id) => {
-      const record = military.convoyRecords.get(id);
-      return record?.ownerPlayerId === playerId && record.kind === 'transfer';
-    });
-    if (underWay.length >= maxPerPlayer) {
-      throw new AppError(
-        409,
-        'CONVOY_LIMIT_REACHED',
-        `You can have ${maxPerPlayer} convoys on the road at once.`,
-      );
-    }
+    await requireFreeConvoy(ctx, tx, world.id, playerId, now);
+    const escort = escortArmyId ? requireEscort(military, playerId, escortArmyId, from) : undefined;
     await requireRoom(ctx, tx, { worldId: world.id, playerId }, to, cargo);
 
     const record = await launchConvoy(tx, military, {
@@ -83,6 +86,7 @@ export async function sendConvoy(
       to: { id: to.id, position: centreOf(to) },
       goods: cargo.goods,
       trophies: cargo.trophyIds.length,
+      ...(escort && { escort }),
     });
     await postTransaction(tx, {
       worldId: world.id,
@@ -104,7 +108,7 @@ export async function sendConvoy(
 
 export const centreOf = (b: BuildingRecord) => tileCentre({ x: b.tileX, y: b.tileY });
 
-const placeOf = (ctx: GameContext, b: BuildingRecord) =>
+export const placeOf = (ctx: GameContext, b: BuildingRecord) =>
   `${b.name ?? buildingName(ctx, b)} at (${b.tileX}, ${b.tileY})`;
 
 /** Finished stores of a player, locked, in the order asked for. */

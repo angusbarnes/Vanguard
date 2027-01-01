@@ -3,6 +3,7 @@ import { changeRow } from '../world/memory';
 import { findPlayerAccountId, openBankAccount } from '../assets/accounts';
 import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
+import { forgetStore } from '../logistics/links';
 import { publishChange, publishToPlayer } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { paysIncome, payIncome } from './income';
@@ -67,6 +68,9 @@ export async function changeOwner(
       defensive: false,
       autoCollect: false,
       autoSupply: false,
+      itemLimits: {},
+      deliverToId: null,
+      drawFromId: null,
       continuousRecipeId: null,
     });
   };
@@ -83,6 +87,8 @@ export async function changeOwner(
     await closeBankAccounts(ctx, tx, building, 'sold', now);
     await openBankAccount(tx, worldId, toPlayerId, id);
   }
+
+  await forgetStore(ctx, tx, building, 'belongs to somebody else now');
 
   publishChange(tx, 'building', { ...building, ownerPlayerId: toPlayerId });
   for (const playerId of [fromPlayerId, toPlayerId]) {

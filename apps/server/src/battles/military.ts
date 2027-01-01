@@ -506,6 +506,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       safeConductPlayerId: army.safeConduct,
       targetConvoyId: army.convoy,
       raiding: army.raiding,
+      escortConvoyId: army.escorting,
     };
     changeRow(tx, armies, id, columns);
     Object.assign(record, columns);
@@ -527,6 +528,7 @@ const NO_ORDERS = {
   nextBombardAt: null,
   safeConductPlayerId: null,
   targetConvoyId: null,
+  escortConvoyId: null,
 };
 
 type BattleOccurrence = Extract<MilitaryOccurrence, { battleId: string }>;
@@ -720,6 +722,7 @@ export const toArmyState = ({
   safeConduct: army.safeConductPlayerId,
   convoy: army.targetConvoyId,
   raiding: army.raiding,
+  escorting: army.escortConvoyId,
   leg: legOf(army),
   battleId: army.battleId,
   engageableFrom: army.engageableFrom.getTime(),

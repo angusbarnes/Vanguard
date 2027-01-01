@@ -4,6 +4,7 @@ import {
   bombardArmyRequestSchema,
   buildingOrderRequestSchema,
   createArmyRequestSchema,
+  escortConvoyRequestSchema,
   moveArmyRequestSchema,
   nameArmyRequestSchema,
   pursueArmyRequestSchema,
@@ -23,6 +24,7 @@ import { nameArmy } from './names';
 import {
   attackBuilding,
   bombardArmy,
+  escortConvoyWith,
   listArmies,
   moveArmy,
   pursueArmy,
@@ -114,6 +116,13 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const { id } = parseInput(armyIdParamsSchema, request.params);
     const { convoyId } = parseInput(raidConvoyRequestSchema, request.body);
     return { army: await raidConvoy(ctx, await currentWorld(), player.id, id, convoyId) };
+  });
+
+  app.post('/api/armies/:id/escort', async (request): Promise<ArmyResponse> => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(armyIdParamsSchema, request.params);
+    const { convoyId } = parseInput(escortConvoyRequestSchema, request.body);
+    return { army: await escortConvoyWith(ctx, await currentWorld(), player.id, id, convoyId) };
   });
 
   app.post('/api/armies/:id/raiding', async (request): Promise<ArmyResponse> => {
