@@ -2869,7 +2869,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.8 Economy and building client (Milestone 3)
 
-- **Top bar:** pinned goods, builders and the game clock (17.18). Administrators get speed and pause controls in the player menu until there is an administration interface.
+- **Top bar:** pinned goods, builders and the game clock (17.18). Coins and pinned goods are the full totals, over all accounts and all stores; the tooltip says what is in the account that pays, and in warehouses. Administrators get speed and pause controls in the player menu until there is an administration interface.
 - **Building card:** an own building shows construction progress, or its rate, contents and Collect; a capital collects from everything in range. Another player's building shows only its type, owner and construction progress.
 - **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
@@ -4709,6 +4709,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 17.8 | The top bar counts coins in all accounts and pinned goods in all stores (owner's request). |
 | 2027-01-01 | After M8 | 10.6, 17.16, 18.11, 18.14 (new), 19.3, 20.11, 21, 22.5, 22.6 | Transition plan stage 3: market prices drift by themselves, recover from orders and have charts; spreads per commodity; merchants; admin controls. No outside price service (owner's decision). |
 | 2027-01-01 | After M8 | 5.6, 7.2, 8.1, 8.8, 8.12, 9.8 (new), 10.2, 10.4, 10.6, 16.7, 18.13 (new), 20.4, 20.9, 20.11, 20.13 (new), 21, 22.5, 22.6 (new) | Transition plan stage 2: coins are in accounts and no longer an item; banks hold and lose money; the server tariff; the economy page. |
 | 2027-01-01 | After M8 | 6.7 (new), 17.2, 17.7, 20.2, 21 | Transition plan stage 1: the map in chunks with an overview, three levels of detail, and events that reload one building. |

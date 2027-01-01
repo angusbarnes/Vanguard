@@ -39,7 +39,7 @@ export function Hud({ player }: { player: CurrentPlayer }) {
   );
 }
 
-/** What can be spent. The accounts are behind it. */
+/** All coins, in every account. Which of them can be spent is in the tooltip, and the accounts are behind it. */
 function Coins() {
   const { game } = usePlay();
   const { open } = useUi();
@@ -51,18 +51,17 @@ function Coins() {
     <button
       type="button"
       className={account.frozen ? 'hud-chip frozen' : 'hud-chip'}
-      title={`${account.balance.toLocaleString()} coins in the account that pays (${accountName(account)})${frozen}${
-        all > account.balance ? `, ${all.toLocaleString()} in all` : ''
-      }`}
+      title={`${all.toLocaleString()} coins, of which ${account.balance.toLocaleString()} in the account that pays (${accountName(account)})${frozen}`}
       onClick={() => open('trade', 'bank')}
     >
       <AssetIcon id={COINS} />
       <span className="visually-hidden">Coins{frozen}</span>
-      {formatCompact(account.balance)}
+      {formatCompact(all)}
     </button>
   );
 }
 
+/** All there is of some goods, in every store, as in the Stores section. */
 function Pinned() {
   const { game } = usePlay();
   const { showItem } = useUi();
@@ -71,19 +70,19 @@ function Pinned() {
   return (
     <div className="hud-goods" aria-label="Pinned goods" role="group">
       {ids.map((id) => {
-        const main = game.balances[id] ?? 0;
-        const stored = (game.purse[id] ?? 0) - main;
+        const all = game.purse[id] ?? 0;
+        const stored = all - (game.balances[id] ?? 0);
         return (
           <button
             key={id}
             type="button"
             className="hud-chip"
-            title={`${assetName(id)}: ${main.toLocaleString()}${stored > 0 ? `, and ${stored.toLocaleString()} in warehouses` : ''}`}
+            title={`${assetName(id)}: ${all.toLocaleString()}${stored > 0 ? `, of which ${stored.toLocaleString()} in warehouses` : ''}`}
             onClick={() => showItem(id)}
           >
             <AssetIcon id={id} />
             <span className="visually-hidden">{assetName(id)}</span>
-            {formatCompact(main)}
+            {formatCompact(all)}
           </button>
         );
       })}
