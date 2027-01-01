@@ -1,18 +1,18 @@
 import { and, eq } from 'drizzle-orm';
 import { gameClockPoints, gameClocks, scheduledEvents, type Transaction } from '@vanguard/db';
-import { MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
+import { DAY_MS, MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
 import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
 import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
 import { resumeMilitary } from '../battles/military';
 import { getGameTime } from '../clock/service';
-import { scheduleEvent } from '../scheduler/events';
+import { scheduleEvent, type Due, type ScheduledEventType } from '../scheduler/events';
 import { findWorldByKey } from './service';
 
 /**
  * Creates what a world needs besides its map: a running clock and the SYSTEM
- * accounts. Also starts the repeating auto-collection event. Existing state is
+ * accounts. Also starts the repeating events. Existing state is
  * left alone, so this is safe to repeat.
  */
 export async function initialiseWorldState(
@@ -38,32 +38,37 @@ export async function initialiseWorldState(
   }
   await createSystemAccounts(tx, worldId);
 
+  const gameNow = await getGameTime({ wallClock: { now: () => realNow } }, tx, worldId);
+  const collection = registry.config.autoCollectionIntervalMinutes * MINUTE_MS;
+  await keepRepeating(tx, worldId, 'AUTO_COLLECTION', {
+    gameTime: nextOccurrence(gameNow, collection),
+  });
+  // At midnight UTC, whatever the speed of the game (spec 5.6).
+  await keepRepeating(tx, worldId, 'SERVER_TARIFF', {
+    realTime: nextOccurrence(realNow.getTime(), DAY_MS),
+  });
+}
+
+/** Starts a repeating event of the world, unless one is pending already. */
+async function keepRepeating(
+  tx: Transaction,
+  worldId: string,
+  type: ScheduledEventType,
+  due: Due,
+): Promise<void> {
   const [pending] = await tx
     .select({ id: scheduledEvents.id })
     .from(scheduledEvents)
     .where(
       and(
         eq(scheduledEvents.worldId, worldId),
-        eq(scheduledEvents.eventType, 'AUTO_COLLECTION'),
+        eq(scheduledEvents.eventType, type),
         eq(scheduledEvents.status, 'pending'),
       ),
     )
     .limit(1);
-  if (!pending) {
-    const gameNow = await getGameTime({ wallClock: { now: () => realNow } }, tx, worldId);
-    await scheduleEvent(tx, {
-      worldId,
-      type: 'AUTO_COLLECTION',
-      entityType: 'world',
-      entityId: worldId,
-      due: {
-        gameTime: nextOccurrence(
-          gameNow,
-          registry.config.autoCollectionIntervalMinutes * MINUTE_MS,
-        ),
-      },
-    });
-  }
+  if (pending) return;
+  await scheduleEvent(tx, { worldId, type, entityType: 'world', entityId: worldId, due });
 }
 
 /**

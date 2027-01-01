@@ -64,7 +64,7 @@ export const resourceDefinitionSchema = z.object({
   /** Set for commodities, which the market trades in (spec 10.6). */
   market: z
     .object({
-      /** What the market pays for one while it has none, in `config.market.currency`. */
+      /** What the market pays for one while it has none, in `config.money.currency`. */
       basePrice: z.number().positive(),
       /** The stock at which the price is half way down to its floor. */
       depth: z.number().int().positive(),
@@ -229,6 +229,8 @@ export const buildingDefinitionSchema = z.object({
   trading: z.boolean().optional(),
   /** The owner can use the commodities market while one of these is finished and undamaged. */
   market: z.boolean().optional(),
+  /** Gives its owner another account for money, which can be raided (spec 9.8). */
+  bank: z.object({ limit: z.number().int().positive() }).optional(),
   /** Set for buildings that people live in (spec 7.5). They eat food every game hour. */
   housing: z.object({ capacity: z.number().int().positive() }).optional(),
   health: z.number().int().positive(),
@@ -554,10 +556,18 @@ export const gameConfigSchema = z.object({
     defaultHours: z.number().int().positive(),
     maxHours: z.number().int().positive(),
   }),
+  /** Money and accounts (spec 9.8). */
+  money: z.object({
+    /** The asset that is money. It is kept in accounts, never in a store. */
+    currency: definitionIdSchema,
+    name: z.string().min(1),
+    /** What the account that every player has can hold. It cannot be raided. */
+    defaultLimit: z.number().int().positive(),
+    /** How much of the money in a bank those who destroy it carry off on the way, in percent. */
+    raidPercent: z.number().min(0).max(100),
+  }),
   /** The commodities market (spec 10.6). */
   market: z.object({
-    /** The item that it pays with and is paid in. */
-    currency: definitionIdSchema,
     /** The part of its base price that a commodity never falls below, however much there is. */
     priceFloor: z.number().positive().max(1),
     /**

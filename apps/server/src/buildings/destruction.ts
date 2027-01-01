@@ -9,6 +9,7 @@ import {
 import type { AssetBalances } from '@vanguard/shared';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
+import { closeBankAccounts, raidBank } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { voidOffersFor } from '../trade/escrow';
@@ -69,6 +70,11 @@ export async function destroyBuilding(
   const exhibited = !!ctx.definitions.buildings.get(building.buildingType)?.exhibits;
   const stolen = exhibited && by.loot && trophies.length > 0;
   const trophiesTo = stolen ? destroyerAccountId : ownerAccountId;
+
+  if (by.loot) {
+    await raidBank(ctx, tx, building, { playerId: by.playerId, health: 0, at: by.at });
+  }
+  await closeBankAccounts(ctx, tx, building, 'destroyed', by.at);
 
   await closeSurroundings(ctx, tx, building, by.at);
   const graveyard = await getSystemAccountId(tx, worldId, 'battle');

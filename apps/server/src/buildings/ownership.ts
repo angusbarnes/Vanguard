@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
-import { findPlayerAccountId } from '../assets/accounts';
+import { findPlayerAccountId, openBankAccount } from '../assets/accounts';
+import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
@@ -79,6 +80,11 @@ export async function changeOwner(
     await interruptResearch(ctx, tx, from, now, () => interruptResearch(ctx, tx, to, now, update));
   } else {
     await update();
+  }
+
+  if (ctx.definitions.buildings.get(building.buildingType)?.bank) {
+    await closeBankAccounts(ctx, tx, building, 'sold', now);
+    await openBankAccount(tx, worldId, toPlayerId, id);
   }
 
   const [changed] = await loadBuildings(tx, eq(buildings.id, id));

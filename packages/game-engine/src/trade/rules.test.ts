@@ -40,10 +40,17 @@ describe('the terms of an offer', () => {
 });
 
 it('keeps a building where it is while it is busy', () => {
-  const free = { finished: true, repairing: false, underAttack: false, unitsInEscrow: false };
+  const free = {
+    finished: true,
+    repairing: false,
+    underAttack: false,
+    unitsInEscrow: false,
+    holdsMoney: false,
+  };
   expect(transferRefusal(free)).toBeNull();
   expect(transferRefusal({ ...free, finished: false })?.code).toBe('BUILDING_NOT_READY');
   expect(transferRefusal({ ...free, repairing: true })?.code).toBe('BUILDING_UNDER_REPAIR');
   expect(transferRefusal({ ...free, underAttack: true })?.code).toBe('BUILDING_UNDER_ATTACK');
   expect(transferRefusal({ ...free, unitsInEscrow: true })?.code).toBe('UNITS_IN_ESCROW');
+  expect(transferRefusal({ ...free, holdsMoney: true })?.code).toBe('BANK_NOT_EMPTY');
 });

@@ -5,6 +5,7 @@ import {
   assetInstances,
   assetJournalEntries,
   assetTransactions,
+  bankAccounts,
   buildings,
   type Transaction,
 } from '@vanguard/db';
@@ -15,7 +16,7 @@ import {
   type JournalEntry,
 } from '@vanguard/game-engine';
 import { AppError } from '../api/errors';
-import { publishStocks } from '../realtime/publish';
+import { publishStocks, publishToPlayer } from '../realtime/publish';
 
 /**
  * The asset ledger (spec 9.5). This is the only code that may change a
@@ -55,6 +56,10 @@ export type TransactionType =
   | 'TRADE_ACCEPT'
   | 'TRADE_RETURN'
   | 'INCOME'
+  | 'BANK_TRANSFER'
+  | 'BANK_RAID'
+  | 'BANK_DESTROYED'
+  | 'SERVER_TARIFF'
   | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerPosting {
@@ -103,12 +108,13 @@ export async function postTransaction(tx: Transaction, posting: LedgerPosting): 
   return transaction.id;
 }
 
-/** Tells owners which of their buildings something went into or out of. */
+/** Tells owners which of their buildings something went into or out of, or that their money moved. */
 async function announceStocks(tx: Transaction, entries: readonly JournalEntry[]) {
+  const accountIds = [...new Set(entries.map((e) => e.accountId))];
   const touched = await tx
     .select({ id: buildings.id, ownerPlayerId: buildings.ownerPlayerId })
     .from(buildings)
-    .where(inArray(buildings.inventoryAccountId, [...new Set(entries.map((e) => e.accountId))]));
+    .where(inArray(buildings.inventoryAccountId, accountIds));
   for (const [playerId, own] of Map.groupBy(touched, (b) => b.ownerPlayerId)) {
     await publishStocks(
       tx,
@@ -116,6 +122,12 @@ async function announceStocks(tx: Transaction, entries: readonly JournalEntry[])
       own.map((b) => b.id),
     );
   }
+  const holders = await tx
+    .selectDistinct({ playerId: bankAccounts.playerId })
+    .from(bankAccounts)
+    .where(inArray(bankAccounts.accountId, accountIds));
+  for (const { playerId } of holders)
+    await publishToPlayer(tx, playerId, 'player.bank.changed', {});
 }
 
 async function applyBalanceChanges(tx: Transaction, entries: readonly JournalEntry[]) {

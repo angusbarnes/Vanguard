@@ -119,12 +119,13 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   }
 
   const items = indexById('item', set.items, itemDefinitionSchema, issues);
+  const { currency } = set.config.money;
   const units = indexById('unit', set.units, unitDefinitionSchema, issues);
   const buildings = indexById('building', set.buildings, buildingDefinitionSchema, issues);
   for (const b of buildings.values()) issues.push(...checkBuilding(b, terrain, resources));
   for (const b of buildings.values()) {
     const where = `building "${b.id}"`;
-    issues.push(...checkCost(where, b.construction.cost, { resources, items, units }));
+    issues.push(...checkCost(where, b.construction.cost, { resources, items, units, currency }));
   }
   for (const b of buildings.values()) {
     const required = b.construction.requiresBuilding;
@@ -153,7 +154,7 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     if (t.members.length + t.buildings.length === 0) issues.push(`tag "${t.id}" is on nothing`);
   }
   for (const b of buildings.values()) {
-    issues.push(...checkAbilities(b, { buildings, resources, items, tags }));
+    issues.push(...checkAbilities(b, { buildings, resources, items, tags, currency }));
   }
   for (const u of units.values()) {
     if (u.appearsAs && !units.has(u.appearsAs)) {
@@ -172,6 +173,7 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     ['unit', units.keys()],
     ['building', buildings.keys()],
     ['trophy', trophies.keys()],
+    ['currency', [currency]],
   ] as const) {
     for (const id of ids) {
       const other = kindOf.get(id);
@@ -184,7 +186,7 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   const research = indexById('research', set.research, researchDefinitionSchema, issues);
   for (const r of research.values()) {
     issues.push(...checkResearch(r, research, resources));
-    issues.push(...checkCost(`research "${r.id}"`, r.cost, { resources, items, units }));
+    issues.push(...checkCost(`research "${r.id}"`, r.cost, { resources, items, units, currency }));
   }
   for (const b of buildings.values()) {
     const required = b.construction.requiresResearch;
@@ -230,10 +232,6 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     issues.push(`people cannot eat unknown "${food}"`);
   }
 
-  const { currency } = set.config.market;
-  if (!items.has(currency)) {
-    issues.push(`the market pays with unknown item "${currency}"`);
-  }
   if (issues.length > 0) {
     throw new DefinitionValidationError(issues);
   }
@@ -268,18 +266,21 @@ function checkAbilities(
     resources: ReadonlyMap<string, ResourceDefinition>;
     items: ReadonlyMap<string, ItemDefinition>;
     tags: ReadonlyMap<string, Tag>;
+    currency: string;
   },
 ): string[] {
   const issues: string[] = [];
   const where = `building "${b.id}"`;
   const isGood = (id: string) => known.resources.has(id) || known.items.has(id);
+  const isPay = (id: string) => isGood(id) || id === known.currency;
   for (const id of Object.keys(b.upkeep ?? {})) {
-    if (!isGood(id) && !isKnownTag(id, known.tags)) issues.push(`${where} needs unknown "${id}"`);
+    if (!isPay(id) && !isKnownTag(id, known.tags)) issues.push(`${where} needs unknown "${id}"`);
   }
-  for (const id of [b.recovers?.gives, b.exhibits?.incomePerDayEach].flatMap((a) =>
-    Object.keys(a ?? {}),
-  )) {
+  for (const id of Object.keys(b.recovers?.gives ?? {})) {
     if (!isGood(id)) issues.push(`${where} gives unknown "${id}"`);
+  }
+  for (const id of Object.keys(b.exhibits?.incomePerDayEach ?? {})) {
+    if (!isPay(id)) issues.push(`${where} gives unknown "${id}"`);
   }
   for (const id of (b.auras ?? []).flatMap((a) => a.on ?? [])) {
     const isTarget = id.startsWith('#')
@@ -321,17 +322,19 @@ const checkPatterns = (
   );
 
 /**
- * A price can be any mixture of goods: resources and items, coins included. Not
+ * A price can be any mixture of resources, items and money. Not
  * units, because they are in garrisons and armies and never in the inventory
  * that prices are paid from.
  */
 function checkCost(
   where: string,
   cost: Readonly<Record<string, number>>,
-  known: Record<'resources' | 'items' | 'units', ReadonlyMap<string, unknown>>,
+  known: Record<'resources' | 'items' | 'units', ReadonlyMap<string, unknown>> & {
+    currency: string;
+  },
 ): string[] {
   return Object.keys(cost)
-    .filter((id) => !known.resources.has(id) && !known.items.has(id))
+    .filter((id) => !known.resources.has(id) && !known.items.has(id) && id !== known.currency)
     .map((id) =>
       known.units.has(id)
         ? `${where} cannot cost unit "${id}"`

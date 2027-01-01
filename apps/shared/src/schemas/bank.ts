@@ -1,0 +1,80 @@
+import { z } from 'zod';
+
+/**
+ * Money and accounts API contracts (spec 9.8, 20.12). Everything that costs
+ * money is paid from one account: the one the player chose last.
+ */
+
+export const bankAccountSchema = z.object({
+  id: z.string().uuid(),
+  /** The bank it is in; null for the account that every player has. */
+  building: z
+    .object({
+      id: z.string().uuid(),
+      name: z.string().nullable(),
+      x: z.number().int(),
+      y: z.number().int(),
+    })
+    .nullable(),
+  balance: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  /** The bank is damaged or under attack: nothing goes in or out. */
+  frozen: z.boolean(),
+  /** Whether orders are paid from it, and sales paid into it. */
+  paying: z.boolean(),
+});
+
+export const bankResponseSchema = z.object({
+  /** The paying one first, then the player's own, then the banks, the oldest first. */
+  accounts: z.array(bankAccountSchema),
+  tariff: z.object({
+    /** What the server takes of everything that a player has, each real day. */
+    percent: z.number(),
+    /** Real time. */
+    nextAt: z.string(),
+  }),
+});
+
+export const choosePayingAccountRequestSchema = z.object({ accountId: z.string().uuid() });
+
+export const bankTransferRequestSchema = z.object({
+  fromId: z.string().uuid(),
+  toId: z.string().uuid(),
+  amount: z.number().int().positive().max(1_000_000_000_000),
+});
+
+/** What the admin page shows about money (spec 22.6). */
+export const economyResponseSchema = z.object({
+  /** All coins that players have, offers included. */
+  supply: z.number().int(),
+  players: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      accounts: z.number().int(),
+      inOffers: z.number().int(),
+    }),
+  ),
+  /**
+   * What the market pays for a commodity now, compared to its base price, on
+   * average over all of them. 100 is the base price.
+   */
+  priceIndex: z.number(),
+  /** Real days (UTC), the latest first. */
+  days: z.array(
+    z.object({
+      date: z.string(),
+      created: z.number().int(),
+      destroyed: z.number().int(),
+      /** Of what was destroyed. */
+      tariff: z.number().int(),
+      /** What commodities really went for that day, as in `priceIndex`; null without an order. */
+      priceIndex: z.number().nullable(),
+    }),
+  ),
+});
+
+export type BankAccount = z.infer<typeof bankAccountSchema>;
+export type BankResponse = z.infer<typeof bankResponseSchema>;
+export type BankTransferRequest = z.infer<typeof bankTransferRequestSchema>;
+export type EconomyResponse = z.infer<typeof economyResponseSchema>;

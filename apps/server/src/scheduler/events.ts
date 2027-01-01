@@ -10,7 +10,8 @@ export type ScheduledEventType =
   | 'RESEARCH_COMPLETE'
   | 'ARMY_ARRIVAL'
   | 'MILITARY_UPDATE'
-  | 'TRADE_EXPIRY';
+  | 'TRADE_EXPIRY'
+  | 'SERVER_TARIFF';
 
 /**
  * When an event is due, in ms, on one of the two clocks (spec 5.6). Game time

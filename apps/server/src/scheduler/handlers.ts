@@ -1,7 +1,8 @@
 import type { Transaction } from '@vanguard/db';
-import { MINUTE_MS } from '@vanguard/game-engine';
+import { DAY_MS, MINUTE_MS } from '@vanguard/game-engine';
 import { announceArrival } from '../armies/orders';
 import { withMilitary } from '../battles/military';
+import { chargeServerTariff } from '../bank/service';
 import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection, runOfflineCollection } from '../buildings/collection';
 import { completeJob } from '../buildings/jobs';
@@ -48,6 +49,7 @@ export const eventHandlers: EventHandlers = {
   MANUFACTURING_COMPLETE: { handle: inStep(completeJob) },
   RESEARCH_COMPLETE: { handle: inStep(completeResearch) },
   ARMY_ARRIVAL: { handle: inStep(announceArrival) },
+  SERVER_TARIFF: { handle: inStep(chargeServerTariff), repeatEvery: () => DAY_MS },
   TRADE_EXPIRY: { handle: inStep(expireTrade) },
   // Being in step is all it takes. That finishes repairs, and sets the alarm for what comes next.
   BUILDING_REPAIR_COMPLETE: { handle: inStep(async () => undefined) },

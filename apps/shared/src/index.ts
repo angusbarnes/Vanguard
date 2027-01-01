@@ -26,6 +26,7 @@ export * from './schemas/battles';
 export * from './schemas/convoys';
 export * from './schemas/intelligence';
 export * from './schemas/market';
+export * from './schemas/bank';
 export * from './schemas/settings';
 export * from './schemas/trades';
 export * from './schemas/world';

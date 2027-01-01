@@ -27,6 +27,7 @@ import { worlds } from './world';
 export const assetClassEnum = pgEnum('asset_class', ['fungible', 'unique']);
 export const accountTypeEnum = pgEnum('account_type', [
   'PLAYER',
+  'BANK',
   'BUILDING',
   'ARMY',
   'ESCROW',
@@ -58,7 +59,7 @@ export const assetAccounts = pgTable(
       .notNull()
       .references(() => worlds.id, { onDelete: 'cascade' }),
     accountType: accountTypeEnum('account_type').notNull(),
-    /** PLAYER accounts only. A building's account belongs to whoever owns the building. */
+    /** PLAYER accounts only. Who has a BANK account is in `bank_accounts`. A building's account belongs to whoever owns the building. */
     ownerPlayerId: uuid('owner_player_id').references(() => players.id),
     /** SYSTEM accounts only, e.g. `production`. */
     systemKey: text('system_key'),

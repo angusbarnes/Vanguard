@@ -6,6 +6,7 @@ import { definitionIdSchema } from './definitions';
 export const assetClassSchema = z.enum(['fungible', 'unique']);
 export const accountTypeSchema = z.enum([
   'PLAYER',
+  'BANK',
   'BUILDING',
   'ARMY',
   'ESCROW',

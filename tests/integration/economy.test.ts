@@ -440,7 +440,7 @@ describe('scheduled events', () => {
       .select()
       .from(scheduledEvents)
       .where(eq(scheduledEvents.status, 'pending'));
-    expect(pending.map((e) => e.eventType)).toEqual(['AUTO_COLLECTION']);
+    expect(pending.map((e) => e.eventType).sort()).toEqual(['AUTO_COLLECTION', 'SERVER_TARIFF']);
   });
 });
 

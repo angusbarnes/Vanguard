@@ -11,11 +11,13 @@ import {
 import {
   assetName,
   instanceTransferEntries,
+  isMoney,
   transferEntries,
   type JournalEntry,
 } from '@vanguard/game-engine';
 import { findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { deposit, loadVaults, preferring } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 
@@ -104,6 +106,7 @@ export async function returnOffer(
   const sellerAccountId = await findPlayerAccountId(tx, worldId, sellerPlayerId);
   if (!sellerAccountId) throw new Error(`Seller of offer ${offer.id} has no account`);
 
+  const vaults = await loadVaults(ctx.definitions, tx, worldId, sellerPlayerId, at);
   const store = await goodsHome(tx, offer);
   const goodsAccountId = store?.accountId ?? sellerAccountId;
   const sources = lines.flatMap((l) =>
@@ -129,6 +132,10 @@ export async function returnOffer(
         l.assetDefinitionId,
         l.assetInstanceId,
       );
+    }
+    if (isMoney(ctx.definitions, l.assetDefinitionId)) {
+      const accounts = preferring(vaults, offer.moneyAccountId);
+      return deposit(ctx.definitions, accounts, l.quantity, escrowAccountId, 'exceed');
     }
     // Units go back into the building they were taken from, goods into their store.
     const home = ctx.definitions.units.has(l.assetDefinitionId)

@@ -227,13 +227,14 @@ it('buildings and research can cost resources, goods and coins together', async 
     await adjust({ engines: 3, coins: 100 });
     const started = await alice.request('POST', '/api/research/start', { researchId: project.id });
     expect(started.statusCode).toBe(201);
-    expect(await alice.balances()).toMatchObject({ engines: 1, coins: 50 });
+    expect(await alice.balances()).toMatchObject({ engines: 1 });
+    expect(await alice.coins()).toBe(50);
     const refused = await alice.build(mineAt(3, 0));
     expect([refused.statusCode, error(refused)]).toEqual([409, 'INSUFFICIENT_ASSETS']);
     await adjust({ engines: 1 });
     await alice.mustBuild(mineAt(3, 0));
     const left = await alice.balances();
-    expect([left.engines ?? 0, left.coins ?? 0]).toEqual([0, 0]);
+    expect([left.engines ?? 0, await alice.coins()]).toEqual([0, 0]);
   } finally {
     t.ctx.definitions = definitions;
   }

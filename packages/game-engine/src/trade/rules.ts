@@ -1,3 +1,4 @@
+import { isMoney } from '../assets/definitions';
 import type { DefinitionRegistry } from '../definitions/registry';
 
 /**
@@ -9,7 +10,7 @@ type Amounts = Readonly<Record<string, number>>;
 
 /** One side of an offer, as far as the rules care about it. */
 export interface TradeSide {
-  /** Resources and items, out of one store. */
+  /** Resources and items out of one store, and money out of one account. */
   goods: Amounts;
   /** Units by type. */
   units: Amounts;
@@ -51,7 +52,7 @@ export function checkTradeTerms(
   }
   for (const side of [offered, requested]) {
     for (const id of Object.keys(side.goods)) {
-      if (!registry.resources.has(id) && !registry.items.has(id)) {
+      if (!registry.resources.has(id) && !registry.items.has(id) && !isMoney(registry, id)) {
         fail('UNKNOWN_ASSET', `"${id}" is not a resource or item.`);
       }
     }
@@ -73,6 +74,8 @@ export function transferRefusal(building: {
   underAttack: boolean;
   /** Units taken from it are part of an open offer. */
   unitsInEscrow: boolean;
+  /** There is money in it, which would go with it. */
+  holdsMoney: boolean;
 }): { code: string; message: string } | null {
   if (!building.finished) {
     return { code: 'BUILDING_NOT_READY', message: 'It is still under construction.' };
@@ -87,6 +90,12 @@ export function transferRefusal(building: {
     return {
       code: 'UNITS_IN_ESCROW',
       message: 'Units from it are part of an open offer. Cancel that first.',
+    };
+  }
+  if (building.holdsMoney) {
+    return {
+      code: 'BANK_NOT_EMPTY',
+      message: 'There is money in it. Move that to another account first.',
     };
   }
   return null;

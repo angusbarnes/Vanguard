@@ -40,7 +40,7 @@ export async function payUpkeep(
     const goesOn =
       suppliedFrom !== null && suppliedUntil !== null && suppliedUntil.getTime() >= now;
 
-    const sources = await suppliesFor(definitions, tx, building, now);
+    const sources = await suppliesFor(definitions, tx, building, now, upkeep);
     const [missing] = Object.keys(drawFrom(definitions, upkeep, sources).missing);
     if (missing) {
       if (goesOn) {

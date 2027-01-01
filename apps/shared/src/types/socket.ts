@@ -81,6 +81,8 @@ export interface ServerToClientEvents {
    * movement, so that nobody has to reload all buildings when something moves.
    */
   'player.stocks.changed': (payload: PlayerStocksChangedPayload) => void;
+  /** Private: the player's money moved, or they pay from another account now. */
+  'player.bank.changed': (payload: Record<string, never>) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: an offer to or from the player was made or closed. */
@@ -111,6 +113,8 @@ export interface ServerToClientEvents {
   'world.convoy.removed': (payload: WorldConvoyRemovedPayload) => void;
   /** Somebody sold something to the market, or bought it. */
   'world.market.changed': (payload: MarketListing) => void;
+  /** An administrator changed a setting that prices or accounts depend on. */
+  'world.settings.changed': (payload: Record<string, never>) => void;
   'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
   /** Something that everybody should hear about. */
   'world.announcement': (payload: PlayerNotificationPayload) => void;

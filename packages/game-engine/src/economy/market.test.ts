@@ -3,7 +3,7 @@ import { loadDefaultDefinitions } from '../definitions/defaults';
 import { commoditiesOf, marketPrice, purchaseCost, saleProceeds } from './market';
 
 const registry = loadDefaultDefinitions();
-const terms = { currency: 'coins', priceFloor: 0.1, spread: 0.05 };
+const terms = { priceFloor: 0.1, spread: 0.05 };
 const market = { basePrice: 10, depth: 1000 };
 
 describe('the price', () => {
@@ -50,5 +50,5 @@ it('trades raw goods only, and not in what it pays with', () => {
   const ids = commoditiesOf(registry).map((r) => r.id);
   expect(ids).toContain('gold');
   expect(ids).not.toContain('food');
-  expect(registry.items.has(registry.config.market.currency)).toBe(true);
+  expect(ids).not.toContain(registry.config.money.currency);
 });

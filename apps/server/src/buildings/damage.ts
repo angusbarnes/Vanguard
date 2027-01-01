@@ -17,6 +17,7 @@ import {
   getSystemAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { deposit, loadVaults } from '../bank/accounts';
 import { runInWorld, type Military } from '../battles/military';
 import type { GameContext } from '../context';
 import { payFrom, purseOf } from '../logistics/sources';
@@ -120,10 +121,11 @@ export async function repairBuilding(
       throw new AppError(409, 'UNDER_SIEGE', 'Drive the attackers away first.');
     }
 
+    const cost = repairCost(ctx.definitions, definition, building.health);
     const payment = payFrom(
       ctx.definitions,
-      await purseOf(ctx.definitions, tx, world.id, playerId, now),
-      repairCost(ctx.definitions, definition, building.health),
+      await purseOf(ctx.definitions, tx, world.id, playerId, now, cost),
+      cost,
       await getSystemAccountId(tx, world.id, 'construction'),
     );
     if (payment.length > 0)
@@ -265,11 +267,18 @@ export async function cancelRepair(
   const ownerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
   if (!definition || !ownerAccountId) throw new Error(`Cannot refund repairs of ${building.id}`);
   // Its health is still what it was when they were paid for: every hit ends up here.
-  const refund = transferEntries(
-    await getSystemAccountId(tx, worldId, 'construction'),
-    ownerAccountId,
-    repairCost(ctx.definitions, definition, building.health),
+  const { currency } = ctx.definitions.config.money;
+  const { [currency]: money = 0, ...goods } = repairCost(
+    ctx.definitions,
+    definition,
+    building.health,
   );
+  const construction = await getSystemAccountId(tx, worldId, 'construction');
+  const refund = transferEntries(construction, ownerAccountId, goods);
+  if (money > 0) {
+    const vaults = await loadVaults(ctx.definitions, tx, worldId, ownerPlayerId, at);
+    refund.push(...deposit(ctx.definitions, vaults, money, construction, 'exceed'));
+  }
   if (refund.length > 0)
     await postTransaction(tx, {
       worldId,

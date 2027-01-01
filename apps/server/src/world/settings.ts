@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import { worldSettingChanges, type DbExecutor } from '@vanguard/db';
 import type { DefinitionRegistry } from '@vanguard/game-engine';
 import {
@@ -7,6 +7,7 @@ import {
   type WorldSettings,
 } from '@vanguard/shared';
 import type { GameContext } from '../context';
+import { publishToWorld } from '../realtime/publish';
 
 /**
  * Settings of a world that an admin changes while the game runs (spec 22.5).
@@ -23,11 +24,15 @@ export async function getWorldSettings(
   db: DbExecutor,
   definitions: DefinitionRegistry,
   worldId: string,
+  /** As they were at this moment in real time; as they are now without one. */
+  at?: Date,
 ): Promise<WorldSettings> {
   const changes = await db
     .select({ key: worldSettingChanges.key, value: worldSettingChanges.value })
     .from(worldSettingChanges)
-    .where(eq(worldSettingChanges.worldId, worldId))
+    .where(
+      and(eq(worldSettingChanges.worldId, worldId), at && lte(worldSettingChanges.createdAt, at)),
+    )
     .orderBy(asc(worldSettingChanges.id));
   const settings: Record<string, unknown> = { ...defaultWorldSettings(definitions) };
   const { shape } = worldSettingsSchema;
@@ -56,6 +61,7 @@ export async function updateWorldSettings(
         createdAt: ctx.wallClock.now(),
       })),
     );
+    await publishToWorld(tx, worldId, 'world.settings.changed', {});
     return getWorldSettings(tx, ctx.definitions, worldId);
   });
 }

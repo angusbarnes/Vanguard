@@ -17,7 +17,11 @@ export const marketListingSchema = z.object({
   buyPrice: z.number().nullable(),
 });
 
-export const marketResponseSchema = z.object({ listings: z.array(marketListingSchema) });
+export const marketResponseSchema = z.object({
+  listings: z.array(marketListingSchema),
+  /** How much more it asks than it pays, as a fraction. */
+  spread: z.number(),
+});
 
 export const marketOrderRequestSchema = z.object({
   side: z.enum(['sell', 'buy']),

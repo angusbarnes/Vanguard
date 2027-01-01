@@ -5,6 +5,7 @@ import {
   updateWorldSettingsRequestSchema,
   type AssetBalances,
   type ClockState,
+  type EconomyResponse,
   type WorldSettingsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -13,6 +14,7 @@ import { requireAdmin } from '../authentication/routes';
 import { getClockState, updateClock } from '../clock/service';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
+import { getEconomy } from './economy';
 import { defaultWorldSettings, getWorldSettings, updateWorldSettings } from '../world/settings';
 
 /**
@@ -51,6 +53,11 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const settings = await updateWorldSettings(ctx, id, player.id, input);
     request.log.info({ adminId: player.id, ...input }, 'World settings changed');
     return { settings, defaults: defaultWorldSettings(ctx.definitions) };
+  });
+
+  app.get('/api/admin/economy', async (request): Promise<EconomyResponse> => {
+    requireAdmin(request);
+    return getEconomy(ctx, await currentWorld());
   });
 
   app.post('/api/admin/assets/adjust', async (request): Promise<{ balances: AssetBalances }> => {

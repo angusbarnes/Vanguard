@@ -105,7 +105,7 @@ describe('the market', () => {
     const first = await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 1000 });
     const second = await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 1000 });
     expect(second).toBeLessThan(first);
-    expect((await alice.balances()).coins).toBe(first + second);
+    expect(await alice.coins()).toBe(first + second);
     const { sellPrice, stock } = await listing('iron');
     expect(stock).toBe(2000);
     expect(sellPrice).toBeLessThan(10);
@@ -116,13 +116,14 @@ describe('the market', () => {
     const earned = await mustOrder(bob, { side: 'sell', assetId: 'wood', quantity: 1000 });
     const { iron } = await bob.balances();
     const paid = await mustOrder(bob, { side: 'buy', assetId: 'iron', quantity: 100 });
-    expect(await bob.balances()).toMatchObject({ iron: iron! + 100, coins: earned - paid });
+    expect((await bob.balances()).iron).toBe(iron! + 100);
+    expect(await bob.coins()).toBe(earned - paid);
     expect((await listing('iron')).sellPrice).toBeGreaterThan(sellPrice);
     const all = await order(bob, { side: 'buy', assetId: 'iron', quantity: 1901 });
     expect(code(all)).toBe('MARKET_SOLD_OUT');
   });
 
-  it('trades from and to a warehouse, with the money in the main inventory', async () => {
+  it('trades from and to a warehouse, with the money in an account', async () => {
     await fill(depot, { copper: 99_900 });
     const earned = await mustOrder(alice, {
       side: 'sell',
@@ -134,7 +135,7 @@ describe('the market', () => {
     const buy = { side: 'buy', assetId: 'copper', quantity: 500, warehouseId: depot } as const;
     const paid = await mustOrder(alice, buy);
     expect((await find(alice, depot)).contents).toEqual({ copper: 99_500 });
-    expect((await alice.balances()).coins).toBe(earned - paid);
+    expect(await alice.coins()).toBe(earned - paid);
     await fill(depot, { iron: 400 });
     expect(code(await order(alice, { ...buy, quantity: 101 }))).toBe('WAREHOUSE_FULL');
     expect(code(await order(bob, buy))).toBe('BUILDING_NOT_FOUND');

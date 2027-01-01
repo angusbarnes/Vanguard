@@ -59,8 +59,10 @@ export const GAME_CONFIG = {
   convoy: { speed: 6, maxPerPlayer: 10, raidRange: 1, plunderPerUnit: 20, raidPauseMinutes: 30 },
   /** The hours are real ones (spec 5.6). */
   trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
-  market: { currency: 'coins', priceFloor: 0.1, spread: 0.05 },
-  /** Nothing takes it yet: it comes with the banks (transition plan, stage 2). */
+  /** Coins are in accounts, never in stores. Each bank has one more, with its own limit. */
+  money: { currency: 'coins', name: 'Coins', defaultLimit: 250_000, raidPercent: 50 },
+  market: { priceFloor: 0.1, spread: 0.05 },
+  /** Nothing is taken until an admin decides that there is too much money (spec 9.8). */
   serverTariffPercent: 0,
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },

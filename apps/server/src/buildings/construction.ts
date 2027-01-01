@@ -28,6 +28,7 @@ import {
   ensurePlayerAccount,
   getBalances,
   getSystemAccountId,
+  openBankAccount,
 } from '../assets/accounts';
 import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
@@ -94,7 +95,14 @@ export async function constructBuilding(
             ? []
             : payFrom(
                 ctx.definitions,
-                await purseOf(ctx.definitions, tx, world.id, playerId, now),
+                await purseOf(
+                  ctx.definitions,
+                  tx,
+                  world.id,
+                  playerId,
+                  now,
+                  definition.construction.cost,
+                ),
                 definition.construction.cost,
                 constructionAccountId,
               )),
@@ -123,6 +131,7 @@ export async function constructBuilding(
         constructionCompletesAt: new Date(completesAt),
         lastProductionAt: free ? new Date(now) : null,
       });
+      if (definition.bank) await openBankAccount(tx, world.id, playerId, buildingId);
       if (!free) await scheduleProjectEnd(tx, world.id, buildingId, 'construction', completesAt);
       if (free) await recordFounding(tx, world.id, playerId, definition.id);
 

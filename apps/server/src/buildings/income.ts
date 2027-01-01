@@ -10,6 +10,7 @@ import {
 } from '@vanguard/game-engine';
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { deposit, loadVaults } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { loadTrophiesIn } from '../logistics/convoy-records';
 import { publishToPlayer } from '../realtime/publish';
@@ -25,7 +26,8 @@ export const hasIncome = (ctx: GameContext, b: BuildingRecord) => {
 /**
  * Pays the income of one player's buildings up to `now`, as one ledger
  * transaction. `last_production_at` records until when a building has paid. A
- * museum earns according to the trophies in it now (spec 8.12).
+ * museum earns according to the trophies in it now (spec 8.12). Money that no account
+ * has room for is lost.
  * The buildings must be locked and pass `hasIncome`.
  */
 export async function payIncome(
@@ -43,6 +45,8 @@ export async function payIncome(
   const { worldId, playerId, playerAccountId, now } = input;
   const source = await getSystemAccountId(tx, worldId, 'production');
   const entries: JournalEntry[] = [];
+  const { currency } = ctx.definitions.config.money;
+  let earned = 0;
   const paying: BuildingRecord[] = [];
   const trophies = await loadTrophiesIn(
     tx,
@@ -53,7 +57,7 @@ export async function payIncome(
     if (!definition) continue;
     const start = b.constructionCompletesAt.getTime();
     const shown = trophies.filter((t) => t.accountId === b.inventoryAccountId).length;
-    const income = incomeBetween(
+    const { [currency]: money = 0, ...goods } = incomeBetween(
       addUnits(definition.incomePerDay ?? {}, exhibitIncome(definition, shown)),
       {
         start,
@@ -62,12 +66,17 @@ export async function payIncome(
       },
     );
     // Still owed: the next run counts it. But an empty museum must not be paid for this time later.
-    if (unitTotal(income) === 0 && !definition.exhibits) continue;
+    if (money + unitTotal(goods) === 0 && !definition.exhibits) continue;
     paying.push(b);
-    entries.push(...transferEntries(source, playerAccountId, income));
+    entries.push(...transferEntries(source, playerAccountId, goods));
+    earned += money;
   }
   const [first] = paying;
   if (!first) return;
+  if (earned > 0) {
+    const vaults = await loadVaults(ctx.definitions, tx, worldId, playerId, now);
+    entries.push(...deposit(ctx.definitions, vaults, earned, source, 'lose'));
+  }
 
   await tx
     .update(buildings)

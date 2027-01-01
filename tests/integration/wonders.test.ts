@@ -190,7 +190,7 @@ describe('a museum', () => {
     await place(alice, 'capital', 10, 5);
     const museum = await place(alice, 'museum', 12, 5);
     await pass(24);
-    expect((await alice.balances()).coins ?? 0).toBe(0);
+    expect(await alice.coins()).toBe(0);
     expect(error(await alice.build({ buildingType: 'museum', x: 20, y: 5 }))).toBe('LIMIT_REACHED');
     const depot = await place(alice, 'warehouse', 9, 5);
     const trophyIds = await fill(alice, depot, {}, 3);
@@ -204,7 +204,7 @@ describe('a museum', () => {
     expect((await find(alice, museum)).freeSpace).toBe(27);
     expect((await post(alice, museum, 'name', { name: 'The Tate' })).statusCode).toBe(200);
     await pass(24);
-    expect((await alice.balances()).coins).toBe(120);
+    expect(await alice.coins()).toBe(120);
   });
 
   it('loses its trophies to whoever destroys it', async () => {

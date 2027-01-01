@@ -12,9 +12,11 @@ import type {
   MarketListing,
   MarketOrderRequest,
   MarketOrderResponse,
+  MarketResponse,
   ResourceDefinition,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
+import { deposit, loadVaults, payingVault, payOut } from '../bank/accounts';
 import {
   ensurePlayerAccount,
   findMarketAccountId,
@@ -37,11 +39,14 @@ import { getWorldSettings } from '../world/settings';
  * that it pays, and those that it is paid disappear.
  */
 
-export async function listMarket(ctx: GameContext, world: WorldRow): Promise<MarketListing[]> {
+export async function getMarket(ctx: GameContext, world: WorldRow): Promise<MarketResponse> {
   const accountId = await findMarketAccountId(ctx.db, world.id);
   const stock = accountId ? await getBalances(ctx.db, accountId) : {};
   const terms = await marketTerms(ctx, ctx.db, world.id);
-  return commoditiesOf(ctx.definitions).map((r) => listingOf(terms, r, stock[r.id] ?? 0));
+  return {
+    spread: terms.spread,
+    listings: commoditiesOf(ctx.definitions).map((r) => listingOf(terms, r, stock[r.id] ?? 0)),
+  };
 }
 
 /** The terms of the market, with the spread as the world has it set now. */
@@ -120,7 +125,11 @@ export async function placeOrder(
       if (limit !== undefined && coins > limit) throw priceChanged(coins);
       if (store) await requireSpace(ctx, tx, store, { goods, trophyIds: [] });
     }
-    const money = { [terms.currency]: coins };
+    const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
+    const payment =
+      side === 'sell'
+        ? deposit(ctx.definitions, vaults, coins, mintAccountId, 'refuse')
+        : payOut(ctx.definitions, payingVault(vaults), coins, mintAccountId);
     await postTransaction(tx, {
       worldId: world.id,
       type: side === 'sell' ? 'MARKET_SALE' : 'MARKET_PURCHASE',
@@ -129,14 +138,8 @@ export async function placeOrder(
       gameTime: now,
       entries:
         side === 'sell'
-          ? [
-              ...transferEntries(goodsAccountId, stockAccountId, goods),
-              ...transferEntries(mintAccountId, playerAccountId, money),
-            ]
-          : [
-              ...transferEntries(playerAccountId, mintAccountId, money),
-              ...transferEntries(stockAccountId, goodsAccountId, goods),
-            ],
+          ? [...transferEntries(goodsAccountId, stockAccountId, goods), ...payment]
+          : [...payment, ...transferEntries(stockAccountId, goodsAccountId, goods)],
     });
     const listing = listingOf(terms, commodity, left);
     const balances = await getBalances(tx, playerAccountId);

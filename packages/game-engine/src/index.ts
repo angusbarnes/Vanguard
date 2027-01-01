@@ -18,6 +18,7 @@ export * from './economy/collection';
 export * from './economy/recipes';
 export * from './economy/storage';
 export * from './economy/market';
+export * from './economy/banking';
 export * from './economy/population';
 export * from './economy/exhibits';
 export * from './research/research';

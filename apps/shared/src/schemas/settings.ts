@@ -5,7 +5,7 @@ import { z } from 'zod';
  * from the game configuration; a world stores only what was changed.
  */
 export const worldSettingsSchema = z.object({
-  /** Share of every bank balance that the server takes each real day, in percent. */
+  /** Share of all the coins of each player that the server takes each real day, in percent. */
   serverTariffPercent: z.number().min(0).max(100),
   /** How much more the market asks for something than it pays for it, as a fraction. */
   marketSpread: z.number().min(0).max(1),

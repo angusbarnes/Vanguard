@@ -1,5 +1,11 @@
 import { and, eq, gt, inArray } from 'drizzle-orm';
-import { assetAccounts, assetBalances, type DbExecutor, type Transaction } from '@vanguard/db';
+import {
+  assetAccounts,
+  assetBalances,
+  bankAccounts,
+  type DbExecutor,
+  type Transaction,
+} from '@vanguard/db';
 import { transferEntries } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { getGameTime } from '../clock/service';
@@ -13,7 +19,8 @@ import { postTransaction } from './ledger';
  * - construction: sink for construction and repair costs, source of new buildings
  * - manufacturing: sink for job inputs, source of what jobs make (goods and units)
  * - research: sink for research costs
- * - mint: source and sink of the money that the commodities market pays and takes
+ * - mint: source and sink of the money that the commodities market pays and takes, sink
+ *   for the server tariff
  * - battle: sink for units lost in battle and for destroyed buildings with what was lost
  *   in them, source of trophies
  * - grants: source of starting resources
@@ -84,6 +91,24 @@ async function createHolderAccount(
   return account.id;
 }
 
+/** Opens an account: the player's own, or one in a bank. */
+export async function openBankAccount(
+  tx: Transaction,
+  worldId: string,
+  playerId: string,
+  bankBuildingId: string | null,
+): Promise<string> {
+  const [account] = await tx
+    .insert(assetAccounts)
+    .values({ worldId, accountType: 'BANK' })
+    .returning({ id: assetAccounts.id });
+  if (!account) throw new Error('Account insert returned no row');
+  await tx
+    .insert(bankAccounts)
+    .values({ accountId: account.id, worldId, playerId, bankBuildingId });
+  return account.id;
+}
+
 /**
  * What the commodities market has in stock. Unlike a SYSTEM account it can run
  * out, so nobody can buy more than others have sold. It is opened when it is
@@ -118,7 +143,8 @@ export async function findPlayerAccountId(
 
 /**
  * The player's central account in a world. The first call is the moment a
- * player joins the world: it opens the account and pays the starting grant.
+ * player joins the world: it opens the account, and the one for their money, and
+ * pays the starting grant.
  *
  * Joining lazily, rather than at registration, covers accounts created before
  * the world was imported. The unique index on (world, player) guarantees that
@@ -144,6 +170,7 @@ export async function ensurePlayerAccount(
       return winner;
     }
 
+    await openBankAccount(tx, world.id, playerId, null);
     await postTransaction(tx, {
       worldId: world.id,
       type: 'GRANT',

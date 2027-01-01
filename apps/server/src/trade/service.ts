@@ -16,7 +16,9 @@ import {
   isWarehouse,
   HOUR_MS,
   instanceTransferEntries,
+  isMoney,
   sendToBuilding,
+  spreadMoney,
   standingAt,
   TradeRuleError,
   transferEntries,
@@ -39,6 +41,7 @@ import { insertArmyRow } from '../armies/units';
 import { legColumns } from '../armies/records';
 import { createEscrowAccount, findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { deposit, holdsMoney, loadVaults, payingVault, payOut, preferring } from '../bank/accounts';
 import { runInWorld, toArmyState, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
@@ -141,15 +144,25 @@ export async function createTrade(
     if (goodsTo && offer.buildingIds.includes(goodsTo.record.id)) {
       throw new AppError(409, 'NO_DESTINATION', 'Choose a store that you are not giving away.');
     }
-    if (goodsTo) await requireRoom(ctx, tx, goodsTo.record, { goods: wanted.goods, trophyIds: [] });
+    if (goodsTo) {
+      const goods = withoutMoney(ctx, wanted.goods);
+      await requireRoom(ctx, tx, goodsTo.record, { goods, trophyIds: [] });
+    }
     const goodsAccountId = goodsFrom?.accountId ?? sellerAccountId;
+    const { currency } = ctx.definitions.config.money;
+    const usesMoney = !!(offer.goods[currency] ?? wanted.goods[currency]);
+    const vaults = await loadVaults(ctx.definitions, tx, world.id, sellerId, now);
 
     const escrowAccountId = await createEscrowAccount(tx, world.id);
     const entries: JournalEntry[] = [];
     const lines: NewLine[] = [];
 
     for (const [assetId, quantity] of Object.entries(offer.goods)) {
-      entries.push(...transferEntries(goodsAccountId, escrowAccountId, { [assetId]: quantity }));
+      entries.push(
+        ...(assetId === currency
+          ? payOut(ctx.definitions, payingVault(vaults), quantity, escrowAccountId)
+          : transferEntries(goodsAccountId, escrowAccountId, { [assetId]: quantity })),
+      );
       lines.push({ side: 'offer', assetDefinitionId: assetId, quantity });
     }
 
@@ -258,6 +271,7 @@ export async function createTrade(
         receiveAtBuildingId,
         goodsFromBuildingId: goodsFrom?.record.id ?? null,
         goodsToBuildingId: goodsTo?.record.id ?? null,
+        moneyAccountId: usesMoney ? (vaults[0]?.accountId ?? null) : null,
         createdAt: new Date(now),
         expiresAt: new Date(expiresAt),
       })
@@ -406,7 +420,8 @@ export async function acceptTrade(
       );
     }
     // Goods and trophies travel by convoy, both ways.
-    const isGood = (l: TradeOfferLineRow) => !isUnit(l) && !l.assetInstanceId;
+    const isCoins = (l: TradeOfferLineRow) => isMoney(ctx.definitions, l.assetDefinitionId);
+    const isGood = (l: TradeOfferLineRow) => !isUnit(l) && !l.assetInstanceId && !isCoins(l);
     const goodsOf = (list: readonly TradeOfferLineRow[]) =>
       Object.fromEntries(list.filter(isGood).map((l) => [l.assetDefinitionId, l.quantity]));
     const bought = {
@@ -423,6 +438,12 @@ export async function acceptTrade(
       });
     }
     await requirePartnerRoom(ctx, tx, offer, paid.goods);
+    entries.push(
+      ...(await exchangeMoney(ctx, tx, offer, buyerId, now, {
+        offered: quantityOf(offered.filter(isCoins)),
+        requested: quantityOf(requested.filter(isCoins)),
+      })),
+    );
     entries.push(
       ...(await deliverGoods(ctx, tx, military, {
         ...bought,
@@ -673,6 +694,49 @@ async function chosenStore(
   return record && { record, accountId: await accountOf(ctx, tx, record) };
 }
 
+const quantityOf = (lines: readonly TradeOfferLineRow[]): number =>
+  lines.reduce((sum, l) => sum + l.quantity, 0);
+
+const withoutMoney = (ctx: GameContext, goods: AssetBalances): AssetBalances =>
+  Object.fromEntries(Object.entries(goods).filter(([id]) => !isMoney(ctx.definitions, id)));
+
+/** Money changes hands at once, unlike goods: it goes from account to account (spec 10.5). */
+async function exchangeMoney(
+  ctx: GameContext,
+  tx: Transaction,
+  offer: TradeOfferRow,
+  buyerId: string,
+  /** Game time, ms. */
+  now: number,
+  { offered, requested }: { offered: number; requested: number },
+): Promise<JournalEntry[]> {
+  if (offered + requested === 0) return [];
+  const { definitions } = ctx;
+  const buyer = await loadVaults(definitions, tx, offer.worldId, buyerId, now);
+  const entries: JournalEntry[] = [];
+  if (requested > 0) {
+    const from = payingVault(buyer);
+    const seller = await loadVaults(definitions, tx, offer.worldId, offer.sellerPlayerId, now);
+    if (spreadMoney(requested, seller).left > 0) {
+      throw new AppError(
+        409,
+        'PARTNER_ACCOUNTS_FULL',
+        'Their accounts have no room for the money at the moment.',
+      );
+    }
+    // Through the escrow, so that the ledger shows both halves of the exchange.
+    const accounts = preferring(seller, offer.moneyAccountId);
+    entries.push(
+      ...payOut(definitions, from, requested, offer.escrowAccountId),
+      ...deposit(definitions, accounts, requested, offer.escrowAccountId, 'refuse'),
+    );
+  }
+  if (offered > 0) {
+    entries.push(...deposit(definitions, buyer, offered, offer.escrowAccountId, 'refuse'));
+  }
+  return entries;
+}
+
 /** Refuses goods that do not fit into the store. The main inventory has no limit. */
 async function requireRoom(
   ctx: GameContext,
@@ -727,6 +791,7 @@ async function requireTransferable(
     repairing: building.repairCompletesAt !== null,
     underAttack,
     unitsInEscrow: await hasUnitsInEscrow(ctx, tx, building.id),
+    holdsMoney: await holdsMoney(ctx.definitions, tx, building.id),
   });
   if (refusal) {
     const name = `${buildingName(ctx, building)} at (${building.tileX}, ${building.tileY})`;

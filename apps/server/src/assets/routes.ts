@@ -34,6 +34,6 @@ export async function assetRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const { player } = requireAuth(request);
     const query = parseInput(transactionsQuerySchema, request.query);
     const accountId = await ensurePlayerAccount(ctx, await currentWorld(), player.id);
-    return getTransactions(ctx, accountId, query);
+    return getTransactions(ctx, player.id, accountId, query);
   });
 }

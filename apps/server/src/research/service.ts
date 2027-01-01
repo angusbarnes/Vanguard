@@ -251,7 +251,7 @@ export async function startResearch(
       if (!row) throw new Error('Research insert returned no row');
       const cost = payFrom(
         ctx.definitions,
-        await purseOf(ctx.definitions, tx, world.id, playerId, now),
+        await purseOf(ctx.definitions, tx, world.id, playerId, now, definition.cost),
         definition.cost,
         await getSystemAccountId(tx, world.id, 'research'),
       );

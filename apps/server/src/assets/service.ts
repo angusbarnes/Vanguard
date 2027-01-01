@@ -4,11 +4,12 @@ import {
   assetInstances,
   assetJournalEntries,
   assetTransactions,
+  bankAccounts,
   buildings,
   players,
   type WorldRow,
 } from '@vanguard/db';
-import { transferEntries } from '@vanguard/game-engine';
+import { collectMoney, isMoney, transferEntries } from '@vanguard/game-engine';
 import type {
   AccountResponse,
   AdjustAssetsRequest,
@@ -17,6 +18,7 @@ import type {
   TransactionsResponse,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
+import { deposit, loadVaults } from '../bank/accounts';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
@@ -85,12 +87,19 @@ export async function getAccount(
   return { id: accountId, type: row.type, balances: await getBalances(ctx.db, accountId) };
 }
 
-/** Ledger history of the player's own account, newest first. */
+/** Ledger history of the player's main inventory and of all their money, newest first. */
 export async function getTransactions(
   ctx: GameContext,
+  playerId: string,
   accountId: string,
   page: { cursor?: number | undefined; limit: number },
 ): Promise<TransactionsResponse> {
+  // Closed ones as well: a raid on a bank stays part of the history.
+  const money = await ctx.db
+    .select({ id: bankAccounts.accountId })
+    .from(bankAccounts)
+    .where(eq(bankAccounts.playerId, playerId));
+  const own = [accountId, ...money.map((a) => a.id)];
   const rows = await ctx.db
     .select()
     .from(assetTransactions)
@@ -104,7 +113,7 @@ export async function getTransactions(
             .where(
               and(
                 eq(assetJournalEntries.transactionId, assetTransactions.id),
-                eq(assetJournalEntries.accountId, accountId),
+                inArray(assetJournalEntries.accountId, own),
               ),
             ),
         ),
@@ -121,7 +130,7 @@ export async function getTransactions(
     .from(assetJournalEntries)
     .where(
       and(
-        eq(assetJournalEntries.accountId, accountId),
+        inArray(assetJournalEntries.accountId, own),
         inArray(
           assetJournalEntries.transactionId,
           visible.map((t) => t.id),
@@ -141,7 +150,9 @@ export async function getTransactions(
       type: t.transactionType,
       description: t.description,
       gameTime: t.gameTime.toISOString(),
-      changes: changes.get(t.id) ?? {},
+      changes: Object.fromEntries(
+        Object.entries(changes.get(t.id) ?? {}).filter(([, delta]) => delta !== 0),
+      ),
     })),
     nextCursor: rows.length > page.limit ? last.id : null,
   };
@@ -156,8 +167,12 @@ export async function adjustPlayerAssets(
 ): Promise<AssetBalances> {
   for (const assetId of Object.keys(request.assets)) {
     // Units are left out: they live in garrisons, not in the central inventory.
-    if (!ctx.definitions.resources.has(assetId) && !ctx.definitions.items.has(assetId)) {
-      throw new AppError(400, 'UNKNOWN_ASSET', `"${assetId}" is not a resource or item.`);
+    if (
+      !ctx.definitions.resources.has(assetId) &&
+      !ctx.definitions.items.has(assetId) &&
+      !isMoney(ctx.definitions, assetId)
+    ) {
+      throw new AppError(400, 'UNKNOWN_ASSET', `"${assetId}" is not a resource, item or money.`);
     }
   }
   const [player] = await ctx.db
@@ -167,7 +182,21 @@ export async function adjustPlayerAssets(
   if (!player) throw new AppError(404, 'PLAYER_NOT_FOUND', 'There is no such player.');
   const accountId = await ensurePlayerAccount(ctx, world, player.id);
 
+  const { [ctx.definitions.config.money.currency]: money = 0, ...goods } = request.assets;
+
   return runInWorld(ctx, world.id, async (tx, now) => {
+    const admin = await getSystemAccountId(tx, world.id, 'admin');
+    const vaults =
+      money === 0 ? [] : await loadVaults(ctx.definitions, tx, world.id, player.id, now);
+    if (vaults.reduce((sum, v) => sum + v.balance, 0) + money < 0) {
+      throw new AppError(409, 'INSUFFICIENT_ASSETS', 'They do not have that many coins.');
+    }
+    const payment =
+      money > 0
+        ? deposit(ctx.definitions, vaults, money, admin, 'exceed')
+        : [...collectMoney(-money, vaults)].flatMap(([from, n]) =>
+            transferEntries(from, admin, { [ctx.definitions.config.money.currency]: n }),
+          );
     await postTransaction(tx, {
       worldId: world.id,
       type: 'ADMIN_ADJUSTMENT',
@@ -175,11 +204,7 @@ export async function adjustPlayerAssets(
       reference: { type: 'player', id: player.id },
       description: request.reason,
       gameTime: now,
-      entries: transferEntries(
-        await getSystemAccountId(tx, world.id, 'admin'),
-        accountId,
-        request.assets,
-      ),
+      entries: [...transferEntries(admin, accountId, goods), ...payment],
     });
     const balances = await getBalances(tx, accountId);
     await publishToPlayer(tx, player.id, 'player.assets.changed', { balances });

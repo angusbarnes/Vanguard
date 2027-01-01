@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   drawFrom,
+  isMoney,
   isWarehouse,
   needName,
   transferEntries,
@@ -13,6 +14,7 @@ import {
 import type { Needs } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { findPlayerAccountId, getBalances, getBalancesByAccount } from '../assets/accounts';
+import { loadVaults, payingVault } from '../bank/accounts';
 import { byAge, loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 
 /** Where the things come from that players and their buildings use up (spec 8.8, 8.9). */
@@ -57,8 +59,29 @@ async function toSources(tx: Transaction, stores: readonly BuildingRecord[]): Pr
 }
 
 /**
+ * The account for money, if any is needed. An order of the player is refused
+ * while it is frozen; a building that works by itself finds nothing there.
+ */
+async function moneyFor(
+  registry: DefinitionRegistry,
+  tx: Transaction,
+  { worldId, playerId }: { worldId: string; playerId: string },
+  now: number,
+  needs: Readonly<Needs>,
+  ordered: boolean,
+): Promise<Source[]> {
+  const { currency } = registry.config.money;
+  if (!needs[currency]) return [];
+  const vaults = await loadVaults(registry, tx, worldId, playerId, now);
+  if (!ordered && vaults[0]?.frozen) return [];
+  const { accountId, balance } = payingVault(vaults);
+  return [{ accountId, holds: { [currency]: balance } }];
+}
+
+/**
  * What a player pays from when they order something: the main inventory, and
- * then every warehouse wherever it is, the oldest first.
+ * then every warehouse wherever it is, the oldest first. Money comes from the
+ * account that they have chosen, and from no other.
  */
 export async function purseOf(
   registry: DefinitionRegistry,
@@ -66,10 +89,12 @@ export async function purseOf(
   worldId: string,
   playerId: string,
   now: number,
+  cost: Readonly<Needs>,
 ): Promise<Source[]> {
   return [
     await mainInventory(tx, worldId, playerId),
     ...(await toSources(tx, await loadWarehouses(registry, tx, worldId, playerId, now))),
+    ...(await moneyFor(registry, tx, { worldId, playerId }, now, cost, true)),
   ];
 }
 
@@ -82,6 +107,8 @@ export async function suppliesFor(
   tx: Transaction,
   building: BuildingRecord,
   now: number,
+  /** Needed only if money may be among them. */
+  needs: Readonly<Needs> = {},
 ): Promise<Source[]> {
   const { worldId, ownerPlayerId } = building;
   const warehouses = await loadWarehouses(registry, tx, worldId, ownerPlayerId, now);
@@ -89,6 +116,7 @@ export async function suppliesFor(
   return [
     ...(await toSources(tx, warehousesAround(registry, 'supplies', suppliers, building))),
     await mainInventory(tx, worldId, ownerPlayerId),
+    ...(await moneyFor(registry, tx, { worldId, playerId: ownerPlayerId }, now, needs, false)),
   ];
 }
 
@@ -103,7 +131,8 @@ export function payFrom(
   const [short] = Object.keys(missing);
   if (short) {
     const name = needName(registry, short).toLowerCase();
-    throw new AppError(409, 'INSUFFICIENT_ASSETS', `Not enough ${name}.`);
+    const where = isMoney(registry, short) ? ' in the account that you pay from' : '';
+    throw new AppError(409, 'INSUFFICIENT_ASSETS', `Not enough ${name}${where}.`);
   }
   return [...taken].flatMap(([from, amounts]) => transferEntries(from, toAccountId, amounts));
 }

@@ -46,6 +46,8 @@ export const tradeOffers = pgTable(
      */
     goodsFromBuildingId: uuid('goods_from_building_id').references(() => buildings.id),
     goodsToBuildingId: uuid('goods_to_building_id').references(() => buildings.id),
+    /** The seller's account for money, both offered and asked for. Null if there is none in it. */
+    moneyAccountId: uuid('money_account_id').references(() => assetAccounts.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     /** Real time (spec 5.6). */
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),

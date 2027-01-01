@@ -72,6 +72,23 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
              or exists (select 1 from production_jobs j
                         where j.building_id = b.id and j.status = 'in_progress'))`,
     sql`
+      select 'account ' || v.account_id || ' (' || a.account_type || ') holds ' || v.quantity || ' '
+             || v.asset_definition_id || ', which does not belong there' as problem
+      from asset_balances v
+      join asset_accounts a on a.id = v.account_id
+      join asset_definitions d on d.id = v.asset_definition_id
+      where v.quantity > 0
+        and case when d.category = 'currency' then a.account_type not in ('BANK', 'ESCROW')
+                 else a.account_type = 'BANK' end`,
+    sql`
+      select 'bank account ' || k.account_id || ' is closed but not empty, or its bank is gone' as problem
+      from bank_accounts k
+      left join buildings b on b.id = k.bank_building_id
+      where (k.closed_at is null and b.status = 'destroyed')
+         or (k.closed_at is not null
+             and exists (select 1 from asset_balances v
+                         where v.account_id = k.account_id and v.quantity > 0))`,
+    sql`
       select 'convoy ' || c.id || ' is ' || c.status || ' but '
              || (case when c.status = 'travelling' then 'empty' else 'still holds something' end)
              as problem

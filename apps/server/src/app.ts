@@ -15,6 +15,7 @@ import { battleRoutes } from './battles/routes';
 import { buildingRoutes } from './buildings/routes';
 import { intelligenceRoutes } from './intelligence/routes';
 import { logisticsRoutes } from './logistics/routes';
+import { bankRoutes } from './bank/routes';
 import { marketRoutes } from './market/routes';
 import { tradeRoutes } from './trade/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
@@ -74,6 +75,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await intelligenceRoutes(app, ctx);
   await tradeRoutes(app, ctx);
   await marketRoutes(app, ctx);
+  await bankRoutes(app, ctx);
   await researchRoutes(app, ctx);
   await armyRoutes(app, ctx);
   await battleRoutes(app, ctx);

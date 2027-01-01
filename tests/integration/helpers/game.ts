@@ -2,6 +2,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import type { WorldMap } from '@vanguard/game-engine';
 import type {
   AssetBalances,
+  BankResponse,
   BuildingListResponse,
   ConstructBuildingRequest,
   ConstructBuildingResponse,
@@ -51,6 +52,9 @@ export interface TestPlayer {
   ) => Promise<LightMyRequestResponse>;
   assets: () => Promise<PlayerAssetsResponse>;
   balances: () => Promise<AssetBalances>;
+  bank: () => Promise<BankResponse>;
+  /** All of the player's coins. */
+  coins: () => Promise<number>;
   buildings: () => Promise<BuildingListResponse>;
   build: (request: ConstructBuildingRequest) => Promise<LightMyRequestResponse>;
   /** Builds and expects success. */
@@ -77,6 +81,7 @@ export async function addPlayer(t: TestApp, username: string): Promise<TestPlaye
   const request: TestPlayer['request'] = (method, url, payload) =>
     t.app.inject({ method, url, headers: { cookie }, ...(payload && { payload }) });
   const assets = async () => (await request('GET', '/api/assets')).json<PlayerAssetsResponse>();
+  const bank = async () => (await request('GET', '/api/bank')).json<BankResponse>();
   const build: TestPlayer['build'] = (r) => request('POST', '/api/buildings', r);
   return {
     id: registered.json().player.id,
@@ -84,6 +89,8 @@ export async function addPlayer(t: TestApp, username: string): Promise<TestPlaye
     request,
     assets,
     balances: async () => (await assets()).balances,
+    bank,
+    coins: async () => (await bank()).accounts.reduce((sum, a) => sum + a.balance, 0),
     buildings: async () => (await request('GET', '/api/buildings')).json(),
     build,
     mustBuild: async (r) => {

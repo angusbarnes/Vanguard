@@ -246,7 +246,7 @@ export const BUILDING_DEFINITIONS = [
     id: 'bank',
     name: 'Bank',
     description:
-      'Gives access to the commodities market while it stands whole. Sell raw materials for coins, or buy what others have sold.',
+      'Holds up to 10,000,000 coins, and gives access to the commodities market while it stands whole. Guard it: attackers carry off what is inside, and it is frozen until it is repaired.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 100, iron: 60, copper: 30, gold: 10 },
@@ -256,6 +256,7 @@ export const BUILDING_DEFINITIONS = [
     production: null,
     effects: null,
     market: true,
+    bank: { limit: 10_000_000 },
     health: 150,
   },
   {

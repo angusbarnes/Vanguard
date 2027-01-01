@@ -11,6 +11,7 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { insertArmyRow } from '../armies/units';
 import { foreignArmyName, legColumns } from '../armies/records';
+import { raidBank, raidedBy } from '../bank/accounts';
 import { buildingName } from '../buildings/construction';
 import { damageBuilding } from '../buildings/damage';
 import { destroyBuilding } from '../buildings/destruction';
@@ -101,6 +102,11 @@ export async function recordAtBuilding(
         const shooter = recordOf(military, army.id);
         await notify(owner, `${foreignArmyName(shooter)} is shelling your ${place}.`);
       }
+      // Guns at a distance take nothing.
+      if (army?.bombard?.kind !== 'building') {
+        const { ownerPlayerId: playerId } = recordOf(military, event.armyId);
+        await raidBank(ctx, tx, building, { playerId, health: event.health, at: event.at });
+      }
       await damageBuilding(ctx, tx, building, event.health, event.at);
       return;
     }
@@ -115,10 +121,18 @@ export async function recordAtBuilding(
         loot: !event.bombarded,
         description: `${army.ownerName} destroyed ${building.ownerName}'s ${place}`,
       });
-      const loot = Object.entries({ ...goods, ...event.captured })
+      const money = await raidedBy(tx, building.id, army.ownerPlayerId);
+      const loot = Object.entries({
+        ...goods,
+        ...event.captured,
+        ...(money > 0 && { [ctx.definitions.config.money.currency]: money }),
+      })
         .map(([id, n]) => `${n} × ${assetName(ctx.definitions, id)}`)
         .join(', ');
-      await notify(owner, `${army.ownerName} destroyed your ${place}.`);
+      await notify(
+        owner,
+        `${army.ownerName} destroyed your ${place}.${money > 0 ? ` They carried off ${money.toLocaleString('en')} coins.` : ''}`,
+      );
       await notify(
         army.ownerPlayerId,
         `${army.name} destroyed ${building.ownerName}'s ${place}.${loot && ` Taken: ${loot}.`}`,

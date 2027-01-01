@@ -13,7 +13,7 @@ export interface AssetDefinition {
 
 /**
  * Everything the static definitions turn into an ownable asset: resources,
- * items and units are fungible, buildings and trophies are unique.
+ * items, units and money are fungible, buildings and trophies are unique.
  */
 export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinition[] {
   const fungible = (category: string, definitions: Iterable<{ id: string; name: string }>) =>
@@ -38,14 +38,22 @@ export function listAssetDefinitions(registry: DefinitionRegistry): AssetDefinit
     ...fungible('resource', registry.resources.values()),
     ...fungible('item', registry.items.values()),
     ...fungible('unit', registry.units.values()),
+    ...fungible('currency', [
+      { id: registry.config.money.currency, name: registry.config.money.name },
+    ]),
     ...unique('building', registry.buildings.values()),
     ...unique('trophy', registry.trophies.values()),
   ];
 }
 
+/** Money is in accounts of its own, never in a store (spec 9.8). */
+export const isMoney = (registry: DefinitionRegistry, id: string): boolean =>
+  id === registry.config.money.currency;
+
 /** Display name of anything ownable, for messages and ledger descriptions. */
 export const assetName = (registry: DefinitionRegistry, id: string): string =>
   (
+    (isMoney(registry, id) ? registry.config.money : undefined) ??
     registry.resources.get(id) ??
     registry.items.get(id) ??
     registry.units.get(id) ??

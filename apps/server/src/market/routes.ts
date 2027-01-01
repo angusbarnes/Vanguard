@@ -8,7 +8,7 @@ import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
-import { listMarket, placeOrder } from './service';
+import { getMarket, placeOrder } from './service';
 
 /** Commodities market routes (spec 20.11). Anyone can look; an order takes a bank. */
 export async function marketRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
@@ -16,7 +16,7 @@ export async function marketRoutes(app: FastifyInstance, ctx: AppContext): Promi
 
   app.get('/api/market', async (request): Promise<MarketResponse> => {
     requireAuth(request);
-    return { listings: await listMarket(ctx, await currentWorld()) };
+    return getMarket(ctx, await currentWorld());
   });
 
   app.post('/api/market/orders', async (request): Promise<MarketOrderResponse> => {
