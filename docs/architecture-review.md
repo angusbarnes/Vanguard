@@ -153,13 +153,15 @@ How to work:
 These are decisions of the owner. Everything else in this plan (limits on how they work, order, technology) is Claude's proposal unless the owner accepted it in 6.5.
 
 - **Coins** leave item storage and are held in banks. A player chooses which bank to pay from. Banks can be raided. A players coin total sums across all their banks
-- **Default account:** not tied to a building, limit of 250,000 coin balance.
+- **Default account:** not tied to a building, limit of 250,000 coin balance. It cannot be raided.
 - **Later:** banks can be opened to other players' deposits, so that newcomers have somewhere safe before they can defend their own bank. The bank's owner sets a tariff per real day.
-- **Speed:** real time (1x) is the default and preferred. The speed mutation setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers.
-- **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings.
-- **Logistics:** producers can be told which store to deliver to and which to draw from, set separately, within reasonable range. Scheduled convoys between warehouses and larger facilities. The inventory view shows the total and can filter by warehouse.
+- **Banks hold 10,000,000 each.** Later a treasury or central bank can hold up to 1,000,000,000 (backlog G50).
+- **Raids** take coins in proportion to the damage done, so destroying a bank yields about half, credited at once. The rest is lost. Shelling from a distance takes nothing. While a bank is damaged or under attack, the coins in it are frozen for its owner.
+- **Speed:** real time (1x) is the default and preferred. The speed mutation setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers. Costs, rates and times are to be re-balanced around 1x, as a goal of its own.
+- **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings that suit the goods.
+- **Logistics:** producers can be told which store to deliver to and which to draw from, set separately, within reasonable range. This comes **in addition to** the automatic collecting and supplying of warehouses. Scheduled convoys between warehouses and larger facilities. The inventory view shows the total and can filter by warehouse.
 - **Market:** more volatility than player trading alone gives. Admins can manipulate it (desktop interface only), spreads are configurable, and we trial a commodities API to mirror hourly real-world changes of known commodities, carefully scaled.
-- **Server tariff:** a daily rate set by the admin, default 0, to manage inflation. The aim is mild inflation.
+- **Server tariff:** a percentage of each player's total coins, over all their accounts, charged once per real day. Set by the admin, default 0%. It is taken from the account with the highest balance first, and then from the next. The aim is mild inflation.
 - **Client:** better levels of detail, with simple icons for clusters (for example, grouping a dense city of buildings into a single circle at high scales). The server sends each client only its share, which also makes fog of war easier.
 
 ### 6.2 Target design
@@ -252,6 +254,7 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 1. Serve and cache terrain and deposits in chunks (32 x 32 to start). Load those near the camera and drop far ones. Tile rows in the database may stay; chunking is about what is sent.
 2. Make placement previews and tile cards cope with a chunk that has not arrived.
 3. Draw per chunk, and update only the buildings that changed (T10).
+   A whole-map overview at low resolution is sent once, or the zoomed-out map would have holes where chunks were dropped.
 4. Zoomed out: hide icons and sprites, and draw building clusters as one symbol with owner colour and counts, worked out in the client for now.
 5. Apply changes from events, or fetch the one thing that changed, instead of refetching lists (T23).
 6. Generate a test map ten times the area, and measure frame rate and traffic before and after.
@@ -345,7 +348,7 @@ Then:
 
 **Work:**
 
-1. Each producer can name a store to **deliver to** and one to **draw from**, separately, within range. These links replace the warehouse switches. Define what happens when a store is full, damaged, sold or destroyed.
+1. Each producer can name a store to **deliver to** and one to **draw from**, separately, within range. A link wins over the automatic collecting and supplying of warehouses, which stays for everything without one. Define what happens when a store is full, damaged, sold or destroyed.
 2. **Scheduled convoys** between warehouses and larger stores: what, how much, how often, and a minimum to leave behind. Define behaviour when there is nothing to send or no room, and how they count against the convoy limit.
 3. The inventory view keeps the total of everything, with a filter per store. Check 375 px.
 
@@ -376,11 +379,12 @@ Unless marked answered, the owner has not answered these. Each has a proposed an
 | Stage | Question                                                                                     | Proposed                                                   |
 | ----- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                 |
-| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | A charge on balances                                       |
-| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | At once, first                                             |
-| 2     | How much does a raid take? What if the attacker's account is full?                           | A share per strike; what does not fit stays                |
-| 2     | What happens to coin income when the account is full?                                        | Sales are refused; other income is lost                    |
+| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | Answered: a percentage of a player's total (2027-01-01)    |
+| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | Answered: at once (2027-01-01)                             |
+| 2     | How much does a raid take? What if the attacker's account is full?                           | Answered: by damage; what does not fit stays (2027-01-01)  |
+| 2     | What happens to coin income when the account is full?                                        | It spills into other accounts; then sales are refused, other income is lost |
 | 3     | Live real prices, or delayed or replayed ones?                                               | Delayed and smoothed                                       |
+| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                              |
 | 5     | Can the main inventory be raided?                                                            | No, as now                                                 |
 | 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                 |
 | 5     | Do units and trophies count towards the cap?                                                 | No                                                         |
@@ -390,5 +394,5 @@ Unless marked answered, the owner has not answered these. Each has a proposed an
 
 - **Stages 4 and 5 rewrite the middle of the server.** Keep each step playable, and do not mix in new mechanics.
 - **Two writers** during the move is the likeliest source of lost or doubled goods.
-- **Balance** at 1x has not been played. Tune numbers as separate goals once a stage's mechanics settle.
+- **Balance** at 1x has not been played. Re-balancing around it is a requirement (6.1) and a goal of its own, best after stage 5, when production has settled.
 - **One process** is a limit eventually. Chunks give the boundary to split along, but do not split before measuring.
