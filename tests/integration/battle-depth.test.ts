@@ -7,6 +7,7 @@ import { getBalances, getSystemAccountId } from '../../apps/server/src/assets/ac
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -84,7 +85,7 @@ const inArmy = async (army: Army) => {
 /** Puts units into a building without waiting for them. */
 async function stock(buildingId: string, assets: Record<string, number>) {
   const { inventoryAccountId } = await row(buildingId);
-  await t.ctx.db.transaction(async (tx) => {
+  await inTurn(t.ctx, async (tx) => {
     await postTransaction(tx, {
       worldId,
       type: 'ADMIN_ADJUSTMENT',

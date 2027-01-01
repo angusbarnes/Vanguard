@@ -21,7 +21,7 @@ import {
 import { MARKET_RANGES, type MarketHistoryResponse, type MarketRange } from '@vanguard/shared';
 import { getBalances, getSystemAccountId, marketAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { newMarketSeed } from '../battles/seeds';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';

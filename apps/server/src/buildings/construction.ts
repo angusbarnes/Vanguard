@@ -31,7 +31,7 @@ import {
   openBankAccount,
 } from '../assets/accounts';
 import { createUniqueAsset, postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';

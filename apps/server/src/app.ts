@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
-import type { DatabaseConnection } from '@vanguard/db';
+import { holdLock, type DatabaseConnection } from '@vanguard/db';
 import { loadDefaultDefinitions } from '@vanguard/game-engine';
 import type { ServerConfig } from './config';
 import type { AppContext, ServerEvents } from './context';
@@ -20,9 +20,11 @@ import { marketRoutes } from './market/routes';
 import { tradeRoutes } from './trade/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { preferenceRoutes } from './preferences/routes';
+import { WorldQueue } from './world/queue';
 import { worldRoutes } from './world/routes';
 import { prepareGameData } from './world/state';
 import { researchRoutes } from './research/routes';
+import { LiveChannel } from './realtime/live';
 import { attachRealtime, type RealtimeServer } from './realtime/socket';
 
 export interface BuildAppOptions {
@@ -30,6 +32,8 @@ export interface BuildAppOptions {
   connection: DatabaseConnection;
   wallClock?: WallClock;
   logger?: FastifyServerOptions['logger'];
+  /** How long to wait for another server of this world to stop, in ms. */
+  waitForWorldMs?: number;
 }
 
 export interface App {
@@ -39,8 +43,8 @@ export interface App {
 }
 
 /**
- * Builds the API server without starting it, so tests can drive it with
- * `app.inject()` against a test database.
+ * Builds the server without listening or starting its periodic tasks, so tests
+ * can drive it with `app.inject()` against a test database.
  */
 export async function buildApp(options: BuildAppOptions): Promise<App> {
   const app = Fastify({
@@ -56,8 +60,11 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     definitions: loadDefaultDefinitions(),
     wallClock: options.wallClock ?? systemWallClock,
     events: new EventEmitter<ServerEvents>(),
+    queue: new WorldQueue(),
+    live: new LiveChannel(),
   };
 
+  await claimWorld(app, ctx, options.waitForWorldMs ?? 0);
   await prepareGameData(ctx, options.config);
 
   registerErrorHandling(app);
@@ -81,8 +88,34 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
   await battleRoutes(app, ctx);
   await adminRoutes(app, ctx);
 
-  const io = await attachRealtime(app, ctx, options.connection.listen);
+  const io = await attachRealtime(app, ctx);
 
   await app.ready();
   return { app, io, ctx };
+}
+
+/**
+ * Makes this the only server of its world (spec 4.3). Two would each believe
+ * that nothing changes but by their own hand. Should the connection that holds
+ * the lock break, nothing may change until it is back.
+ */
+async function claimWorld(app: FastifyInstance, ctx: AppContext, waitMs: number): Promise<void> {
+  const { WORLD_KEY: key, DATABASE_URL: url } = ctx.config;
+  const lock = await holdLock(url, `world:${key}`, {
+    waitMs,
+    onLost: () => {
+      ctx.queue.close('The world is not available at the moment. Try again in a few seconds.');
+      app.log.warn({ world: key }, 'Lost the lock of the world; nothing changes until it is back');
+    },
+    onRegained: () => {
+      ctx.queue.open();
+      app.log.info({ world: key }, 'Got the lock of the world back');
+    },
+  });
+  if (!lock) {
+    throw new Error(
+      `Another server is running this world ("${key}"). Stop it first: only one may change it.`,
+    );
+  }
+  app.addHook('onClose', lock.release);
 }

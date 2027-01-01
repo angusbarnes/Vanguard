@@ -3,6 +3,7 @@ import { playerSettings } from '@vanguard/db';
 import { DEFAULT_PINNED_RESOURCES, preferencesSchema, type Preferences } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import type { GameContext } from '../context';
+import { transact } from '../realtime/live';
 import { publishToPlayer } from '../realtime/publish';
 
 /**
@@ -34,7 +35,7 @@ export async function savePreferences(
 ): Promise<Preferences> {
   const unknown = preferences.pinnedResources.find((id) => !isPinnable(ctx, id));
   if (unknown) throw new AppError(400, 'UNKNOWN_RESOURCE', `"${unknown}" cannot be pinned.`);
-  return ctx.db.transaction(async (tx) => {
+  return transact(ctx, async (tx) => {
     await tx
       .update(playerSettings)
       .set({

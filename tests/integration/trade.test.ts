@@ -7,6 +7,7 @@ import { getBalances, getSystemAccountId } from '../../apps/server/src/assets/ac
 import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -84,7 +85,7 @@ const trades = async (player: TestPlayer): Promise<Trade[]> =>
 /** Puts units or goods into a building without waiting for them. */
 async function stock(buildingId: string, assets: Record<string, number>) {
   const { inventoryAccountId } = await row(buildingId);
-  await t.ctx.db.transaction(async (tx) => {
+  await inTurn(t.ctx, async (tx) => {
     await postTransaction(tx, {
       worldId,
       type: 'ADMIN_ADJUSTMENT',
@@ -330,7 +331,7 @@ describe('buildings', () => {
 
 describe('trophies', () => {
   it('can be given, and come back from a cancelled offer', async () => {
-    const [accountId, trophyId] = await t.ctx.db.transaction(async (tx) => {
+    const [accountId, trophyId] = await inTurn(t.ctx, async (tx) => {
       const { accountId } = await alice.assets();
       const source = await getSystemAccountId(tx, worldId, 'battle');
       const [type] = [...t.ctx.definitions.trophies.keys()];

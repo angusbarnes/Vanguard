@@ -18,7 +18,8 @@ import {
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults } from '../bank/accounts';
-import { runInWorld, type Military } from '../battles/military';
+import type { Military } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';

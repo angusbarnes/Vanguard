@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import type { CurrentPlayer, PublicBuilding } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
 import { loadBuildings, toPublicBuilding } from './records';

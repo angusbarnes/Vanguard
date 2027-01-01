@@ -19,7 +19,7 @@ import type {
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { deposit, loadVaults } from '../bank/accounts';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from './accounts';

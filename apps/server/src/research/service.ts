@@ -21,7 +21,7 @@ import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';

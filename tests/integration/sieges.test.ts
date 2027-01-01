@@ -9,6 +9,7 @@ import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { foreignArmyName } from '../../apps/server/src/armies/records';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import * as publish from '../../apps/server/src/realtime/publish';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -89,7 +90,7 @@ const setDefensive = (id: string, defensive: boolean, player = bob) =>
 /** Puts assets into a building without waiting for them. */
 async function stock(buildingId: string, assets: Record<string, number>) {
   const { inventoryAccountId } = await row(buildingId);
-  await t.ctx.db.transaction(async (tx) => {
+  await inTurn(t.ctx, async (tx) => {
     await postTransaction(tx, {
       worldId,
       type: 'ADMIN_ADJUSTMENT',

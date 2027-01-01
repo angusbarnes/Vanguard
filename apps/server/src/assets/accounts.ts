@@ -11,6 +11,7 @@ import { transferEntries } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { postTransaction } from './ledger';
 
 /**
@@ -160,7 +161,7 @@ export async function ensurePlayerAccount(
   const existing = await findPlayerAccountId(ctx.db, world.id, playerId);
   if (existing) return existing;
 
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     const [created] = await tx
       .insert(assetAccounts)
       .values({ worldId: world.id, accountType: 'PLAYER', ownerPlayerId: playerId })

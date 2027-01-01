@@ -5,7 +5,8 @@ import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
 import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
-import { resumeMilitary } from '../battles/military';
+import { inTurn } from './queue';
+import { resumeMilitary } from './commands';
 import { getGameTime } from '../clock/service';
 import { scheduleEvent, type Due, type ScheduledEventType } from '../scheduler/events';
 import { findWorldByKey } from './service';
@@ -79,12 +80,12 @@ export async function prepareGameData(ctx: GameContext, config: ServerConfig): P
   await syncAssetDefinitions(ctx.db, ctx.definitions);
   const world = await findWorldByKey(ctx.db, config.WORLD_KEY);
   if (!world) return;
-  await ctx.db.transaction((tx) =>
+  await inTurn(ctx, (tx) =>
     initialiseWorldState(tx, ctx.definitions, {
       worldId: world.id,
       realNow: ctx.wallClock.now(),
       gameSpeed: config.INITIAL_GAME_SPEED,
     }),
   );
-  await ctx.db.transaction((tx) => resumeMilitary(ctx, tx, world.id));
+  await inTurn(ctx, (tx) => resumeMilitary(ctx, tx, world.id));
 }

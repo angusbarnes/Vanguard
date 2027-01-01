@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { playerAbsences, players, type DbExecutor, type Transaction } from '@vanguard/db';
 import { HOUR_MS } from '@vanguard/game-engine';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { scheduleEvent } from '../scheduler/events';
 
 /**
@@ -19,7 +20,7 @@ export async function setPresence(
   playerId: string,
   present: boolean,
 ): Promise<void> {
-  await ctx.db.transaction(async (tx) => {
+  await inTurn(ctx, async (tx) => {
     if (!present) return beginAbsence(ctx, tx, worldId, [playerId]);
     await tx
       .delete(playerAbsences)
@@ -29,7 +30,7 @@ export async function setPresence(
 
 /** When the API server starts: it may have stopped without noticing that players left. */
 export async function markEveryoneAbsent(ctx: GameContext, worldId: string): Promise<void> {
-  await ctx.db.transaction(async (tx) => {
+  await inTurn(ctx, async (tx) => {
     const everyone = await tx.select({ id: players.id }).from(players);
     await beginAbsence(
       ctx,

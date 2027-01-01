@@ -8,7 +8,6 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel --filter @vanguard/server --filter @vanguard/client run \"/^dev/\"",
-    "dev:worker": "pnpm --filter @vanguard/server dev:worker",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck && tsc -p tsconfig.json",
     "test": "vitest run",

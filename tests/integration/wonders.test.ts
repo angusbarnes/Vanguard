@@ -7,6 +7,7 @@ import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -100,7 +101,7 @@ const damage = (id: string) =>
 /** Puts things into a building from nowhere. */
 async function fill(player: TestPlayer, id: string, assets: Record<string, number>, trophies = 0) {
   const { inventoryAccountId } = await find(player, id);
-  return t.ctx.db.transaction(async (tx) => {
+  return inTurn(t.ctx, async (tx) => {
     const source = await getSystemAccountId(tx, worldId, 'admin');
     const ids: string[] = [];
     for (let i = 0; i < trophies; i++)

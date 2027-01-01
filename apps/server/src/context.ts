@@ -3,6 +3,8 @@ import type { Database } from '@vanguard/db';
 import type { DefinitionRegistry } from '@vanguard/game-engine';
 import type { WallClock } from './clock/wall-clock';
 import type { ServerConfig } from './config';
+import type { LiveChannel } from './realtime/live';
+import type { WorldQueue } from './world/queue';
 
 /**
  * In-process events between server modules, e.g. the auth module telling the
@@ -13,12 +15,16 @@ export interface ServerEvents {
   'session.revoked': [sessionId: string];
 }
 
-/** What game logic needs. Shared by the API server and the background worker. */
+/** What game logic needs. */
 export interface GameContext {
   db: Database;
   definitions: DefinitionRegistry;
   /** Source of real time; injected so tests can step it. */
   wallClock: WallClock;
+  /** Everything that changes the world takes its turn here. */
+  queue: WorldQueue;
+  /** Live events to players, once what they tell has been committed. */
+  live: LiveChannel;
 }
 
 /** Dependencies shared by every module of the API server. */

@@ -25,7 +25,7 @@ import {
   marketAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { playersWithWorking } from '../buildings/abilities';
 import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';

@@ -8,11 +8,9 @@ import {
 } from '@vanguard/shared';
 import { resolveSession, type AuthenticatedSession } from '../authentication/sessions';
 import type { AppContext } from '../context';
-import type { DatabaseConnection } from '@vanguard/db';
 import { getClockState } from '../clock/service';
 import { findWorldByKey } from '../world/service';
 import { markEveryoneAbsent, setPresence } from './presence';
-import { REALTIME_CHANNEL, type RealtimeMessage } from './publish';
 
 interface SocketData {
   auth: AuthenticatedSession;
@@ -30,7 +28,6 @@ const sessionRoom = (sessionId: string) => `session:${sessionId}`;
 export async function attachRealtime(
   app: FastifyInstance,
   ctx: AppContext,
-  listen: DatabaseConnection['listen'],
 ): Promise<RealtimeServer> {
   const io: RealtimeServer = new Server(app.server, {
     path: '/socket.io',
@@ -88,11 +85,14 @@ export async function attachRealtime(
     });
   });
 
-  // Game events arrive from this and other processes through Postgres (see publish.ts).
-  const unlisten = await listen(REALTIME_CHANNEL, (json) => {
-    const { room, event, payload } = JSON.parse(json) as RealtimeMessage;
-    // The publisher's types tie event and payload together; TypeScript cannot follow that here.
-    (io.to(room).emit as (event: string, payload: unknown) => boolean)(event, payload);
+  const unsubscribe = ctx.live.subscribe(({ room, event, payload }) => {
+    try {
+      // The publisher's types tie event and payload together; TypeScript cannot follow that here.
+      (io.to(room).emit as (event: string, payload: unknown) => boolean)(event, payload);
+    } catch (error) {
+      // What it tells has happened all the same, so the command must not fail.
+      app.log.error({ err: error, event }, 'Live event could not be sent');
+    }
   });
 
   // Logging out disconnects that session's sockets immediately.
@@ -101,9 +101,9 @@ export async function attachRealtime(
   });
 
   app.addHook('onClose', async () => {
-    await unlisten();
     await io.close();
     await presence;
+    unsubscribe();
   });
 
   return io;

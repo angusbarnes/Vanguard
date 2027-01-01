@@ -49,7 +49,8 @@ import {
   payOut,
   preferring,
 } from '../bank/accounts';
-import { runInWorld, toArmyState, type Military } from '../battles/military';
+import { toArmyState, type Military } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
 import { changeOwner, closeAccounts } from '../buildings/ownership';

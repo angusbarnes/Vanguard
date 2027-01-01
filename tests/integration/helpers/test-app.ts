@@ -40,7 +40,10 @@ export async function createTestApp(
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: TEST_DATABASE_URL, ...env });
   const connection = createDatabase(config.DATABASE_URL, { maxConnections: 5 });
   const clock = new ManualClock();
-  const built = await buildApp({ config, connection, wallClock: clock });
+  const built = await buildApp({ config, connection, wallClock: clock }).catch(async (error) => {
+    await connection.close();
+    throw error;
+  });
   if (options.paidProducers) {
     const { definitions } = built.ctx;
     built.ctx.definitions = {

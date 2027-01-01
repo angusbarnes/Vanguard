@@ -8,6 +8,7 @@ import {
 import { nextOccurrence } from '@vanguard/game-engine';
 import { getGameTime, getGameTimeAtReal } from '../clock/service';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { scheduleEvent, type NewScheduledEvent, type ScheduledEventType } from './events';
 import { eventHandlers, type EventHandlers } from './handlers';
 
@@ -52,7 +53,7 @@ async function processNextEvent(
   const handlers = options.handlers ?? eventHandlers;
   let claimed: ScheduledEventRow | undefined;
   try {
-    return await ctx.db.transaction(async (tx) => {
+    return await inTurn(ctx, async (tx) => {
       const due = await claimDueEvent(ctx, tx, worldId);
       if (!due) return 'idle';
       claimed = due.row;
@@ -148,7 +149,7 @@ async function recordFailure(
 ): Promise<boolean> {
   const attempts = event.attempts + 1;
   const willRetry = attempts < MAX_ATTEMPTS;
-  await ctx.db.transaction(async (tx) => {
+  await inTurn(ctx, async (tx) => {
     await tx
       .update(scheduledEvents)
       .set({

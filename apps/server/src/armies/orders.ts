@@ -27,9 +27,11 @@ import type {
   StationArmyResponse,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { withMilitary, type Military } from '../battles/military';
+import type { Military } from '../battles/military';
+import { withMilitary } from '../world/commands';
 import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { getGameTime } from '../clock/service';
@@ -117,7 +119,7 @@ export async function stationArmy(
   armyId: string,
   buildingId: string,
 ): Promise<StationArmyResponse> {
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     const military = await withMilitary(ctx, tx, world.id, async (m) => {
       const army = ownArmy(m, playerId, armyId);
       const building = m.state.buildings.get(buildingId);
@@ -365,7 +367,7 @@ async function giveOrder(
   armyId: string,
   order: (military: Military, army: ArmyState) => void,
 ): Promise<Army> {
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     const military = await withMilitary(ctx, tx, world.id, async (m) => {
       order(m, ownArmy(m, playerId, armyId));
     });

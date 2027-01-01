@@ -5,7 +5,7 @@ import type { OwnedBuilding } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import {

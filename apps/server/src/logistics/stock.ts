@@ -23,7 +23,7 @@ import type { z } from 'zod';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { buildingName } from '../buildings/construction';
 import {
   loadBuildings,

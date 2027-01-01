@@ -1,7 +1,7 @@
 import type { Transaction } from '@vanguard/db';
 import { DAY_MS, MINUTE_MS } from '@vanguard/game-engine';
 import { announceArrival } from '../armies/orders';
-import { withMilitary } from '../battles/military';
+import { withMilitary } from '../world/commands';
 import { chargeServerTariff } from '../bank/service';
 import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection, runOfflineCollection } from '../buildings/collection';

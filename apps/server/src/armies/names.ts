@@ -1,8 +1,9 @@
 import type { WorldRow } from '@vanguard/db';
 import { unitTotal } from '@vanguard/game-engine';
 import type { Army } from '@vanguard/shared';
-import { withMilitary } from '../battles/military';
+import { withMilitary } from '../world/commands';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { ownArmy, ownView } from './orders';
 import { randomName, setArmyName } from './units';
 
@@ -17,7 +18,7 @@ export async function nameArmy(
   armyId: string,
   name: string,
 ): Promise<Army> {
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     const military = await withMilitary(ctx, tx, world.id, async (m) => {
       const { units } = ownArmy(m, playerId, armyId);
       await setArmyName(tx, m, armyId, name || randomName(m, playerId, unitTotal(units)));

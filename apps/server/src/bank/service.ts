@@ -12,7 +12,7 @@ import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { loadPayingChoice, savePayingChoice } from '../assets/paying';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';

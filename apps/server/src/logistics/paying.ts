@@ -8,7 +8,7 @@ import {
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount } from '../assets/accounts';
 import { savePayingChoice } from '../assets/paying';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { loadWarehouses } from './sources';

@@ -7,6 +7,7 @@ import {
   type WorldSettings,
 } from '@vanguard/shared';
 import type { GameContext } from '../context';
+import { inTurn } from './queue';
 import { publishToWorld } from '../realtime/publish';
 
 /**
@@ -50,7 +51,7 @@ export async function updateWorldSettings(
   adminId: string,
   { changes, reason }: UpdateWorldSettingsRequest,
 ): Promise<WorldSettings> {
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     await recordChanges(ctx, tx, worldId, adminId, changes, reason);
     await publishToWorld(tx, worldId, 'world.settings.changed', {});
     return getWorldSettings(tx, ctx.definitions, worldId);

@@ -8,7 +8,6 @@ import {
   buildings,
   convoys,
   worldTiles,
-  worlds,
   type BattleParticipantRow,
   type BattleRow,
   type DbExecutor,
@@ -18,7 +17,6 @@ import {
   addUnits,
   advanceMilitary,
   isMoving,
-  nextMilitaryMoment,
   splitContents,
   subtractUnits,
   SUPPLY_RESOURCES,
@@ -55,10 +53,8 @@ import {
   type ArmyRecord,
   type Holdings,
 } from '../armies/records';
-import { getGameTime } from '../clock/service';
 import { buildingName } from '../buildings/construction';
 import { finishRepairs, nextRepairEnd } from '../buildings/damage';
-import { resumeProduction } from '../buildings/jobs';
 import { loadBuildings, loadJobsInWorld, suppliedTime } from '../buildings/records';
 import type { GameContext } from '../context';
 import {
@@ -71,22 +67,15 @@ import {
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
-import { lockWorld } from '../world/service';
 import { recordFire } from './fire';
 import { newBattleSeed } from './seeds';
 import { insertGuards, recordAtBuilding } from './sieges';
 import { awardTrophies } from './trophies';
 
 /**
- * Connects the military simulation in the game engine to the database.
- *
- * `withMilitary` is the only way to change an army or a battle. It locks the
- * world, brings the simulation up to the present, runs the command, and lets
- * the simulation react to it. A command therefore never sees a situation in
- * which something overdue has not happened yet, however late the worker is.
- *
- * Commands about buildings and research go through it as well, because armies
- * can change what those commands depend on.
+ * Connects the military simulation in the game engine to the database: loads
+ * the world for it, lets it run up to a moment, and stores what happened.
+ * `world/commands.ts` decides when.
  */
 
 export interface Military {
@@ -112,75 +101,7 @@ export interface Military {
   storeAccounts: Map<string, string>;
 }
 
-export async function withMilitary(
-  ctx: GameContext,
-  tx: Transaction,
-  worldId: string,
-  command: (military: Military) => Promise<void> = async () => undefined,
-  /** Game time (ms) that counts as the present, for events that are processed late. */
-  until?: number,
-): Promise<Military> {
-  const { militaryUpdatedAt } = await lockWorld(tx, worldId);
-  const now = until ?? (await getGameTime(ctx, tx, worldId));
-  const military = await loadMilitary(ctx, tx, worldId, now, militaryUpdatedAt);
-  await catchUpWithRepairs(ctx, tx, military);
-  await command(military);
-  // The command may have changed what is inside a building, or the building itself.
-  military.state.buildings = await loadStandingBuildings(ctx, tx, worldId);
-  await catchUp(ctx, tx, military, now);
-  await tx
-    .update(worlds)
-    .set({ militaryUpdatedAt: new Date(military.state.now) })
-    .where(eq(worlds.id, worldId));
-  await setAlarm(tx, military);
-  await resumeProduction(ctx, tx, worldId, military.state.now);
-  return military;
-}
-
-/**
- * Runs a command about buildings or research in its own transaction, when it is
- * its turn in the world and everything overdue has happened.
- */
-export async function runInWorld<T>(
-  ctx: GameContext,
-  worldId: string,
-  command: (tx: Transaction, now: number, military: Military) => Promise<T>,
-): Promise<T> {
-  return ctx.db.transaction(async (tx) => {
-    const result: { value?: T } = {};
-    await withMilitary(ctx, tx, worldId, async (military) => {
-      result.value = await command(tx, military.now, military);
-    });
-    return result.value as T;
-  });
-}
-
-/** At start-up: makes sure that the simulation goes on, without running ahead of other events. */
-export async function resumeMilitary(
-  ctx: GameContext,
-  tx: Transaction,
-  worldId: string,
-): Promise<void> {
-  const { militaryUpdatedAt } = await lockWorld(tx, worldId);
-  const now = await getGameTime(ctx, tx, worldId);
-  await setAlarm(tx, await loadMilitary(ctx, tx, worldId, now, militaryUpdatedAt));
-}
-
-async function setAlarm(tx: Transaction, { simulation, state, worldId }: Military): Promise<void> {
-  const next = nextMilitaryMoment(simulation, state);
-  if (next !== null) {
-    // Only an alarm clock: what happens then is decided by the state.
-    await scheduleEvent(tx, {
-      worldId,
-      type: 'MILITARY_UPDATE',
-      entityType: 'world',
-      entityId: worldId,
-      due: { gameTime: next },
-    });
-  }
-}
-
-async function loadMilitary(
+export async function loadMilitary(
   ctx: GameContext,
   tx: Transaction,
   worldId: string,
@@ -386,7 +307,7 @@ async function postSupplies(tx: Transaction, military: Military): Promise<void> 
 }
 
 /** Buildings as the simulation sees them, with the units that are inside or being trained. */
-async function loadStandingBuildings(
+export async function loadStandingBuildings(
   ctx: GameContext,
   tx: Transaction,
   worldId: string,
@@ -426,7 +347,7 @@ async function loadStandingBuildings(
  * Repairs change what armies find at a building. So the simulation runs up to
  * the end of each one that is due, and then goes on with the building whole.
  */
-async function catchUpWithRepairs(
+export async function catchUpWithRepairs(
   ctx: GameContext,
   tx: Transaction,
   military: Military,
@@ -446,7 +367,7 @@ async function catchUpWithRepairs(
  * Lets the simulation run up to a moment. It stops whenever a convoy is due, so
  * that what has arrived is there for whatever happens after that.
  */
-async function catchUp(
+export async function catchUp(
   ctx: GameContext,
   tx: Transaction,
   military: Military,

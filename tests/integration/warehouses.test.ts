@@ -6,6 +6,7 @@ import type { OwnedBuilding } from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -67,7 +68,7 @@ const error = (res: { json: () => { error: { code: string } } }) => res.json().e
 /** Puts things into a building from nowhere. */
 async function fill(id: string, assets: Record<string, number>, trophies = 0) {
   const { inventoryAccountId } = await find(id);
-  return t.ctx.db.transaction(async (tx) => {
+  return inTurn(t.ctx, async (tx) => {
     const source = await getSystemAccountId(tx, worldId, 'admin');
     const ids: string[] = [];
     for (let i = 0; i < trophies; i++)
@@ -284,7 +285,7 @@ async function destroy(id: string) {
   const { destroyBuilding } = await import('../../apps/server/src/buildings/destruction');
   const { loadBuildings } = await import('../../apps/server/src/buildings/records');
   const { accountId } = await alice.assets();
-  await t.ctx.db.transaction(async (tx) => {
+  await inTurn(t.ctx, async (tx) => {
     const [record] = await loadBuildings(tx, eq(buildings.id, id), { lock: true });
     await destroyBuilding(t.ctx, tx, record!, {
       at: t.clock.now().getTime(),

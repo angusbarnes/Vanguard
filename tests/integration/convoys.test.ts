@@ -6,6 +6,7 @@ import type { Army, Convoy, OwnedBuilding } from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -73,7 +74,7 @@ const code = (res: { json: () => { error: { code: string } } }) => res.json().er
 
 async function fill(buildingId: string, assets: Record<string, number>) {
   const [row] = await t.ctx.db.select().from(buildings).where(eq(buildings.id, buildingId));
-  await t.ctx.db.transaction(async (tx) =>
+  await inTurn(t.ctx, async (tx) =>
     postTransaction(tx, {
       worldId,
       type: 'ADMIN_ADJUSTMENT',
@@ -154,7 +155,7 @@ describe('sending goods', () => {
     const { wood } = await alice.balances();
     const { loadBuildings } = await import('../../apps/server/src/buildings/records');
     const { destroyBuilding } = await import('../../apps/server/src/buildings/destruction');
-    await t.ctx.db.transaction(async (tx) => {
+    await inTurn(t.ctx, async (tx) => {
       const [record] = await loadBuildings(tx, eq(buildings.id, depot), { lock: true });
       await destroyBuilding(t.ctx, tx, record!, {
         at: t.clock.now().getTime(),

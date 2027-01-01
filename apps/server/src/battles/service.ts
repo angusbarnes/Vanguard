@@ -17,6 +17,7 @@ import type { Battle, BattleArmy, BattleDetailResponse } from '@vanguard/shared'
 import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { transact } from '../realtime/live';
 import { publishToPlayer } from '../realtime/publish';
 import { loadParticipants } from './military';
 
@@ -167,7 +168,7 @@ export async function honorGrave(
   playerId: string,
   battleId: string,
 ): Promise<void> {
-  await ctx.db.transaction(async (tx) => {
+  await transact(ctx, async (tx) => {
     const [battle] = await tx
       .select({ status: battles.status })
       .from(battles)

@@ -58,7 +58,7 @@ describe('registration', () => {
   });
 
   it('can hash passwords with scrypt when configured', async () => {
-    const hashed = await createTestApp({ PASSWORD_SCHEME: 'scrypt' });
+    const hashed = await createTestApp({ PASSWORD_SCHEME: 'scrypt', WORLD_KEY: 'another-world' });
     try {
       await hashed.app.inject({
         method: 'POST',

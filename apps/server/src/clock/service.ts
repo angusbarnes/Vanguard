@@ -10,6 +10,7 @@ import {
 } from '@vanguard/game-engine';
 import type { ClockState, ClockTimeline, UpdateClockRequest } from '@vanguard/shared';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { publishToWorld } from '../realtime/publish';
 
 /**
@@ -107,7 +108,7 @@ export async function updateClock(
   worldId: string,
   change: UpdateClockRequest,
 ): Promise<ClockState> {
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     const [row] = await tx
       .select()
       .from(gameClocks)

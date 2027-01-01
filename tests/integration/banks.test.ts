@@ -13,6 +13,7 @@ import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
+import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
@@ -92,7 +93,7 @@ async function fillBank(amount: number) {
 
 async function stock(buildingId: string, assets: Record<string, number>) {
   const [row] = await t.ctx.db.select().from(buildings).where(eq(buildings.id, buildingId));
-  await t.ctx.db.transaction(async (tx) =>
+  await inTurn(t.ctx, async (tx) =>
     postTransaction(tx, {
       worldId,
       type: 'ADMIN_ADJUSTMENT',

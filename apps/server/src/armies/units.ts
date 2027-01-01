@@ -28,12 +28,14 @@ import type {
 import { AppError } from '../api/errors';
 import { createArmyAccount } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { recordOf, toArmyState, withMilitary, type Military } from '../battles/military';
+import { recordOf, toArmyState, type Military } from '../battles/military';
+import { withMilitary } from '../world/commands';
 import { newNameSeed } from '../battles/seeds';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
+import { inTurn } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { nameOf, ownArmy, ownView, refuseInBattle, requireGarrison } from './orders';
 import { legColumns, loadArmies, type ArmyRecord } from './records';
@@ -65,7 +67,7 @@ export async function createArmy(
   { from, units }: CreateArmyRequest,
 ): Promise<Army> {
   requireUnits(ctx, units);
-  return ctx.db.transaction(async (tx) => {
+  return inTurn(ctx, async (tx) => {
     let createdId = '';
     const military = await withMilitary(ctx, tx, world.id, async (m) => {
       const [source] = await loadHolders(ctx, tx, m, playerId, [from]);
@@ -105,7 +107,7 @@ export async function transferArmyUnits(
   { from, to, units }: TransferArmyUnitsRequest,
 ): Promise<void> {
   requireUnits(ctx, units);
-  await ctx.db.transaction((tx) =>
+  await inTurn(ctx, (tx) =>
     withMilitary(ctx, tx, world.id, async (m) => {
       const [source, target] = await loadHolders(ctx, tx, m, playerId, [from, to]);
       if (!source || !target) throw new Error('Both sides of the transfer must be loaded');

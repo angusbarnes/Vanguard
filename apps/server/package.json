@@ -4,10 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=../../.env src/bootstrap/api.ts",
-    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/bootstrap/worker.ts",
-    "start": "tsx src/bootstrap/api.ts",
-    "start:worker": "tsx src/bootstrap/worker.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/bootstrap/server.ts",
+    "start": "tsx src/bootstrap/server.ts",
     "seed": "tsx --env-file-if-exists=../../.env src/bootstrap/seed.ts",
     "typecheck": "tsc -p tsconfig.json",
     "ledger:verify": "tsx --env-file-if-exists=../../.env src/bootstrap/verify-ledger.ts",

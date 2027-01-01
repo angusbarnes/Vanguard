@@ -4,7 +4,7 @@ import { assetName, isWithinRadius, transferEntries } from '@vanguard/game-engin
 import type { TransferUnitsRequest, TransferUnitsResponse } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { postTransaction } from '../assets/ledger';
-import { runInWorld } from '../battles/military';
+import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { buildingName } from './construction';
