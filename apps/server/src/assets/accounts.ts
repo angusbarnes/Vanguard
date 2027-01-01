@@ -21,6 +21,7 @@ import { postTransaction } from './ledger';
  * - research: sink for research costs
  * - mint: source and sink of the money that the commodities market pays and takes, sink
  *   for the server tariff
+ * - merchants: source of the goods that the commodities market gets from elsewhere
  * - battle: sink for units lost in battle and for destroyed buildings with what was lost
  *   in them, source of trophies
  * - grants: source of starting resources
@@ -33,6 +34,7 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'manufacturing',
   'research',
   'mint',
+  'merchants',
   'battle',
   'grants',
   'admin',
@@ -111,8 +113,7 @@ export async function openBankAccount(
 
 /**
  * What the commodities market has in stock. Unlike a SYSTEM account it can run
- * out, so nobody can buy more than others have sold. It is opened when it is
- * first needed; the caller holds the world lock.
+ * out, so nobody can buy more than it has. It is opened when it is first needed; the caller holds the world lock.
  */
 export async function marketAccountId(tx: Transaction, worldId: string): Promise<string> {
   return (await findMarketAccountId(tx, worldId)) ?? createHolderAccount(tx, worldId, 'MARKET');

@@ -64,10 +64,23 @@ export const resourceDefinitionSchema = z.object({
   /** Set for commodities, which the market trades in (spec 10.6). */
   market: z
     .object({
-      /** What the market pays for one while it has none, in `config.money.currency`. */
+      /** What the market normally pays for one, in `config.money.currency`. */
       basePrice: z.number().positive(),
-      /** The stock at which the price is half way down to its floor. */
+      /** How much players have to sell for the price to fall half way to its floor. */
       depth: z.number().int().positive(),
+      /** How much more the market asks for one than it pays, as a fraction. An admin can change it. */
+      spread: z.number().positive().max(1),
+      /** How far the price typically drifts in a real day by itself, as a fraction. */
+      volatility: z.number().nonnegative().max(1),
+      /** Real days in which half of a drift away from the normal price is undone. */
+      reversionDays: z.number().positive(),
+      /** The normal price is this fraction higher in the middle of the peak month, and lower half a year on. */
+      season: z
+        .object({
+          peakMonth: z.number().int().min(1).max(12),
+          amplitude: z.number().positive().max(0.5),
+        })
+        .optional(),
     })
     .optional(),
 });
@@ -568,13 +581,31 @@ export const gameConfigSchema = z.object({
   }),
   /** The commodities market (spec 10.6). */
   market: z.object({
-    /** The part of its base price that a commodity never falls below, however much there is. */
-    priceFloor: z.number().positive().max(1),
+    /** The part of its price that selling cannot push a commodity below, however much is sold. */
+    priceFloor: z.number().positive().lt(1),
+    /** Real time between price steps. */
+    stepMinutes: z
+      .number()
+      .int()
+      .positive()
+      .refine((n) => 60 % n === 0, 'An hour must be a whole number of steps'),
+    /** How much a price can move in one step without an order, up or down. Every spread is larger. */
+    maxStepPercent: z.number().positive().max(10),
+    /** Real hours in which half of what orders did to a price is forgotten. */
+    pressureHalfLifeHours: z.number().positive(),
+    /** Real hours in which half of the way to a price that an admin aims for is covered. */
+    targetHalfLifeHours: z.number().positive(),
     /**
-     * How much more the market asks for something than it pays for it, as a
-     * fraction. The default of a world setting (spec 22.5).
+     * Slow changes of direction on top of the noise. `strength` is their usual
+     * size compared to the noise of one step.
      */
-    spread: z.number().min(0).max(1),
+    trend: z.object({ halfLifeHours: z.number().positive(), strength: z.number().nonnegative() }),
+    /** Merchants from elsewhere, who fill the stock up to this part of `depth`, and no further. */
+    merchants: z.object({
+      stockShare: z.number().nonnegative(),
+      /** Of that level, each real hour. */
+      percentPerHour: z.number().positive().max(100),
+    }),
   }),
   /** Percent of every balance per real day. The default of a world setting (spec 22.5). */
   serverTariffPercent: z.number().min(0).max(100),

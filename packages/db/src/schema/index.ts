@@ -14,3 +14,4 @@ export * from './trade';
 export * from './convoys';
 export * from './settings';
 export * from './banks';
+export * from './market';

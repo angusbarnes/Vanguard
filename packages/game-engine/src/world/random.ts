@@ -25,6 +25,10 @@ export function seedFromString(text: string): number {
   return h >>> 0;
 }
 
+/** A normally distributed number, with mean 0 and standard deviation 1. */
+export const gaussian = (random: () => number): number =>
+  Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
 /** One of the options, each as likely as the others. */
 export function pick<T>(options: readonly T[], random: () => number): T {
   const chosen = options[Math.floor(random() * options.length)];

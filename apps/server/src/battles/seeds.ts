@@ -4,4 +4,6 @@ import { randomInt } from 'node:crypto';
 
 export const newBattleSeed = (): number => randomInt(2 ** 32);
 
+export const newMarketSeed = (): number => randomInt(2 ** 32);
+
 export const newNameSeed = (): number => randomInt(2 ** 32);

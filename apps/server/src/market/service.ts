@@ -1,4 +1,4 @@
-import type { DbExecutor, Transaction, WorldRow } from '@vanguard/db';
+import type { MarketPriceRow, Transaction, WorldRow } from '@vanguard/db';
 import {
   assetName,
   commoditiesOf,
@@ -31,45 +31,52 @@ import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
 import { requireSpace, requireWarehouse } from '../logistics/stock';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
-import { getWorldSettings } from '../world/settings';
+import { loadPrices, pricesDayAgo, savePrice } from './prices';
 
 /**
- * The commodities market (spec 10.6). Raw goods are zero-sum: the market sells
- * only what players have sold to it. Money is not: the market makes the coins
- * that it pays, and those that it is paid disappear.
+ * The commodities market (spec 10.6). It sells what players have sold to it and
+ * what merchants bring. It makes the coins that it pays, and those that it is
+ * paid disappear. How prices move by themselves is in `prices.ts`.
  */
 
 export async function getMarket(ctx: GameContext, world: WorldRow): Promise<MarketResponse> {
   const accountId = await findMarketAccountId(ctx.db, world.id);
   const stock = accountId ? await getBalances(ctx.db, accountId) : {};
-  const terms = await marketTerms(ctx, ctx.db, world.id);
+  const commodities = commoditiesOf(ctx.definitions);
+  const priceOf = await loadPrices(ctx.db, world.id);
+  const dayAgo = await pricesDayAgo(
+    ctx,
+    world.id,
+    commodities.map((c) => c.id),
+  );
   return {
-    spread: terms.spread,
-    listings: commoditiesOf(ctx.definitions).map((r) => listingOf(terms, r, stock[r.id] ?? 0)),
+    listings: commodities.map((c) => ({
+      ...listingOf(ctx.definitions.config.market, c, priceOf(c.id), stock[c.id] ?? 0),
+      dayAgo: dayAgo.get(c.id) ?? null,
+    })),
   };
 }
 
-/** The terms of the market, with the spread as the world has it set now. */
-async function marketTerms(
-  ctx: GameContext,
-  db: DbExecutor,
-  worldId: string,
-): Promise<DefinitionRegistry['config']['market']> {
-  const { marketSpread } = await getWorldSettings(db, ctx.definitions, worldId);
-  return { ...ctx.definitions.config.market, spread: marketSpread };
-}
-
-function listingOf(
+export function listingOf(
   terms: DefinitionRegistry['config']['market'],
   { id, market }: ResourceDefinition,
+  price: MarketPriceRow,
   stock: number,
 ): MarketListing {
   if (!market) throw new Error(`"${id}" is not a commodity`);
+  const { drift, pressure } = price;
+  const spread = price.spread ?? market.spread;
   return {
     assetId: id,
     stock,
-    sellPrice: marketPrice(market, terms, stock),
-    buyPrice: stock > 0 ? marketPrice(market, terms, stock - 1) * (1 + terms.spread) : null,
+    sellPrice: marketPrice(market, terms, price),
+    buyPrice:
+      stock > 0
+        ? marketPrice(market, terms, { drift, pressure: pressure - 1 }) * (1 + spread)
+        : null,
+    spread,
+    drift,
+    pressure,
   };
 }
 
@@ -97,17 +104,18 @@ export async function placeOrder(
       ? await activeWarehouse(ctx, tx, playerId, warehouseId, now)
       : undefined;
     const goodsAccountId = store?.inventoryAccountId ?? playerAccountId;
-    const terms = await marketTerms(ctx, tx, world.id);
+    const terms = ctx.definitions.config.market;
+    const price = (await loadPrices(tx, world.id))(assetId);
     const stockAccountId = await marketAccountId(tx, world.id);
     const mintAccountId = await getSystemAccountId(tx, world.id, 'mint');
     const stock = (await getBalances(tx, stockAccountId))[assetId] ?? 0;
 
     const goods = { [assetId]: quantity };
     let coins: number;
-    let left: number;
+    /** Goods that the market gains, or loses. */
+    const gained = side === 'sell' ? quantity : -quantity;
     if (side === 'sell') {
-      coins = saleProceeds(market, terms, stock, quantity);
-      left = stock + quantity;
+      coins = saleProceeds(market, terms, price, quantity);
       if (coins === 0) {
         throw new AppError(409, 'WORTH_NOTHING', 'So little of it is not worth a single coin.');
       }
@@ -120,8 +128,7 @@ export async function placeOrder(
           `The market only has ${stock.toLocaleString('en')} × ${name}.`,
         );
       }
-      coins = purchaseCost(market, terms, stock, quantity);
-      left = stock - quantity;
+      coins = purchaseCost(market, terms, price, quantity, price.spread ?? market.spread);
       if (limit !== undefined && coins > limit) throw priceChanged(coins);
       if (store) await requireSpace(ctx, tx, store, { goods, trophyIds: [] });
     }
@@ -141,7 +148,9 @@ export async function placeOrder(
           ? [...transferEntries(goodsAccountId, stockAccountId, goods), ...payment]
           : [...payment, ...transferEntries(stockAccountId, goodsAccountId, goods)],
     });
-    const listing = listingOf(terms, commodity, left);
+    const moved = { ...price, pressure: price.pressure + gained };
+    await savePrice(tx, moved);
+    const listing = listingOf(terms, commodity, moved, stock + gained);
     const balances = await getBalances(tx, playerAccountId);
     await publishToWorld(tx, world.id, 'world.market.changed', listing);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });

@@ -3,6 +3,9 @@ import type { AbundanceGradeDefinition, ResourceDefinition } from '../schemas/de
 /**
  * Geographic resource types (spec 6.3). In milestone 3 each of these becomes
  * a fungible asset definition; the ids here are the stable keys.
+ *
+ * How much the prices of commodities move follows the real world, at about twice
+ * the speed: oil a lot, food a little but with the seasons (spec 10.6).
  */
 export const RESOURCE_DEFINITIONS = [
   {
@@ -10,35 +13,65 @@ export const RESOURCE_DEFINITIONS = [
     name: 'Iron',
     description: 'Common ore used for tools, weapons and heavy industry.',
     category: 'mineral',
-    market: { basePrice: 10, depth: 5000 },
+    market: {
+      basePrice: 10,
+      depth: 5000,
+      spread: 0.02,
+      volatility: 0.035,
+      reversionDays: 10,
+    },
   },
   {
     id: 'copper',
     name: 'Copper',
     description: 'Conductive ore used in manufacturing.',
     category: 'mineral',
-    market: { basePrice: 12, depth: 5000 },
+    market: {
+      basePrice: 12,
+      depth: 5000,
+      spread: 0.015,
+      volatility: 0.025,
+      reversionDays: 10,
+    },
   },
   {
     id: 'gold',
     name: 'Gold',
     description: 'Rare precious metal; the basis of currency and trade.',
     category: 'mineral',
-    market: { basePrice: 100, depth: 500 },
+    market: {
+      basePrice: 100,
+      depth: 500,
+      spread: 0.01,
+      volatility: 0.015,
+      reversionDays: 20,
+    },
   },
   {
     id: 'wood',
     name: 'Wood',
     description: 'Timber harvested from forests, used in construction.',
     category: 'organic',
-    market: { basePrice: 6, depth: 5000 },
+    market: {
+      basePrice: 6,
+      depth: 5000,
+      spread: 0.02,
+      volatility: 0.035,
+      reversionDays: 10,
+    },
   },
   {
     id: 'crude_oil',
     name: 'Crude Oil',
     description: "Liquid gold. Texan Syrrup. The Ol' Dinosaur Gravy.",
     category: 'organic',
-    market: { basePrice: 15, depth: 4000 },
+    market: {
+      basePrice: 15,
+      depth: 4000,
+      spread: 0.02,
+      volatility: 0.05,
+      reversionDays: 10,
+    },
   },
   {
     // Farms grew this before they had crops. Nothing makes it any more; it is eaten first.
@@ -54,7 +87,14 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms. People eat them as they are.',
     category: 'organic',
     tags: ['food'],
-    market: { basePrice: 4, depth: 8000 },
+    market: {
+      basePrice: 4,
+      depth: 8000,
+      spread: 0.015,
+      volatility: 0.008,
+      reversionDays: 5,
+      season: { peakMonth: 6, amplitude: 0.05 },
+    },
   },
   {
     id: 'fish',
@@ -62,7 +102,14 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Caught by fisheries. People eat it.',
     category: 'organic',
     tags: ['food'],
-    market: { basePrice: 5, depth: 8000 },
+    market: {
+      basePrice: 5,
+      depth: 8000,
+      spread: 0.015,
+      volatility: 0.012,
+      reversionDays: 5,
+      season: { peakMonth: 2, amplitude: 0.05 },
+    },
   },
   {
     id: 'wheat',
@@ -70,7 +117,14 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms to feed chickens and cows.',
     category: 'organic',
     tags: ['animal_feed'],
-    market: { basePrice: 3, depth: 8000 },
+    market: {
+      basePrice: 3,
+      depth: 8000,
+      spread: 0.015,
+      volatility: 0.02,
+      reversionDays: 7,
+      season: { peakMonth: 5, amplitude: 0.06 },
+    },
   },
   {
     id: 'corn',
@@ -78,14 +132,28 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Grown on farms to feed chickens and cows.',
     category: 'organic',
     tags: ['animal_feed'],
-    market: { basePrice: 3, depth: 8000 },
+    market: {
+      basePrice: 3,
+      depth: 8000,
+      spread: 0.015,
+      volatility: 0.02,
+      reversionDays: 7,
+      season: { peakMonth: 6, amplitude: 0.06 },
+    },
   },
   {
     id: 'sunflowers',
     name: 'Sunflowers',
     description: 'Every farm has a harvest of them once every three months.',
     category: 'organic',
-    market: { basePrice: 30, depth: 1000 },
+    market: {
+      basePrice: 30,
+      depth: 1000,
+      spread: 0.02,
+      volatility: 0.025,
+      reversionDays: 7,
+      season: { peakMonth: 8, amplitude: 0.08 },
+    },
   },
   {
     id: 'honey',
@@ -93,7 +161,14 @@ export const RESOURCE_DEFINITIONS = [
     description: 'Made by the bees of an apiary. People eat it, though it seems a waste.',
     category: 'organic',
     tags: ['food'],
-    market: { basePrice: 14, depth: 3000 },
+    market: {
+      basePrice: 14,
+      depth: 3000,
+      spread: 0.015,
+      volatility: 0.01,
+      reversionDays: 7,
+      season: { peakMonth: 3, amplitude: 0.05 },
+    },
   },
 ] as const satisfies readonly ResourceDefinition[];
 

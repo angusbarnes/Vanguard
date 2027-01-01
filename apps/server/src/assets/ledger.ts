@@ -47,6 +47,7 @@ export type TransactionType =
   | 'STOCK_MOVED'
   | 'MARKET_SALE'
   | 'MARKET_PURCHASE'
+  | 'MARKET_DELIVERY'
   | 'CONVOY_SENT'
   | 'CONVOY_ARRIVED'
   | 'CONVOY_RAIDED'

@@ -61,7 +61,16 @@ export const GAME_CONFIG = {
   trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
   /** Coins are in accounts, never in stores. Each bank has one more, with its own limit. */
   money: { currency: 'coins', name: 'Coins', defaultLimit: 250_000, raidPercent: 50 },
-  market: { priceFloor: 0.1, spread: 0.05 },
+  /** All real time (spec 5.6, 10.6). */
+  market: {
+    priceFloor: 0.1,
+    stepMinutes: 5,
+    maxStepPercent: 0.8,
+    pressureHalfLifeHours: 24,
+    targetHalfLifeHours: 24,
+    trend: { halfLifeHours: 12, strength: 0.06 },
+    merchants: { stockShare: 0.5, percentPerHour: 3 },
+  },
   /** Nothing is taken until an admin decides that there is too much money (spec 9.8). */
   serverTariffPercent: 0,
   /** Each project keeps one builder busy. */

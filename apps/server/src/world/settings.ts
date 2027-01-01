@@ -1,5 +1,5 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
-import { worldSettingChanges, type DbExecutor } from '@vanguard/db';
+import { worldSettingChanges, type DbExecutor, type Transaction } from '@vanguard/db';
 import type { DefinitionRegistry } from '@vanguard/game-engine';
 import {
   worldSettingsSchema,
@@ -17,7 +17,7 @@ import { publishToWorld } from '../realtime/publish';
 
 export const defaultWorldSettings = ({ config }: DefinitionRegistry): WorldSettings => ({
   serverTariffPercent: config.serverTariffPercent,
-  marketSpread: config.market.spread,
+  marketDrift: true,
 });
 
 export async function getWorldSettings(
@@ -51,17 +51,29 @@ export async function updateWorldSettings(
   { changes, reason }: UpdateWorldSettingsRequest,
 ): Promise<WorldSettings> {
   return ctx.db.transaction(async (tx) => {
-    await tx.insert(worldSettingChanges).values(
-      Object.entries(changes).map(([key, value]) => ({
-        worldId,
-        key,
-        value,
-        changedBy: adminId,
-        reason,
-        createdAt: ctx.wallClock.now(),
-      })),
-    );
+    await recordChanges(ctx, tx, worldId, adminId, changes, reason);
     await publishToWorld(tx, worldId, 'world.settings.changed', {});
     return getWorldSettings(tx, ctx.definitions, worldId);
   });
+}
+
+/** Writes down what an admin changed. Also for changes that are not settings, as a record only. */
+export async function recordChanges(
+  ctx: Pick<GameContext, 'wallClock'>,
+  tx: Transaction,
+  worldId: string,
+  adminId: string,
+  changes: object,
+  reason: string,
+): Promise<void> {
+  await tx.insert(worldSettingChanges).values(
+    Object.entries(changes).map(([key, value]) => ({
+      worldId,
+      key,
+      value,
+      changedBy: adminId,
+      reason,
+      createdAt: ctx.wallClock.now(),
+    })),
+  );
 }

@@ -1,8 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import {
   adjustAssetsRequestSchema,
+  definitionIdSchema,
   updateClockRequestSchema,
+  updateCommodityRequestSchema,
   updateWorldSettingsRequestSchema,
+  type AdminMarketResponse,
   type AssetBalances,
   type ClockState,
   type EconomyResponse,
@@ -13,6 +16,7 @@ import { adjustPlayerAssets } from '../assets/service';
 import { requireAdmin } from '../authentication/routes';
 import { getClockState, updateClock } from '../clock/service';
 import type { AppContext } from '../context';
+import { getAdminMarket, updateCommodity } from '../market/administration';
 import { getWorldByKey } from '../world/service';
 import { getEconomy } from './economy';
 import { defaultWorldSettings, getWorldSettings, updateWorldSettings } from '../world/settings';
@@ -59,6 +63,23 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
     requireAdmin(request);
     return getEconomy(ctx, await currentWorld());
   });
+
+  app.get('/api/admin/market', async (request): Promise<AdminMarketResponse> => {
+    requireAdmin(request);
+    return getAdminMarket(ctx, await currentWorld());
+  });
+
+  app.put<{ Params: { assetId: string } }>(
+    '/api/admin/market/:assetId',
+    async (request): Promise<AdminMarketResponse> => {
+      const { player } = requireAdmin(request);
+      const assetId = parseInput(definitionIdSchema, request.params.assetId);
+      const input = parseInput(updateCommodityRequestSchema, request.body);
+      const market = await updateCommodity(ctx, await currentWorld(), player.id, assetId, input);
+      request.log.info({ adminId: player.id, assetId, ...input }, 'Market changed');
+      return market;
+    },
+  );
 
   app.post('/api/admin/assets/adjust', async (request): Promise<{ balances: AssetBalances }> => {
     const { player } = requireAdmin(request);

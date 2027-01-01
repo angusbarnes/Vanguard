@@ -118,6 +118,13 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
     ranks.add(grade.rank);
   }
 
+  // Otherwise a player could buy just before a price step and sell right after it (spec 10.6).
+  for (const { id, market } of resources.values()) {
+    if (market && market.spread <= set.config.market.maxStepPercent / 100) {
+      issues.push(`the spread of "${id}" must be larger than a price step`);
+    }
+  }
+
   const items = indexById('item', set.items, itemDefinitionSchema, issues);
   const { currency } = set.config.money;
   const units = indexById('unit', set.units, unitDefinitionSchema, issues);

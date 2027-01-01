@@ -113,6 +113,8 @@ export interface ServerToClientEvents {
   'world.convoy.removed': (payload: WorldConvoyRemovedPayload) => void;
   /** Somebody sold something to the market, or bought it. */
   'world.market.changed': (payload: MarketListing) => void;
+  /** All prices moved by themselves, or an administrator moved one: reload them. */
+  'world.market.moved': (payload: Record<string, never>) => void;
   /** An administrator changed a setting that prices or accounts depend on. */
   'world.settings.changed': (payload: Record<string, never>) => void;
   'world.battle.changed': (payload: WorldBattleChangedPayload) => void;

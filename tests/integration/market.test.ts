@@ -1,11 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildings, players } from '@vanguard/db';
-import { transferEntries } from '@vanguard/game-engine';
-import type { MarketListing, MarketOrderRequest, OwnedBuilding } from '@vanguard/shared';
+import { buildings, marketPriceHistory, players, worldSettingChanges } from '@vanguard/db';
+import { commoditiesOf, normalStock, transferEntries } from '@vanguard/game-engine';
+import type {
+  AdminMarketResponse,
+  MarketHistoryResponse,
+  MarketOrderRequest,
+  MarketResponse,
+  OwnedBuilding,
+} from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
+import { advanceMarket, purgeMarketHistory } from '../../apps/server/src/market/prices';
+import { getWorldByKey } from '../../apps/server/src/world/service';
 import {
   addPlayer,
   capitalAt,
@@ -15,7 +23,10 @@ import {
 } from './helpers/game';
 import { createTestApp, type TestApp } from './helpers/test-app';
 
-/** The commodities market (spec 10.6): what it pays, what it has, and who may use it. */
+/**
+ * The commodities market (spec 10.6): what it pays, what it has, who may use it, and
+ * how its prices move by themselves. Until `advance` runs, they are at rest.
+ */
 
 let t: TestApp;
 let worldId: string;
@@ -86,18 +97,28 @@ async function mustOrder(player: TestPlayer, body: MarketOrderRequest): Promise<
   if (res.statusCode !== 200) throw new Error(res.body);
   return res.json().coins;
 }
-const listing = async (assetId: string): Promise<MarketListing> =>
+const listing = async (assetId: string) =>
   (await alice.request('GET', '/api/market'))
-    .json()
-    .listings.find((l: MarketListing) => l.assetId === assetId);
+    .json<MarketResponse>()
+    .listings.find((l) => l.assetId === assetId)!;
+const advance = async () => advanceMarket(t.ctx, await getWorldByKey(t.ctx.db, GAME_WORLD_KEY));
+const terms = () => t.ctx.definitions.config.market;
+const ironMarket = () => t.ctx.definitions.resources.get('iron')!.market!;
+const stepHours = () => terms().stepMinutes / 60;
+const maxStep = () => 1 + terms().maxStepPercent / 100 + 1e-9;
 
 describe('the market', () => {
-  it('pays less the more it has, and sells only what it was sold', async () => {
+  it('pays less the more it is sold, and sells only what it has', async () => {
+    const { basePrice, spread } = ironMarket();
     expect(await listing('iron')).toEqual({
       assetId: 'iron',
       stock: 0,
-      sellPrice: 10,
+      sellPrice: basePrice,
       buyPrice: null,
+      spread,
+      drift: 0,
+      pressure: 0,
+      dayAgo: null,
     });
     const none = await order(bob, { side: 'buy', assetId: 'iron', quantity: 1 });
     expect(code(none)).toBe('MARKET_SOLD_OUT');
@@ -108,7 +129,7 @@ describe('the market', () => {
     expect(await alice.coins()).toBe(first + second);
     const { sellPrice, stock } = await listing('iron');
     expect(stock).toBe(2000);
-    expect(sellPrice).toBeLessThan(10);
+    expect(sellPrice).toBeLessThan(basePrice);
 
     // Bob has no coins until he sells something himself.
     const poor = await order(bob, { side: 'buy', assetId: 'iron', quantity: 100 });
@@ -153,5 +174,134 @@ describe('the market', () => {
     const tooMuch = await order(alice, { ...sell, quantity: 1_000_000 });
     expect(code(tooMuch)).toBe('INSUFFICIENT_ASSETS');
     expect((await listing('wood')).stock).toBe(10);
+  });
+});
+
+describe('over time', () => {
+  it('opens with a past and a stock, and then moves in small steps of real time', async () => {
+    await advance();
+    for (const range of ['day', 'week', 'month'] as const) {
+      const { points } = (
+        await alice.request('GET', `/api/market/iron/history?range=${range}`)
+      ).json<MarketHistoryResponse>();
+      expect(points.length).toBeGreaterThan(100);
+      expect(points.at(-1)!.at > points[0]!.at).toBe(true);
+    }
+    const before = await listing('iron');
+    expect(before.dayAgo).not.toBeNull();
+    expect(before.stock).toBe(normalStock(ironMarket(), terms()));
+
+    expect(await advance()).toBe(0);
+    expect((await bob.request('PUT', '/api/admin/clock', { paused: true })).statusCode).toBe(200);
+    t.clock.advanceHours(stepHours());
+    expect(await advance()).toBe(1);
+    const after = await listing('iron');
+    expect(after.sellPrice).not.toBe(before.sellPrice);
+    const ratio = after.sellPrice / before.sellPrice;
+    expect(Math.max(ratio, 1 / ratio)).toBeLessThanOrEqual(maxStep());
+  });
+
+  it('loses money on a round trip within a step, and recovers from a sale', async () => {
+    await advance();
+    await mustOrder(alice, { side: 'sell', assetId: 'wood', quantity: 2000 });
+    const paid = await mustOrder(alice, { side: 'buy', assetId: 'iron', quantity: 500 });
+    t.clock.advanceHours(stepHours());
+    await advance();
+    const got = await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 500 });
+    expect(got).toBeLessThan(paid);
+
+    const { pressure } = await listing('wood');
+    t.clock.advanceHours(5 * terms().pressureHalfLifeHours);
+    await advance();
+    expect((await listing('wood')).pressure).toBeLessThan(pressure / 10);
+  });
+
+  it('has merchants restock what is bought, but never beyond the normal stock', async () => {
+    await advance();
+    const normal = normalStock(ironMarket(), terms());
+    await mustOrder(alice, { side: 'sell', assetId: 'wood', quantity: 3000 });
+    await mustOrder(alice, { side: 'buy', assetId: 'iron', quantity: 300 });
+    t.clock.advanceHours(1);
+    await advance();
+    const { stock } = await listing('iron');
+    expect(stock).toBeGreaterThan(normal - 300);
+    t.clock.advanceHours(100);
+    await advance();
+    expect((await listing('iron')).stock).toBe(normal);
+    // Bought by nobody, so there is more wood than normal, and nobody takes it away.
+    expect((await listing('wood')).stock).toBeGreaterThanOrEqual(3000);
+  });
+
+  it('thins out the history with age, and keeps what the charts show', async () => {
+    await advance();
+    const points = async (range: string) =>
+      (
+        await alice.request('GET', `/api/market/iron/history?range=${range}`)
+      ).json<MarketHistoryResponse>().points;
+    t.clock.advanceHours(24 * 10);
+    await advance();
+    const before = await Promise.all(['day', 'week', 'month'].map(points));
+    const count = () => t.ctx.db.$count(marketPriceHistory);
+    const rows = await count();
+    expect(await purgeMarketHistory(t.ctx)).toBeGreaterThan(0);
+    expect(await count()).toBeLessThan(rows);
+    expect(await Promise.all(['day', 'week', 'month'].map(points))).toEqual(before);
+    expect(await purgeMarketHistory(t.ctx)).toBe(0);
+  });
+});
+
+describe('an admin', () => {
+  const change = (player: TestPlayer, changes: object, assetId = 'iron') =>
+    player.request('PUT', `/api/admin/market/${assetId}`, { changes, reason: 'Testing' });
+  const iron = async () =>
+    (await bob.request('GET', '/api/admin/market'))
+      .json<AdminMarketResponse>()
+      .commodities.find((c) => c.assetId === 'iron')!;
+
+  it('sets a price, a target, a spread and the stock, with a record of it', async () => {
+    await advance();
+    await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 1000 });
+    const { stock } = await iron();
+    const res = await change(bob, { price: 25, target: 30, spread: 0.3, stock: -100 });
+    expect(res.statusCode).toBe(200);
+    const now = await iron();
+    expect(now.sellPrice).toBeCloseTo(25);
+    expect(now.target).toBeCloseTo(30);
+    expect(now.spread).toBe(0.3);
+    expect(now.stock).toBe(stock - 100);
+    const records = await t.ctx.db.select().from(worldSettingChanges);
+    expect(records.map((r) => r.key)).toEqual(['market:iron']);
+
+    expect((await change(bob, { target: null, spread: null })).statusCode).toBe(200);
+    expect(await iron()).toMatchObject({ target: null, spread: ironMarket().spread });
+  });
+
+  it('is the only one who may, and cannot break the rules of the market', async () => {
+    expect((await change(alice, { price: 25 })).statusCode).toBe(403);
+    expect((await alice.request('GET', '/api/admin/market')).statusCode).toBe(403);
+    expect(code(await change(bob, { spread: terms().maxStepPercent / 100 }))).toBe(
+      'SPREAD_TOO_SMALL',
+    );
+    expect(code(await change(bob, { stock: -1 }))).toBe('MARKET_SOLD_OUT');
+    expect(code(await change(bob, { price: 5 }, 'coins'))).toBe('NOT_A_COMMODITY');
+    for (const wrong of [{}, { price: 0 }, { nonsense: 1 }]) {
+      expect((await change(bob, wrong)).statusCode).toBe(400);
+    }
+  });
+
+  it('can stop the random movement, so that prices go to their target', async () => {
+    const off = { changes: { marketDrift: false }, reason: 'Testing' };
+    expect((await bob.request('PUT', '/api/admin/settings', off)).statusCode).toBe(200);
+    await advance();
+    const { basePrice } = ironMarket();
+    expect((await iron()).sellPrice).toBeCloseTo(basePrice);
+    await change(bob, { target: basePrice * 1.2 });
+    t.clock.advanceHours(20 * terms().targetHalfLifeHours);
+    await advance();
+    expect((await iron()).sellPrice).toBeCloseTo(basePrice * 1.2, 2);
+    for (const { id, market } of commoditiesOf(t.ctx.definitions)) {
+      if (id === 'iron' || market.season) continue;
+      expect((await listing(id)).sellPrice).toBeCloseTo(market.basePrice);
+    }
   });
 });
