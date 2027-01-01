@@ -11,6 +11,7 @@ import { postTransaction } from '../assets/ledger';
 import { insertArmyRow } from '../armies/units';
 import { foreignArmyName, legColumns } from '../armies/records';
 import { raidBank, raidedBy } from '../bank/accounts';
+import { noRoomFor } from '../logistics/loot';
 import { buildingName } from '../buildings/construction';
 import { damageBuilding } from '../buildings/damage';
 import { destroyBuilding } from '../buildings/destruction';
@@ -111,7 +112,7 @@ export async function recordAtBuilding(
     }
     case 'building_destroyed': {
       const army = recordOf(military, event.armyId);
-      const goods = await destroyBuilding(ctx, tx, building, {
+      const { taken, leftOut } = await destroyBuilding(ctx, tx, building, {
         at: event.at,
         playerId: army.ownerPlayerId,
         captured: event.captured,
@@ -122,7 +123,7 @@ export async function recordAtBuilding(
       });
       const money = await raidedBy(tx, building.id, army.ownerPlayerId);
       const loot = Object.entries({
-        ...goods,
+        ...taken,
         ...event.captured,
         ...(money > 0 && { [ctx.definitions.config.money.currency]: money }),
       })
@@ -134,7 +135,7 @@ export async function recordAtBuilding(
       );
       await notify(
         army.ownerPlayerId,
-        `${army.name} destroyed ${building.ownerName}'s ${place}.${loot && ` Taken: ${loot}.`}`,
+        `${army.name} destroyed ${building.ownerName}'s ${place}.${loot && ` Taken: ${loot}.`}${noRoomFor(ctx, leftOut)}`,
       );
     }
   }

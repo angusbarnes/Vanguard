@@ -10,6 +10,7 @@ import {
   checkTradeTerms,
   countOf,
   isWarehouse,
+  lacksRoomFor,
   HOUR_MS,
   instanceTransferEntries,
   isMoney,
@@ -25,7 +26,6 @@ import {
 } from '@vanguard/game-engine';
 import type {
   AssetBalances,
-  Cargo,
   Trade,
   UnitSource,
   acceptTradeRequestSchema,
@@ -54,8 +54,8 @@ import { changeOwner, closeAccounts } from '../buildings/ownership';
 import { loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { accountOf, loadStores } from '../logistics/convoys';
-import { loadFreeSpace } from '../logistics/space';
-import { requireSpace } from '../logistics/stock';
+import { loadFreeSpace, loadMainRoom } from '../logistics/space';
+import { requireRoom } from '../logistics/stock';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 import { requireGarrison } from '../armies/orders';
@@ -147,10 +147,10 @@ export async function createTrade(
     if (goodsTo && offer.buildingIds.includes(goodsTo.record.id)) {
       throw new AppError(409, 'NO_DESTINATION', 'Choose a store that you are not giving away.');
     }
-    if (goodsTo) {
-      const goods = withoutMoney(ctx, wanted.goods);
-      await requireRoom(ctx, tx, goodsTo.record, { goods, trophyIds: [] });
-    }
+    await requireRoom(ctx, tx, { worldId: world.id, playerId: sellerId }, goodsTo?.record, {
+      goods: withoutMoney(ctx, wanted.goods),
+      trophyIds: [],
+    });
     const goodsAccountId = goodsFrom?.accountId ?? sellerAccountId;
     const { currency } = ctx.definitions.config.money;
     const usesMoney = !!(offer.goods[currency] ?? wanted.goods[currency]);
@@ -423,12 +423,10 @@ export async function acceptTrade(
         .map((l) => ({ id: l.assetInstanceId!, assetId: l.assetDefinitionId })),
     };
     const paid = { goods: goodsOf(requested), trophies: [] };
-    if (goodsTo) {
-      await requireRoom(ctx, tx, goodsTo.record, {
-        goods: bought.goods,
-        trophyIds: bought.trophies.map((t) => t.id),
-      });
-    }
+    await requireRoom(ctx, tx, { worldId: world.id, playerId: buyerId }, goodsTo?.record, {
+      goods: bought.goods,
+      trophyIds: bought.trophies.map((t) => t.id),
+    });
     await requirePartnerRoom(ctx, tx, offer, paid.goods);
     entries.push(
       ...(await exchangeMoney(ctx, tx, offer, buyerId, now, {
@@ -717,29 +715,29 @@ async function exchangeMoney(
   return entries;
 }
 
-/** Refuses goods that do not fit into the store. The main inventory has no limit. */
-async function requireRoom(
-  ctx: GameContext,
-  tx: Transaction,
-  store: BuildingRecord,
-  cargo: Cargo,
-): Promise<void> {
-  if (isWarehouse(ctx.definitions, store.buildingType)) await requireSpace(ctx, tx, store, cargo);
-}
-
-/** Refuses a payment that the seller's warehouse has no room for any more. */
+/** Refuses a payment that the seller's store has no room for any more. */
 async function requirePartnerRoom(
   ctx: GameContext,
   tx: Transaction,
   offer: TradeOfferRow,
   goods: AssetBalances,
 ): Promise<void> {
-  if (!offer.goodsToBuildingId) return;
-  const [store] = await loadBuildings(tx, {
-    id: offer.goodsToBuildingId,
-    ownerPlayerId: offer.sellerPlayerId,
-  });
-  if (!store || !isWarehouse(ctx.definitions, store.buildingType)) return;
+  const [store] = offer.goodsToBuildingId
+    ? await loadBuildings(tx, {
+        id: offer.goodsToBuildingId,
+        ownerPlayerId: offer.sellerPlayerId,
+      })
+    : [];
+  if (!store || !isWarehouse(ctx.definitions, store.buildingType)) {
+    const owner = { worldId: offer.worldId, playerId: offer.sellerPlayerId };
+    const { room } = await loadMainRoom(ctx.definitions, tx, owner);
+    if (!lacksRoomFor(goods, room)) return;
+    throw new AppError(
+      409,
+      'PARTNER_INVENTORY_FULL',
+      'Their main inventory has no room for the payment at the moment.',
+    );
+  }
   const free = (await loadFreeSpace(ctx.definitions, tx, [store])).get(store.id) ?? 0;
   if (countOf(goods) > free) {
     throw new AppError(

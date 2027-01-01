@@ -32,7 +32,7 @@ import { postTransaction } from '../assets/ledger';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { isAtWork } from '../logistics/sources';
-import { loadFreeSpace } from '../logistics/space';
+import { loadFreeSpace, loadMainRoom } from '../logistics/space';
 import { getRealTimeAt } from '../clock/service';
 import { loadAbsences } from '../realtime/presence';
 import { publishToPlayer } from '../realtime/publish';
@@ -62,9 +62,10 @@ interface CollectInput {
   amounts?: AssetAmounts | undefined;
   /**
    * Where the goods of a building go: as much as fits into the first, the rest
-   * into the next, and what is left stays. Without it, to the main inventory.
+   * into the next, and what is left stays. Without it, to the main inventory, which
+   * has a limit for each item (spec 8.13).
    */
-  destinationsOf?: (building: BuildingRecord) => readonly Destination[];
+  destinationsOf?: (building: BuildingRecord, main: Destination) => readonly Destination[];
   automatic: boolean;
   /** Game time, ms. */
   now: number;
@@ -80,7 +81,8 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   const states = await loadBuildingStates(ctx, tx, input.worldId, settled);
   const productionAccountId = await getSystemAccountId(tx, input.worldId, 'production');
 
-  const main: Destination = { accountId: playerAccountId, room: Infinity };
+  const main = await loadMainRoom(ctx.definitions, tx, input);
+  const leftBehind: AssetBalances = {};
   const entries: JournalEntry[] = [];
   const collected: AssetBalances = {};
   const sources: BuildingRecord[] = [];
@@ -99,14 +101,15 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     const available = collectableGoods(ctx.definitions, state.inventory, production?.made ?? {});
     if (input.amounts) requireCollectable(ctx, input.amounts, available);
 
-    const parts = distribute(
+    const { parts, left } = distribute(
       input.amounts ?? available,
-      input.destinationsOf?.(building) ?? [main],
+      input.destinationsOf?.(building, main) ?? [main],
     );
     for (const { to, goods } of parts) {
       entries.push(...transferEntries(accountId, to, goods));
       for (const [id, n] of Object.entries(goods)) collected[id] = (collected[id] ?? 0) + n;
     }
+    for (const [id, n] of Object.entries(left)) leftBehind[id] = (leftBehind[id] ?? 0) + n;
     if (parts.length > 0) sources.push(building);
   }
 
@@ -130,7 +133,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   if (entries.length > 0) {
     await publishToPlayer(tx, input.playerId, 'player.assets.changed', { balances });
   }
-  return { collected, balances };
+  return { collected, leftBehind, balances };
 }
 
 /** Refuses amounts that the building does not hold, and units. */
@@ -276,13 +279,18 @@ async function collectAutomatically(
       const own = collectors.filter((w) => w.ownerPlayerId === playerId);
       const space = await loadFreeSpace(ctx.definitions, tx, own);
       const stores = new Map(
-        own.map((w) => [w.id, { accountId: w.inventoryAccountId, room: space.get(w.id) ?? 0 }]),
+        own.map((w) => [
+          w.id,
+          {
+            accountId: w.inventoryAccountId,
+            room: { of: 'everything' as const, free: space.get(w.id) ?? 0 },
+          },
+        ]),
       );
-      const main = { accountId: playerAccountId, room: Infinity };
       await collect(ctx, tx, {
         ...target,
         buildings: served,
-        destinationsOf: (b) => [
+        destinationsOf: (b, main) => [
           ...warehousesFor(b).flatMap((w) => stores.get(w.id) ?? []),
           ...(isServedBy(ctx, b, all, now) ? [main] : []),
         ],

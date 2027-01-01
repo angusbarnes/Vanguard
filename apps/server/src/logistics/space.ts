@@ -1,6 +1,15 @@
 import { type DbExecutor } from '@vanguard/db';
-import { countOf, freeSpace, type DefinitionRegistry } from '@vanguard/game-engine';
-import { getBalancesByAccount } from '../assets/accounts';
+import {
+  addUnits,
+  countOf,
+  freeSpace,
+  isWarehouse,
+  mainRoom,
+  type DefinitionRegistry,
+  type Destination,
+} from '@vanguard/game-engine';
+import type { AssetBalances } from '@vanguard/shared';
+import { findPlayerAccountId, getBalances, getBalancesByAccount } from '../assets/accounts';
 import type { BuildingRecord } from '../buildings/records';
 import { memoryOf } from '../world/memory';
 
@@ -12,6 +21,8 @@ export async function loadFreeSpace(
   registry: DefinitionRegistry,
   db: DbExecutor,
   records: readonly BuildingRecord[],
+  /** A convoy that is there now, so that no room is kept for it any more. */
+  arrivingId?: string,
 ): Promise<Map<string, number>> {
   const warehouses = records.flatMap((b) => {
     const { storage, exhibits } = registry.buildings.get(b.buildingType) ?? {};
@@ -22,6 +33,7 @@ export async function loadFreeSpace(
   const { convoys } = memoryOf(db);
   const coming = warehouses
     .flatMap(({ b }) => convoys.by('destination', b.id))
+    .filter((c) => c.id !== arrivingId)
     .map((c) => ({ buildingId: c.toBuildingId, accountId: c.inventoryAccountId }));
   const accountIds = [
     ...warehouses.map(({ b }) => b.inventoryAccountId),
@@ -39,4 +51,32 @@ export async function loadFreeSpace(
       return [b.id, freeSpace(capacity, held(b.inventoryAccountId), expected)];
     }),
   );
+}
+
+/** How much more of each item fits into the main inventory of a player (spec 8.13). */
+export async function loadMainRoom(
+  registry: DefinitionRegistry,
+  db: DbExecutor,
+  { worldId, playerId }: { worldId: string; playerId: string },
+  arrivingId?: string,
+): Promise<Destination> {
+  const accountId = await findPlayerAccountId(db, worldId, playerId);
+  if (!accountId) throw new Error(`Player ${playerId} has no account`);
+  const { convoys, buildings } = memoryOf(db);
+  // Every capital stands for the main inventory.
+  const coming = convoys.by('world', worldId).filter((c) => {
+    const type = buildings.get(c.toBuildingId)?.buildingType;
+    return (
+      c.id !== arrivingId &&
+      c.ownerPlayerId === playerId &&
+      type !== undefined &&
+      !isWarehouse(registry, type)
+    );
+  });
+  const goods = await getBalancesByAccount(
+    db,
+    coming.map((c) => c.inventoryAccountId),
+  );
+  const expected = [...goods.values()].reduce<AssetBalances>(addUnits, {});
+  return { accountId, room: mainRoom(registry, await getBalances(db, accountId), expected) };
 }

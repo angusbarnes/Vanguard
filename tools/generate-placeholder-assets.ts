@@ -799,6 +799,20 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 6, 28, 20, 3, hex('#2b2620'));
     c.fillRect(ox + 7, 29, 18, 1, hex('#a89f88'));
   },
+  keep: (c, ox) => {
+    // A square tower with battlements, a barred gate and a flag.
+    for (const x of [4, 10, 16, 22]) c.fillRect(ox + x, 4, 6, 6, hex('#2b2620'));
+    c.fillRect(ox + 4, 8, 24, 22, hex('#2b2620'));
+    for (const x of [5, 11, 17, 23]) c.fillRect(ox + x, 5, 4, 5, hex('#9aa0a4'));
+    c.fillRect(ox + 5, 9, 22, 3, hex('#9aa0a4'));
+    c.fillRect(ox + 6, 13, 20, 16, hex('#7a8085'));
+    c.fillRect(ox + 21, 13, 5, 16, hex('#63686d'));
+    for (const x of [9, 22]) c.fillRect(ox + x, 15, 1, 5, hex('#2b2620'));
+    c.fillRect(ox + 12, 19, 8, 10, hex('#2b2620'));
+    for (const x of [13, 15, 17]) c.fillRect(ox + x, 20, 1, 9, hex('#d9a441'));
+    c.fillRect(ox + 15, 0, 1, 5, hex('#2b2620'));
+    c.fillRect(ox + 16, 0, 6, 3, hex('#c4513c'));
+  },
   warehouse: (c, ox) => {
     // A wide hall with a rolling door, and crates in front of it.
     c.fillRect(ox + 1, 11, 30, 18, hex('#2b2620'));

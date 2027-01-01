@@ -11,12 +11,18 @@ const at = (id: string, tileX: number, tileY: number, buildingType = 'warehouse'
 });
 
 describe('what fits into a warehouse', () => {
-  it('is everything while there is room, and then the first of the list', () => {
-    const goods = { wood: 30, iron: 50, gold: 20 };
+  const goods = { wood: 30, iron: 50, gold: 20 };
+
+  it('is everything while there is room, and then the first by id', () => {
     expect(countOf(goods)).toBe(100);
     expect(fitInto(goods, 100)).toEqual(goods);
-    expect(fitInto(goods, 45)).toEqual({ wood: 30, iron: 15 });
+    expect(fitInto(goods, 45)).toEqual({ gold: 20, iron: 25 });
     expect(fitInto(goods, 0)).toEqual({});
+  });
+
+  it('takes the same goods whatever order they are listed in', () => {
+    const turned = Object.fromEntries(Object.entries(goods).reverse());
+    expect(fitInto(turned, 45)).toEqual(fitInto(goods, 45));
   });
 });
 

@@ -3,15 +3,17 @@ import {
   addUnits,
   divideContents,
   instanceTransferEntries,
+  tileCentre,
   transferEntries,
 } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { changeRow, memoryOf } from '../world/memory';
-import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
+import { findPlayerAccountId, getSystemAccountId } from '../assets/accounts';
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import { closeBankAccounts, raidBank } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { loadTrophiesIn } from '../logistics/convoy-records';
+import { storeLoot } from '../logistics/loot';
 import { publishChange, publishToPlayer } from '../realtime/publish';
 import { voidOffersFor } from '../trade/escrow';
 import { buildingName } from './construction';
@@ -23,7 +25,8 @@ import { loadBuildingStates, productionAt, type BuildingRecord } from './records
 /**
  * Takes a building out of the game (spec 16.7). Its asset and contents leave
  * through the ledger, less the part that its destroyer takes; the row stays as
- * a record. Returns the goods that were taken. The building must be locked and
+ * a record. Returns the goods that were taken, and those for which the destroyer
+ * had no room. The building must be locked and
  * settled.
  */
 export async function destroyBuilding(
@@ -41,7 +44,7 @@ export async function destroyBuilding(
     loot: boolean;
     description: string;
   },
-): Promise<AssetBalances> {
+): Promise<{ taken: AssetBalances; leftOut: AssetBalances }> {
   // Listing something for trade protects nothing: it comes back first (spec 10.2).
   const name = `${buildingName(ctx, fallen)} at (${fallen.tileX}, ${fallen.tileY})`;
   await voidOffersFor(ctx, tx, fallen.id, `The ${name} was destroyed.`, by.at);
@@ -56,7 +59,7 @@ export async function destroyBuilding(
 
   // What it had produced before the damage is part of the contents.
   const output = productionAt(ctx.definitions, building, state, by.at)?.made ?? {};
-  const { loot: goods, lost } = divideContents(ctx.definitions, addUnits(state.inventory, output), {
+  const { loot, lost } = divideContents(ctx.definitions, addUnits(state.inventory, output), {
     captured: by.captured,
     canLoot: by.loot,
   });
@@ -75,6 +78,14 @@ export async function destroyBuilding(
   await closeBankAccounts(ctx, tx, building, 'destroyed', by.at);
 
   await closeSurroundings(ctx, tx, building, by.at);
+  const { entries, stored, ...kept } = await storeLoot(ctx, tx, {
+    worldId,
+    playerId: by.playerId,
+    fromAccountId: inventoryAccountId,
+    goods: loot,
+    place: tileCentre({ x: building.tileX, y: building.tileY }),
+    now: by.at,
+  });
   const graveyard = await getSystemAccountId(tx, worldId, 'battle');
   await postTransaction(tx, {
     worldId,
@@ -89,7 +100,7 @@ export async function destroyBuilding(
         inventoryAccountId,
         output,
       ),
-      ...transferEntries(inventoryAccountId, destroyerAccountId, goods),
+      ...entries,
       ...transferEntries(inventoryAccountId, by.armyAccountId, by.captured),
       ...transferEntries(inventoryAccountId, graveyard, lost),
       ...trophies.flatMap((t) =>
@@ -136,9 +147,6 @@ export async function destroyBuilding(
       await publishToPlayer(tx, playerId, 'player.trophy.awarded', { instanceId: trophies[0]!.id });
     }
   }
-  if (Object.keys(goods).length > 0) {
-    const balances = await getBalances(tx, destroyerAccountId);
-    await publishToPlayer(tx, by.playerId, 'player.assets.changed', { balances });
-  }
-  return goods;
+  await kept.announce();
+  return { taken: stored, leftOut: kept.lost };
 }

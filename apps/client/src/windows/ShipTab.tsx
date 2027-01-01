@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
+import { lacksRoomFor, roomFor } from '@vanguard/game-engine';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
 import { totalOf } from '../game/contents';
 import { assetName, definitions } from '../game/definitions';
 import { formatDuration } from '../game/format';
 import { refusalOf } from '../game/placement';
 import { routeBetween, shipAlong } from '../game/shipping';
-import { storesOf, type Store } from '../game/stores';
+import { describeRoom, takers, type Store } from '../game/stores';
 import { useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
@@ -27,12 +28,14 @@ export function ShipTab() {
   const now = useNow();
   const { busy, error, run } = useCommand();
   const [active, setActive] = useState<string | null>(Object.keys(shipment.goods)[0] ?? null);
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   const from = stores.find((s) => s.id === shipment.from) ?? stores[0]!;
-  const others = stores.filter((s) => s.id !== from.id);
+  const others = takers(stores).filter((s) => s.id !== from.id);
   const to = others.find((s) => s.id === shipment.to) ?? others[0];
   if (!to) {
-    const warehouse = [...definitions.buildings.values()].find((d) => d.storage);
+    const warehouse = [...definitions.buildings.values()].find(
+      (d) => d.storage && !d.storage.lootOnly,
+    );
     const refusal = warehouse && refusalOf(warehouse, game);
     return (
       <Empty icon="stores">
@@ -57,7 +60,16 @@ export function ShipTab() {
       .filter(([, n]) => n > 0),
   );
   const size = totalOf(goods) + chosenTrophies.length;
-  const room = to.freeSpace ?? Infinity;
+  /** How many of something can go, besides the rest of the load. */
+  const most = (id: string) =>
+    Math.min(
+      from.goods[id] ?? 0,
+      to.room.of === 'everything'
+        ? Math.max(0, to.room.free - size + (goods[id] ?? 0))
+        : roomFor(to.room, id),
+    );
+  const full = lacksRoomFor(goods, to.room);
+  const tooMuch = full !== null || (to.room.of === 'everything' && size > to.room.free);
   const route = routeBetween(game, from.id, to.id, now);
   const set = (id: string, n: number) => {
     const next = { ...goods, [id]: n };
@@ -66,8 +78,7 @@ export function ShipTab() {
   };
   /** As much as fits. */
   const load = (id: string) => {
-    const others = size - (goods[id] ?? 0);
-    set(id, Math.max(0, Math.min(from.goods[id] ?? 0, room - others)));
+    set(id, most(id));
     setActive(id);
   };
   const toggleTrophy = (id: string) =>
@@ -102,7 +113,7 @@ export function ShipTab() {
           onChange={(id) =>
             setShipment({
               from: id,
-              to: id === to.id ? from.id : to.id,
+              to: id === to.id && !from.lootOnly ? from.id : to.id,
               goods: {},
               trophyIds: [],
             })
@@ -113,6 +124,7 @@ export function ShipTab() {
           className="icon-btn"
           title="The other way round"
           aria-label="The other way round"
+          disabled={from.lootOnly}
           onClick={() => setShipment({ from: to.id, to: from.id, goods: {}, trophyIds: [] })}
         >
           <Icon name="swap" />
@@ -146,7 +158,7 @@ export function ShipTab() {
                 hint="Press to choose how many, or drag to take all"
                 drag={{ kind: 'goods', source: from.id }}
                 onClick={() => {
-                  if (!goods[id]) set(id, Math.min(1, room - size));
+                  if (!goods[id]) set(id, Math.min(1, most(id)));
                   setActive(id);
                 }}
                 onDoubleClick={() => load(id)}
@@ -224,20 +236,16 @@ export function ShipTab() {
                 ? 'Carried over at once'
                 : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
           </span>
-          {size > room ? (
-            <span className="warn">There is only room for {room.toLocaleString()}.</span>
+          {tooMuch ? (
+            <span className="warn">{refusal(to, full)}</span>
           ) : (
-            to.freeSpace !== null && (
-              <span className="muted">
-                {size.toLocaleString()} of the {room.toLocaleString()} that fit
-              </span>
-            )
+            <span className="muted">{describeRoom(to, activeId ?? undefined)}</span>
           )}
         </div>
         <button
           type="button"
           className="btn primary"
-          disabled={busy || !route || size === 0 || size > room}
+          disabled={busy || !route || size === 0 || tooMuch}
           onClick={send}
         >
           {route?.by === 'hand' ? 'Move' : 'Send'} {size > 0 && size.toLocaleString()}
@@ -268,9 +276,7 @@ function StoreChoice({
           </option>
         ))}
       </select>
-      <span className="muted">
-        {value.freeSpace === null ? 'No limit' : `Room for ${value.freeSpace.toLocaleString()}`}
-      </span>
+      <span className="muted">{describeRoom(value)}</span>
     </label>
   );
 }
@@ -297,4 +303,17 @@ function Hold({
       <div className="slot-grid roomy">{children}</div>
     </section>
   );
+}
+
+/** Why a load does not fit. `assetId` is what there is too much of, if it has a limit of its own. */
+function refusal(to: Store, assetId: string | null): string {
+  if (to.room.of === 'everything') {
+    return to.room.free === 0 ? `${to.name} is full.` : `${describeRoom(to)}, and no more.`;
+  }
+  if (assetId === null) return '';
+  const room = roomFor(to.room, assetId);
+  const item = assetName(assetId).toLowerCase();
+  return room === 0
+    ? `The main inventory is full of ${item}.`
+    : `There is only room for ${room.toLocaleString()} ${item}.`;
 }

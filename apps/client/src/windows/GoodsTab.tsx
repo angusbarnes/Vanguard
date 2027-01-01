@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { recipesFor } from '@vanguard/game-engine';
+import { recipesFor, roomFor } from '@vanguard/game-engine';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
-import { isServedBy, storesOf, warehousesOf, type Store } from '../game/stores';
+import { describeRoom, isFull, isServedBy, warehousesOf, type Store } from '../game/stores';
 import {
   assetName,
   buildingDefinition,
@@ -33,7 +33,7 @@ export function GoodsTab() {
   const [storeId, setStoreId] = useState(EVERYWHERE);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   const store = stores.find((s) => s.id === storeId);
   const goods = store?.goods ?? game.holdings;
 
@@ -121,6 +121,7 @@ export function GoodsTab() {
                   name={assetName(id)}
                   count={goods[id] ?? 0}
                   selected={id === item}
+                  {...(store?.room.of === 'each' && { fill: (goods[id] ?? 0) / store.room.limit })}
                   {...(stores.length > 1 && { drag: { kind: 'goods', source } })}
                   {...(game.pinned.pins.includes(id) && { badge: <Icon name="pin" size={12} /> })}
                   onClick={() => setItem(id === item ? null : id)}
@@ -149,10 +150,11 @@ function StoreEntry({
   const building = game.ownBuildings.find((b) => b.id === store.id);
   const capacity = building && buildingDefinition(building.buildingType)?.storage?.capacity;
   const drop = useDropTarget({
-    accepts: (dragged: DragItem) => dragged.kind === 'goods' && dragged.source !== store.id,
+    accepts: (dragged: DragItem) =>
+      dragged.kind === 'goods' && dragged.source !== store.id && !store.lootOnly,
     onDrop: ({ id, source }) => {
-      const from = storesOf(game.balances, game.ownBuildings).find((s) => s.id === source);
-      const n = Math.min(from?.goods[id] ?? 0, store.freeSpace ?? Infinity);
+      const from = game.stores.find((s) => s.id === source);
+      const n = Math.min(from?.goods[id] ?? 0, roomFor(store.room, id));
       ship({ from: source, to: store.id, goods: n > 0 ? { [id]: n } : {} });
     },
   });
@@ -166,18 +168,18 @@ function StoreEntry({
         {...drop.props}
       >
         <span className="store-name">{store.name}</span>
-        {capacity && store.freeSpace !== null ? (
-          <>
-            <Meter
-              label="Filled"
-              value={(capacity - store.freeSpace) / capacity}
-              tone={store.freeSpace === 0 ? 'warn' : 'normal'}
-            />
-            <span className="muted">Room for {store.freeSpace.toLocaleString()}</span>
-          </>
-        ) : (
-          <span className="muted">No limit</span>
+        {capacity && store.room.of === 'everything' && (
+          <Meter
+            label="Filled"
+            value={(capacity - store.room.free) / capacity}
+            tone={store.room.free === 0 ? 'warn' : 'normal'}
+          />
         )}
+        <span className="muted">
+          {store.lootOnly && store.room.of === 'everything'
+            ? `Loot, room for ${store.room.free.toLocaleString()}`
+            : describeRoom(store)}
+        </span>
       </button>
     </li>
   );
@@ -210,7 +212,9 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
   /** To the warehouse nearest to a capital from the main inventory, and the other way round. */
   const partner = (from: Store): string | null => {
     if (from.id) return '';
-    const warehouses = warehousesOf(game.ownBuildings);
+    const warehouses = warehousesOf(game.ownBuildings).filter(
+      (b) => !buildingDefinition(b.buildingType)?.storage?.lootOnly,
+    );
     const near = warehouses.find((w) =>
       game.ownBuildings.some(
         (c) => buildingDefinition(c.buildingType)?.effects && isServedBy(c, w),
@@ -243,7 +247,10 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
           {holding.map((s) => (
             <li key={s.id}>
               <span>{s.name}</span>
-              <span className="number">{(s.goods[id] ?? 0).toLocaleString()}</span>
+              <span className="number">
+                {(s.goods[id] ?? 0).toLocaleString()}
+                {s.room.of === 'each' && ` / ${s.room.limit.toLocaleString()}`}
+              </span>
               <button
                 type="button"
                 className="btn small"
@@ -254,6 +261,12 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
             </li>
           ))}
         </ul>
+      )}
+      {isFull(stores, id) && (
+        <p className="warn">
+          The main inventory is full of this. More of it stays in your buildings, and income is
+          lost.
+        </p>
       )}
       {makers.length > 0 && (
         <p>

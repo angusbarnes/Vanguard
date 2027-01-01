@@ -1,7 +1,7 @@
 import { boostAt, boostsFor, isWorking, type AuraSite } from '../buildings/auras';
 import { MINUTE_MS } from '../clock/game-clock';
 import type { DefinitionRegistry } from '../definitions/registry';
-import { countOf, fitInto } from '../economy/storage';
+import { countOf, fitInto, isKeep } from '../economy/storage';
 import type { UnitCounts } from './combat';
 import { firstContact, interceptLeg } from './encounters';
 import {
@@ -40,6 +40,8 @@ export interface ConvoyState {
   goods: Record<string, number>;
   /** How many trophies it carries. Nobody can take those. */
   trophies: number;
+  /** Whether it brings home what an army has taken. Only that goes to a keep. */
+  isPlunder?: boolean;
   /** The store it goes to: a warehouse, or a capital for the main inventory. */
   destinationId: string;
   /** Nobody can raid it before this moment. */
@@ -79,27 +81,44 @@ export const isStore = (
   return building.activeFrom <= at && (!!definition?.storage || !!definition?.effects);
 };
 
-/** The store of a player closest to a point. */
+/** Whether goods can be sent to a building. A keep only takes what was looted (spec 8.13). */
+export const takesGoods = (
+  ctx: Pick<SimulationContext, 'registry'>,
+  building: Pick<BuildingState, 'type' | 'activeFrom'>,
+  at: number,
+): boolean => isStore(ctx, building, at) && !isKeep(ctx.registry, building.type);
+
+/**
+ * The store of a player closest to a point. Plunder goes to the closest keep if
+ * there is one, however far that is, and other goods never do.
+ */
 export function nearestStore(
   ctx: SimulationContext,
   state: MilitaryState,
   ownerId: string,
   point: MapPoint,
   at: number,
+  isPlunder = false,
 ): BuildingState | null {
-  let nearest: { building: BuildingState; distance: number } | null = null;
-  for (const building of state.buildings.values()) {
-    if (building.ownerId !== ownerId || !isStore(ctx, building, at)) continue;
-    const distance = distanceBetween(building.position, point);
-    if (
-      !nearest ||
-      distance < nearest.distance ||
-      (distance === nearest.distance && building.id < nearest.building.id)
-    ) {
-      nearest = { building, distance };
+  const closest = (test: (b: BuildingState) => boolean) => {
+    let nearest: { building: BuildingState; distance: number } | null = null;
+    for (const building of state.buildings.values()) {
+      if (building.ownerId !== ownerId || !test(building)) continue;
+      const distance = distanceBetween(building.position, point);
+      if (
+        !nearest ||
+        distance < nearest.distance ||
+        (distance === nearest.distance && building.id < nearest.building.id)
+      ) {
+        nearest = { building, distance };
+      }
     }
-  }
-  return nearest?.building ?? null;
+    return nearest?.building ?? null;
+  };
+  const keep = isPlunder
+    ? closest((b) => isStore(ctx, b, at) && isKeep(ctx.registry, b.type))
+    : null;
+  return keep ?? closest((b) => takesGoods(ctx, b, at));
 }
 
 /**
@@ -300,7 +319,7 @@ function redirect(
   log: MilitaryOccurrence[],
 ): void {
   const position = positionAt(convoy.leg, at);
-  const store = nearestStore(ctx, state, convoy.ownerId, position, at);
+  const store = nearestStore(ctx, state, convoy.ownerId, position, at, convoy.isPlunder);
   if (!store) {
     removeConvoy(state, convoy.id);
     log.push({ type: 'convoy_arrived', at, convoyId: convoy.id, buildingId: null });
@@ -344,13 +363,14 @@ function raid(
   state.changedArmies.add(army.id);
 
   const position = positionAt(convoy.leg, at);
-  const home = nearestStore(ctx, state, army.ownerId, position, at);
+  const home = nearestStore(ctx, state, army.ownerId, position, at, true);
   const plunder: ConvoyState | null = home && {
     id: ctx.newId(),
     ownerId: army.ownerId,
     leg: convoyLeg(ctx, state, army.ownerId, position, home.position, at),
     goods: { ...taken },
     trophies: 0,
+    isPlunder: true,
     destinationId: home.id,
     raidableFrom: at + pause,
     safeFrom: null,

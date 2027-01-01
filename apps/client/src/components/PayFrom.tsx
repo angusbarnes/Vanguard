@@ -1,7 +1,7 @@
 import { AUTOMATIC } from '@vanguard/shared';
 import { COINS } from '../game/bank';
 import { totalOf } from '../game/contents';
-import { payingStore, sourceOf, storesOf } from '../game/stores';
+import { payingStore, sourceOf } from '../game/stores';
 import { useAct, usePlay } from '../state/play';
 import { AccountSelect } from './AccountSelect';
 
@@ -19,7 +19,7 @@ export function PayFrom({ cost }: { cost: Readonly<Record<string, number>> }) {
 function GoodsFrom() {
   const { game } = usePlay();
   const { busy, act } = useAct();
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   if (stores.length < 2) return null;
   const chosen = payingStore(stores, game.goodsFrom);
   return (

@@ -18,7 +18,7 @@ import {
   loadTrophiesIn,
   toConvoy,
 } from './convoy-records';
-import { cargoEntries, requireGoods, requireSpace } from './stock';
+import { cargoEntries, requireGoods, requireRoom } from './stock';
 
 /** Sending goods from one store to another (spec 8.10). */
 
@@ -74,7 +74,7 @@ export async function sendConvoy(
         `You can have ${maxPerPlayer} convoys on the road at once.`,
       );
     }
-    if (isWarehouse(ctx.definitions, to.buildingType)) await requireSpace(ctx, tx, to, cargo);
+    await requireRoom(ctx, tx, { worldId: world.id, playerId }, to, cargo);
 
     const record = await launchConvoy(tx, military, {
       ownerId: playerId,

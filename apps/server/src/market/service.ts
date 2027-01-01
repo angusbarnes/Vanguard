@@ -29,7 +29,7 @@ import { playersWithWorking } from '../buildings/abilities';
 import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
 import { readWorld } from '../world/queue';
-import { requireSpace, requireWarehouse } from '../logistics/stock';
+import { requireRoom, requireWarehouse } from '../logistics/stock';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { loadPrices, pricesDayAgo, savePrice } from './prices';
 
@@ -126,7 +126,9 @@ export async function placeOrder(
       }
     }
     const { coins, pressure } = quote;
-    if (side === 'buy' && store) await requireSpace(ctx, tx, store, { goods, trophyIds: [] });
+    if (side === 'buy') {
+      await requireRoom(ctx, tx, { worldId: world.id, playerId }, store, { goods, trophyIds: [] });
+    }
     const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
     const payment =
       side === 'sell'

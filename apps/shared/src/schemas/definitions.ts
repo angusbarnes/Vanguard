@@ -225,7 +225,8 @@ export const buildingDefinitionSchema = z.object({
    * If their owner wants it, those with `collects` take the goods from the buildings
    * within `radius` tiles, and those with `supplies` give those buildings what they
    * need. With neither, goods only come and go by hand or by convoy, and there is
-   * no radius.
+   * no radius. One with `lootOnly` takes nothing but what its owner has looted, which
+   * goes there by itself; everything can be taken out again.
    */
   storage: z
     .object({
@@ -233,9 +234,13 @@ export const buildingDefinitionSchema = z.object({
       collects: z.boolean(),
       supplies: z.boolean(),
       radius: z.number().positive().optional(),
+      lootOnly: z.boolean().optional(),
     })
     .refine((s) => (s.collects || s.supplies) === (s.radius !== undefined), {
       message: 'Storage needs a radius if it collects or supplies, and has none otherwise',
+    })
+    .refine((s) => !(s.collects && s.lootOnly), {
+      message: 'Storage for loot cannot collect from buildings',
     })
     .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
@@ -443,6 +448,8 @@ export const researchDefinitionSchema = z.object({
 
 export const gameConfigSchema = z.object({
   startingGrant: assetAmountsSchema,
+  /** How much of each item fits into the main inventory. */
+  mainInventoryLimit: z.number().int().positive(),
   autoCollectionIntervalMinutes: z.number().int().positive(),
   /** Automatic collection goes on for this many real hours after a player has left. */
   offlineCollectionHours: z.number().nonnegative(),

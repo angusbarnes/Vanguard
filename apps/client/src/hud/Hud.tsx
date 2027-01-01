@@ -8,7 +8,7 @@ import { contentsNow, totalOf } from '../game/contents';
 import { assetName } from '../game/definitions';
 import { formatCompact, formatDuration, formatGameDay } from '../game/format';
 import { builderStatus } from '../game/projects';
-import { isWarehouse } from '../game/stores';
+import { isFull, isWarehouse } from '../game/stores';
 import { useAuth } from '../state/auth';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -75,16 +75,19 @@ function Pinned() {
       {ids.map((id) => {
         const all = game.holdings[id] ?? 0;
         const stored = all - (game.balances[id] ?? 0);
+        const full = isFull(game.stores, id);
         return (
           <button
             key={id}
             type="button"
-            className="hud-chip"
-            title={`${assetName(id)}: ${all.toLocaleString()}${stored > 0 ? `, of which ${stored.toLocaleString()} in warehouses` : ''}`}
+            className={full ? 'hud-chip full' : 'hud-chip'}
+            title={`${assetName(id)}: ${all.toLocaleString()}${stored > 0 ? `, of which ${stored.toLocaleString()} in warehouses` : ''}${full ? '. The main inventory is full of it' : ''}`}
             onClick={() => showItem(id)}
           >
             <AssetIcon id={id} />
-            <span className="visually-hidden">{assetName(id)}</span>
+            <span className="visually-hidden">
+              {full ? `${assetName(id)}, full` : assetName(id)}
+            </span>
             {formatCompact(all)}
           </button>
         );

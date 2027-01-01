@@ -7,7 +7,7 @@ import { splitCoins } from '../game/bank';
 import { assetName, buildingName } from '../game/definitions';
 import { formatTile } from '../game/armies';
 import { formatDuration, formatRealTime } from '../game/format';
-import { placeName, storesOf } from '../game/stores';
+import { placeName, takers } from '../game/stores';
 import {
   garrisons,
   hasTradingPost,
@@ -194,7 +194,7 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
     (b) => !trade.requested.buildings.some((r) => r.id === b.id),
   );
   const home = homes.find((b) => b.id === receiveAt) ?? homes[0];
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   const from = stores.find((s) => s.id === goodsFrom) ?? stores[0]!;
   const problem = !canTrade
     ? 'You need a trading post that works.'
@@ -222,7 +222,7 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
           {bringsGoods && (
             <StoreSelect
               label="Send the goods to"
-              stores={stores}
+              stores={takers(stores)}
               value={goodsTo}
               onChange={setGoodsTo}
             />

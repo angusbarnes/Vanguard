@@ -20,6 +20,7 @@ import { UnitSlots } from '../components/UnitSlots';
 import { describeBoost, influencesOf, usefulBoosts } from '../game/abilities';
 import { activityOf, attackersOf } from '../game/activity';
 import { formatTile } from '../game/armies';
+import { COINS } from '../game/bank';
 import {
   contentsNow,
   estimateStored,
@@ -41,7 +42,7 @@ import {
 import { formatAmounts, formatCompact, formatDuration, minutesToMs } from '../game/format';
 import { effectsNow } from '../game/military';
 import { populationSummary } from '../game/population';
-import { capitalsOf, goodsIn, isServedBy, isWarehouse, suppliesAt } from '../game/stores';
+import { capitalsOf, goodsIn, isFull, isServedBy, isWarehouse, suppliesAt } from '../game/stores';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { useKnownTile } from '../state/useWorld';
@@ -294,7 +295,7 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
             title="Send goods from here"
             onClick={() => ship({ from: definition.storage ? building.id : '' })}
           />
-          {definition.storage && (
+          {definition.storage && !definition.storage.lootOnly && (
             <Action
               icon="stores"
               label="Fill"
@@ -501,9 +502,11 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
       <Group
         title="Stock"
         hint={`With goods that are on their way here. ${
-          storage.collects || storage.supplies
-            ? 'While damaged it does nothing by itself, but its goods can still be used.'
-            : 'Goods only come and go by hand or by convoy.'
+          storage.lootOnly
+            ? 'What you loot or plunder comes here by itself. You can take it out, but put nothing in.'
+            : storage.collects || storage.supplies
+              ? 'While damaged it does nothing by itself, but its goods can still be used.'
+              : 'Goods only come and go by hand or by convoy.'
         }`}
         aside={
           <span className="number">
@@ -621,6 +624,9 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
     return other && yieldsGoods(definitions, other) && isWithinRadius(b, capital, collectionRadius);
   }).length;
   const { people, room, foodPerHour } = populationSummary(game.ownBuildings);
+  const lost = Object.keys(definition?.incomePerDay ?? {})
+    .filter((id) => id !== COINS && isFull(game.stores, id))
+    .map((id) => assetName(id).toLowerCase());
   return (
     <Group
       title="Region"
@@ -635,6 +641,11 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
           <li>
             <span>Income each day</span>
             <AmountList amounts={definition.incomePerDay} />
+          </li>
+        )}
+        {lost.length > 0 && (
+          <li className="warn">
+            The main inventory is full of {lost.join(', ')}, so that income is lost.
           </li>
         )}
         <li>

@@ -13,7 +13,15 @@ import { quoteOrder } from './market';
 import { payingStores, type Source } from './needs';
 import { feedFromStores } from './population';
 import { planJob, recipeRefusal } from './recipes';
-import { capitalRadius, capitalReaches, distribute, freeSpace } from './storage';
+import {
+  capitalRadius,
+  capitalReaches,
+  distribute,
+  freeSpace,
+  lacksRoomFor,
+  mainRoom,
+  roomFor,
+} from './storage';
 import { isStillSupplied, supplyFor } from './upkeep';
 
 /** The decisions that the server only carries out (spec 4.2). */
@@ -38,17 +46,37 @@ describe('collecting', () => {
   });
 
   it('fills one store after the other, and leaves the rest', () => {
-    const stores = [
-      { accountId: 'near', room: 10 },
-      { accountId: 'full', room: 0 },
-      { accountId: 'far', room: 5 },
-    ];
-    expect(distribute({ wood: 8, iron: 20 }, stores)).toEqual([
-      { to: 'near', goods: { wood: 8, iron: 2 } },
-      { to: 'far', goods: { iron: 5 } },
-    ]);
-    expect(stores.map((s) => s.room)).toEqual([0, 0, 0]);
-    expect(distribute({ wood: 1 }, stores)).toEqual([]);
+    const store = (accountId: string, free: number) => ({
+      accountId,
+      room: { of: 'everything' as const, free },
+    });
+    const stores = [store('near', 10), store('full', 0), store('far', 5)];
+    expect(distribute({ iron: 8, wood: 20 }, stores)).toEqual({
+      parts: [
+        { to: 'near', goods: { iron: 8, wood: 2 } },
+        { to: 'far', goods: { wood: 5 } },
+      ],
+      left: { wood: 13 },
+    });
+    expect(distribute({ wood: 1 }, stores)).toEqual({ parts: [], left: { wood: 1 } });
+  });
+
+  it('puts as much of each item into the main inventory as its limit allows', () => {
+    const limit = registry.config.mainInventoryLimit;
+    const main = { accountId: 'main', room: mainRoom(registry, { iron: limit - 5 }, { iron: 2 }) };
+    expect(roomFor(main.room, 'iron')).toBe(3);
+    expect(roomFor(main.room, 'wood')).toBe(limit);
+    expect(distribute({ iron: 10, wood: 10 }, [main])).toEqual({
+      parts: [{ to: 'main', goods: { iron: 3, wood: 10 } }],
+      left: { iron: 7 },
+    });
+    expect(roomFor(main.room, 'iron')).toBe(0);
+    expect(roomFor(main.room, 'wood')).toBe(limit - 10);
+    // What is above the limit already stays, and takes nothing away from the rest.
+    const over = mainRoom(registry, { iron: 5 * limit }, {});
+    expect(roomFor(over, 'iron')).toBe(0);
+    expect(lacksRoomFor({ wood: 1, iron: 1 }, over)).toBe('iron');
+    expect(lacksRoomFor({ wood: limit }, over)).toBeNull();
   });
 
   it('keeps room for what is on its way', () => {

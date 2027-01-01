@@ -9,10 +9,12 @@ import {
   convoyLeg,
   countOf,
   instanceTransferEntries,
+  isKeep,
   isWarehouse,
   transferEntries,
   type ConvoyOccurrence,
   type ConvoyState,
+  type JournalEntry,
   type MapPoint,
 } from '@vanguard/game-engine';
 import type { Convoy } from '@vanguard/shared';
@@ -27,9 +29,10 @@ import {
 import { postTransaction } from '../assets/ledger';
 import { recordOf, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
-import { byId, loadBuildings } from '../buildings/records';
+import { byId, loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishChange, publishStocks, publishToPlayer } from '../realtime/publish';
+import { noRoomFor, storeLoot, type StoredLoot } from './loot';
 import { describeCargo } from './stock';
 
 /** Convoys in the database, and what the simulation does with them (spec 8.10). */
@@ -92,6 +95,7 @@ export async function loadConvoyStates(
         },
         goods: { ...goods.get(c.inventoryAccountId) },
         trophies: trophies.filter((t) => t.accountId === c.inventoryAccountId).length,
+        isPlunder: c.kind === 'plunder',
         destinationId: c.toBuildingId,
         raidableFrom: c.raidableFrom.getTime(),
         safeFrom: c.safeFromPlayerId,
@@ -162,6 +166,7 @@ export async function launchConvoy(
     leg,
     goods: { ...convoy.goods },
     trophies: convoy.trophies,
+    isPlunder: convoy.kind === 'plunder',
     destinationId: convoy.to.id,
     raidableFrom: now,
     safeFrom: convoy.safeFrom ?? null,
@@ -286,7 +291,23 @@ export async function recordConvoy(
       const goods = await getBalances(tx, record.inventoryAccountId);
       const trophies = await loadTrophiesIn(tx, [record.inventoryAccountId]);
       const where = place?.name ?? 'your main inventory';
-      const load = describeCargo(ctx.definitions, { goods, trophyIds: trophies.map((t) => t.id) });
+      // Plunder has to find room. Everything else had it when it was sent, or has lost its store.
+      const loot =
+        record.kind === 'plunder' && (into === mainAccountId || isKeepAt(ctx, place))
+          ? await storeLoot(ctx, tx, {
+              worldId,
+              playerId: owner,
+              fromAccountId: record.inventoryAccountId,
+              goods,
+              place: { x: record.destinationX, y: record.destinationY },
+              now: event.at,
+              arrivingId: record.id,
+            })
+          : null;
+      const load = describeCargo(ctx.definitions, {
+        goods: loot?.stored ?? goods,
+        trophyIds: trophies.map((t) => t.id),
+      });
       await postTransaction(tx, {
         worldId,
         type: 'CONVOY_ARRIVED',
@@ -295,14 +316,16 @@ export async function recordConvoy(
         description: `A convoy arrived at ${where}`,
         gameTime: event.at,
         entries: [
-          ...transferEntries(record.inventoryAccountId, into, goods),
+          ...(loot?.entries ?? transferEntries(record.inventoryAccountId, into, goods)),
           ...trophies.flatMap((t) =>
             instanceTransferEntries(record.inventoryAccountId, into, t.assetDefinitionId, t.id),
           ),
         ],
       });
       changeRow(tx, convoys, record.id, { status: 'arrived' });
-      if (into === mainAccountId) {
+      if (loot) {
+        await loot.announce();
+      } else if (into === mainAccountId) {
         const balances = await getBalances(tx, mainAccountId);
         await publishToPlayer(tx, owner, 'player.assets.changed', { balances });
       } else if (event.buildingId) {
@@ -310,21 +333,37 @@ export async function recordConvoy(
           buildingId: event.buildingId,
         });
       }
-      await notify(owner, `A convoy arrived at ${where}: ${load}.`);
+      await notify(
+        owner,
+        `A convoy arrived at ${where}${load && `: ${load}`}.${loot ? noRoomFor(ctx, loot.lost) : ''}`,
+      );
       return;
     }
     case 'convoy_raided': {
       const raider = recordOf(military, event.armyId);
-      let into: string;
+      let entries: JournalEntry[];
+      let loot: StoredLoot | null = null;
       if (event.plunder) {
         const plunder = await insertConvoy(tx, worldId, event.plunder, {
           kind: 'plunder',
           tradeOfferId: null,
         });
         convoyRecords.set(plunder.id, plunder);
-        into = plunder.inventoryAccountId;
+        entries = transferEntries(
+          record.inventoryAccountId,
+          plunder.inventoryAccountId,
+          event.taken,
+        );
       } else {
-        into = await mainAccountOf(tx, worldId, raider.ownerPlayerId);
+        loot = await storeLoot(ctx, tx, {
+          worldId,
+          playerId: raider.ownerPlayerId,
+          fromAccountId: record.inventoryAccountId,
+          goods: event.taken,
+          place: { x: record.startX, y: record.startY },
+          now: event.at,
+        });
+        ({ entries } = loot);
       }
       await postTransaction(tx, {
         worldId,
@@ -333,7 +372,7 @@ export async function recordConvoy(
         reference,
         description: `${foreignArmyName(raider)} raided a convoy of ${record.ownerName}`,
         gameTime: event.at,
-        entries: transferEntries(record.inventoryAccountId, into, event.taken),
+        entries,
       });
       if (event.emptied) {
         changeRow(tx, convoys, record.id, { status: 'plundered' });
@@ -343,16 +382,16 @@ export async function recordConvoy(
       await notify(
         raider.ownerPlayerId,
         `${raider.name} raided a convoy of ${record.ownerName}: ${load}.${
-          event.plunder ? ' The plunder is on its way home.' : ''
+          loot ? noRoomFor(ctx, loot.lost) : ' The plunder is on its way home.'
         }`,
       );
-      if (!event.plunder) {
-        const balances = await getBalances(tx, into);
-        await publishToPlayer(tx, raider.ownerPlayerId, 'player.assets.changed', { balances });
-      }
+      await loot?.announce();
     }
   }
 }
+
+const isKeepAt = (ctx: GameContext, place: { building: BuildingRecord } | null): boolean =>
+  place !== null && isKeep(ctx.definitions, place.building.buildingType);
 
 async function mainAccountOf(tx: Transaction, worldId: string, playerId: string): Promise<string> {
   const accountId = await findPlayerAccountId(tx, worldId, playerId);

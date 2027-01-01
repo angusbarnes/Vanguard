@@ -1,5 +1,5 @@
 import type { DefinitionRegistry } from '../definitions/registry';
-import { isStore } from '../military/convoys';
+import { takesGoods } from '../military/convoys';
 import { distanceBetween, type MapPoint } from '../military/movement';
 import type { BuildingState } from '../military/simulation';
 
@@ -30,7 +30,7 @@ export function deliveryRoute(
   const definitionOf = (b: BuildingState) => registry.buildings.get(b.type);
   const isCapital = (b: BuildingState) => b.activeFrom <= now && !!definitionOf(b)?.effects;
   const kept = buildings.filter(
-    (b) => b.ownerId === receiver && isStore({ registry }, b, now) && !leaving.has(b.id),
+    (b) => b.ownerId === receiver && takesGoods({ registry }, b, now) && !leaving.has(b.id),
   );
   const chosen = kept.filter((b) => b.id === toBuildingId);
   const capitals = kept.filter(isCapital);

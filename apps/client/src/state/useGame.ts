@@ -49,9 +49,9 @@ import * as tradeApi from '../api/trades';
 import { fetchClaims, fetchTimeline } from '../api/world';
 import { attackersOf } from '../game/activity';
 import { COINS, spendable } from '../game/bank';
-import { buildingDefinition } from '../game/definitions';
+import { assetName, buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
-import { everythingIn, payingStore, storesOf } from '../game/stores';
+import { everythingIn, payingStore, storesOf, type Store } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
 import { applyUpdate, NOTHING_AROUND, type Surroundings } from '../game/surroundings';
 import { useOwnBuildings } from './ownBuildings';
@@ -85,6 +85,8 @@ export interface GameState {
   timeline: Timeline | null;
   /** The main inventory. */
   balances: AssetBalances;
+  /** The main inventory and every warehouse, with what is in them. */
+  stores: readonly Store[];
   /** The player's accounts; null until loaded. */
   bank: BankResponse | null;
   /** The coins that can be spent: those in the accounts that pay, unless they are frozen. */
@@ -513,15 +515,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const commands = useMemo(() => {
-    const reportCollection = ({ collected, balances }: CollectResponse) => {
+    const reportCollection = ({ collected, leftBehind, balances }: CollectResponse) => {
       setBalances(balances);
       // A building that waited for these goods may have taken some already.
       void refreshAssets();
-      notify(
-        Object.keys(collected).length > 0
-          ? `Collected ${formatAmounts(collected)}.`
-          : 'Nothing to collect yet.',
-      );
+      const full = Object.keys(leftBehind).map((id) => assetName(id).toLowerCase());
+      const got = Object.keys(collected).length > 0 && `Collected ${formatAmounts(collected)}.`;
+      const left = full.length > 0 && `Your main inventory is full of ${full.join(', ')}.`;
+      notify([got, left].filter(Boolean).join(' ') || 'Nothing to collect yet.');
     };
     return {
       build: async (request: ConstructBuildingRequest) => {
@@ -682,10 +683,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
 
   const coins = spendable(bank);
   const holdings = useMemo(() => everythingIn(balances, own.buildings), [balances, own.buildings]);
+  const stores = useMemo(
+    () => storesOf(balances, own.buildings, ownConvoys),
+    [balances, own.buildings, ownConvoys],
+  );
   const purse = useMemo(() => {
-    const store = payingStore(storesOf(balances, own.buildings), goodsFrom);
+    const store = payingStore(stores, goodsFrom);
     return { ...(store?.goods ?? holdings), [COINS]: coins };
-  }, [balances, own.buildings, goodsFrom, holdings, coins]);
+  }, [stores, goodsFrom, holdings, coins]);
 
   return {
     connection,
@@ -694,6 +699,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     realTimeOffset,
     timeline,
     balances,
+    stores,
     bank,
     coins,
     holdings,

@@ -1,4 +1,4 @@
-import type { Store } from '../game/stores';
+import { describeRoom, type Store } from '../game/stores';
 
 /** Chooses between the main inventory and the warehouses. Says nothing without any. */
 export function StoreSelect({
@@ -19,7 +19,8 @@ export function StoreSelect({
   const facts = (s: Store) =>
     [
       amountOf && `has ${(s.goods[amountOf] ?? 0).toLocaleString()}`,
-      s.freeSpace !== null && `room for ${s.freeSpace.toLocaleString()}`,
+      (amountOf || s.room.of === 'everything') &&
+        describeRoom(s, amountOf).replace(/^./, (c) => c.toLowerCase()),
     ]
       .filter(Boolean)
       .join(', ');

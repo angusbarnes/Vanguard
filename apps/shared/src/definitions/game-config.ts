@@ -4,6 +4,11 @@ import type { GameConfig } from '../schemas/definitions';
 export const GAME_CONFIG = {
   /** Granted once, when a player first enters the world. */
   startingGrant: { wood: 500, iron: 200, copper: 100, gold: 50, crude_oil: 10 },
+  /**
+   * How much of each item the main inventory takes (spec 8.13). Units and trophies
+   * do not count. Keep it above the dearest cost of anything that is built.
+   */
+  mainInventoryLimit: 20_000,
   /** Game time between automatic collections around capitals (spec 8.3). */
   autoCollectionIntervalMinutes: 60,
   /**

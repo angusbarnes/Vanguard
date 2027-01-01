@@ -246,6 +246,7 @@ describe('on the road', () => {
       await place(alice, 'warehouse', 20, 10),
     ];
     const customs = await place(bob, 'customs_house', 11, 12);
+    await adjust(bob, { iron: -10_000 }); // Room for the toll.
     await fill(alice, from, { iron: 1000 });
     await send({ iron: 1000 }, from, to);
     await pass(4);

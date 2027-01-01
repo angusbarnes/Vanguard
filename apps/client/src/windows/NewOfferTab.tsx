@@ -10,10 +10,10 @@ import { fetchBuildingsOf } from '../api/world';
 import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon, GOODS_IDS, UNIT_IDS } from '../components/Assets';
 import { StoreSelect } from '../components/StoreSelect';
+import { takers } from '../game/stores';
 import { formatTile } from '../game/armies';
 import { COINS, splitCoins } from '../game/bank';
 import { assetName, buildingName, definitions } from '../game/definitions';
-import { storesOf } from '../game/stores';
 import { garrisons, hasTradingPost, sourcesFor, unitHolders, unitsIn } from '../game/trades';
 import type { Trophy } from '../game/trophies';
 import { usePlay } from '../state/play';
@@ -95,7 +95,7 @@ export function NewOfferTab() {
   }, [to]);
 
   const recipient = players.find((p) => p.id === to);
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   const from = stores.find((s) => s.id === goodsFrom) ?? stores[0]!;
   // Units go along with a building that is given away, so they cannot be given twice.
   const holders = unitHolders(game.ownBuildings).filter((b) => !give.buildings.includes(b.id));
@@ -221,7 +221,7 @@ export function NewOfferTab() {
         <Side title="You ask" pile={ask} choice={theirs} onChange={setAsk} open>
           <StoreSelect
             label="Goods sent to"
-            stores={stores}
+            stores={takers(stores)}
             value={goodsTo}
             onChange={setGoodsTo}
           />

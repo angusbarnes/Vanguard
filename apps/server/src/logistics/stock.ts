@@ -4,7 +4,10 @@ import {
   capitalReaches,
   countOf,
   instanceTransferEntries,
+  isKeep,
   isWarehouse,
+  lacksRoomFor,
+  roomFor,
   serviceRadius,
   transferEntries,
   type DefinitionRegistry,
@@ -33,7 +36,7 @@ import {
 } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
-import { loadFreeSpace } from './space';
+import { loadFreeSpace, loadMainRoom } from './space';
 
 /** What players do with their warehouses (spec 8.9). */
 
@@ -126,7 +129,8 @@ export async function moveStock(
         'There is no capital close by. Send a convoy instead.',
       );
     }
-    if (direction === 'in') await requireSpace(ctx, tx, warehouse, cargo);
+    const owner = { worldId: world.id, playerId };
+    await requireRoom(ctx, tx, owner, direction === 'in' ? warehouse : undefined, cargo);
 
     const [from, to] =
       direction === 'in'
@@ -176,13 +180,38 @@ export function requireGoods(registry: DefinitionRegistry, { goods, trophyIds }:
 
 export const sizeOf = ({ goods, trophyIds }: Cargo): number => countOf(goods) + trophyIds.length;
 
-export async function requireSpace(
+/**
+ * Refuses what there is no room for: in a warehouse or museum, or in the main
+ * inventory, for which a capital stands. Nobody can put anything into a keep.
+ */
+export async function requireRoom(
   ctx: GameContext,
   tx: Transaction,
-  warehouse: BuildingRecord,
+  owner: { worldId: string; playerId: string },
+  /** Undefined for the main inventory. */
+  store: BuildingRecord | undefined,
   cargo: Cargo,
 ): Promise<void> {
-  const free = (await loadFreeSpace(ctx.definitions, tx, [warehouse])).get(warehouse.id) ?? 0;
+  const { definitions } = ctx;
+  const type = store && definitions.buildings.get(store.buildingType);
+  if (!store || !(type?.storage || type?.exhibits)) {
+    const { room } = await loadMainRoom(definitions, tx, owner);
+    const full = lacksRoomFor(cargo.goods, room);
+    if (!full) return;
+    throw new AppError(
+      409,
+      'INVENTORY_FULL',
+      `Your main inventory only has room for ${roomFor(room, full).toLocaleString('en')} more ${assetName(definitions, full).toLowerCase()}.`,
+    );
+  }
+  if (isKeep(definitions, store.buildingType)) {
+    throw new AppError(
+      409,
+      'LOOT_ONLY',
+      `A ${type.name.toLowerCase()} only takes what was taken from others.`,
+    );
+  }
+  const free = (await loadFreeSpace(definitions, tx, [store])).get(store.id) ?? 0;
   if (sizeOf(cargo) > free) {
     throw new AppError(
       409,

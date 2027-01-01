@@ -106,7 +106,8 @@
       "film_studio": 29,
       "clock_tower": 30,
       "storage_hut": 31,
-      "fulfillment_centre": 32
+      "fulfillment_centre": 32,
+      "keep": 33
     }
   },
   "armies": {

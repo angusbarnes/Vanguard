@@ -1,11 +1,18 @@
 import { buildings, type Transaction } from '@vanguard/db';
-import { hasIncome, incomeDue, transferEntries, type JournalEntry } from '@vanguard/game-engine';
+import {
+  distribute,
+  hasIncome,
+  incomeDue,
+  transferEntries,
+  type JournalEntry,
+} from '@vanguard/game-engine';
 import { changeRow } from '../world/memory';
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { loadTrophiesIn } from '../logistics/convoy-records';
+import { loadMainRoom } from '../logistics/space';
 import { publishToPlayer } from '../realtime/publish';
 import { buildingName } from './construction';
 import { workedAt, type BuildingRecord } from './records';
@@ -18,7 +25,7 @@ export const paysIncome = (ctx: GameContext, b: BuildingRecord) =>
  * Pays the income of one player's buildings up to `now`, as one ledger
  * transaction. `last_production_at` records until when a building has paid. A
  * museum earns according to the trophies in it now (spec 8.12). Money that no account
- * has room for is lost.
+ * has room for is lost, and so are goods that do not fit into the main inventory.
  * The buildings must be finished and have an income.
  */
 export async function payIncome(
@@ -35,6 +42,7 @@ export async function payIncome(
 ): Promise<void> {
   const { worldId, playerId, playerAccountId, now } = input;
   const source = await getSystemAccountId(tx, worldId, 'production');
+  const main = await loadMainRoom(ctx.definitions, tx, input);
   const entries: JournalEntry[] = [];
   const { currency } = ctx.definitions.config.money;
   let earned = 0;
@@ -56,7 +64,9 @@ export async function payIncome(
     if (!due) continue;
     const { [currency]: money = 0, ...goods } = due;
     paying.push(b);
-    entries.push(...transferEntries(source, playerAccountId, goods));
+    for (const part of distribute(goods, [main]).parts) {
+      entries.push(...transferEntries(source, part.to, part.goods));
+    }
     earned += money;
   }
   const [first] = paying;

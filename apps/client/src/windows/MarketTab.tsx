@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
-import { purchaseCost, saleProceeds } from '@vanguard/game-engine';
+import { purchaseCost, roomFor, saleProceeds } from '@vanguard/game-engine';
 import type { MarketListing, MarketResponse } from '@vanguard/shared';
 import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon } from '../components/Assets';
 import { PriceChart } from '../components/PriceChart';
 import { StoreSelect } from '../components/StoreSelect';
+import { takers } from '../game/stores';
 import { COINS } from '../game/bank';
 import { definitions, resourceName } from '../game/definitions';
 import { formatChange, formatPrice } from '../game/format';
-import { storesOf } from '../game/stores';
 import { hasBank } from '../game/trades';
 import { usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -99,7 +99,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
   const { game } = usePlay();
   const { busy, error, run } = useCommand();
   const { assetId, stock } = listing;
-  const stores = storesOf(game.balances, game.ownBuildings);
+  const stores = game.stores;
   const [side, setSide] = useState<'sell' | 'buy'>('sell');
   // Out of the store that has the most of it, to begin with.
   const [storeId, setStoreId] = useState(
@@ -107,13 +107,14 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
   );
   const [wanted, setWanted] = useState(0);
   const name = resourceName(assetId);
-  const store = stores.find((s) => s.id === storeId) ?? stores[0]!;
+  const chosen = stores.find((s) => s.id === storeId) ?? stores[0]!;
+  const store = side === 'buy' && chosen.lootOnly ? stores[0]! : chosen;
   const held = store.goods[assetId] ?? 0;
   const terms = definitions.config.market;
   const commodity = definitions.resources.get(assetId)?.market;
   if (!commodity) return null;
 
-  const most = side === 'sell' ? held : Math.min(stock, store.freeSpace ?? Infinity);
+  const most = side === 'sell' ? held : Math.min(stock, roomFor(store.room, assetId));
   const quantity = Math.min(wanted, most);
   const total =
     quantity < 1
@@ -128,7 +129,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
         ? 'There is none in this store.'
         : stock < 1
           ? 'The market has none.'
-          : 'This store is full.'
+          : 'There is no room for it in this store.'
       : side === 'buy' && total > game.coins
         ? 'There are not enough coins where you pay from.'
         : side === 'sell' && quantity > 0 && total === 0
@@ -174,7 +175,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
       <div className="fields">
         <StoreSelect
           label={side === 'sell' ? 'Out of' : 'Into'}
-          stores={stores}
+          stores={side === 'sell' ? stores : takers(stores)}
           value={store.id}
           amountOf={assetId}
           onChange={setStoreId}

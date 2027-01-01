@@ -88,6 +88,10 @@
 .hud-chip.idle {
   color: var(--ok);
 }
+.hud-chip.full {
+  border-color: var(--warn);
+  color: var(--warn);
+}
 .hud-chip.frozen {
   border-color: var(--danger);
   color: var(--danger);

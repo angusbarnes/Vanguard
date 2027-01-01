@@ -152,6 +152,8 @@ export const constructBuildingResponseSchema = z.object({
 
 export const collectResponseSchema = z.object({
   collected: assetBalancesSchema,
+  /** What stayed in the buildings because there is no room for it. */
+  leftBehind: assetBalancesSchema,
   balances: assetBalancesSchema,
 });
 

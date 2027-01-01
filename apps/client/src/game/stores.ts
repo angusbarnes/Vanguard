@@ -1,17 +1,22 @@
 import {
   convoySpeed,
   distanceBetween,
+  isKeep,
   isWithinRadius,
+  mainRoom,
+  roomFor,
   splitContents,
   tileCentre,
   travelTime,
   warehousesAround,
+  type Room,
 } from '@vanguard/game-engine';
 import {
   AUTOMATIC,
   MAIN_INVENTORY,
   type AssetAmounts,
   type AssetBalances,
+  type Convoy,
   type GoodsSource,
   type OwnedBuilding,
   type ResearchResponse,
@@ -26,8 +31,10 @@ export interface Store {
   id: string;
   name: string;
   goods: AssetAmounts;
-  /** Null without a limit. */
-  freeSpace: number | null;
+  /** How much more it takes, with what is on its way there. */
+  room: Room;
+  /** Nobody can send anything there: it is for what was taken from others. */
+  lootOnly: boolean;
 }
 
 export const placeName = (b: {
@@ -47,15 +54,51 @@ export const warehousesOf = (own: readonly OwnedBuilding[]): OwnedBuilding[] =>
 export const goodsIn = (b: OwnedBuilding): AssetAmounts =>
   splitContents(definitions, b.contents).goods;
 
-export const storesOf = (balances: AssetBalances, own: readonly OwnedBuilding[]): Store[] => [
-  { id: '', name: 'Main inventory', goods: balances, freeSpace: null },
-  ...warehousesOf(own).map((b) => ({
-    id: b.id,
-    name: placeName(b),
-    goods: goodsIn(b),
-    freeSpace: b.freeSpace,
-  })),
-];
+export function storesOf(
+  balances: AssetBalances,
+  own: readonly OwnedBuilding[],
+  /** The player's own. */
+  convoys: readonly Convoy[],
+): Store[] {
+  const capitals = new Set(capitalsOf(own).map((b) => b.id));
+  const coming = convoys.flatMap((c) =>
+    c.toBuildingId !== null && capitals.has(c.toBuildingId) ? [c.goods ?? {}] : [],
+  );
+  return [
+    {
+      id: '',
+      name: 'Main inventory',
+      goods: balances,
+      room: mainRoom(definitions, balances, sum(coming)),
+      lootOnly: false,
+    },
+    ...warehousesOf(own).map((b) => ({
+      id: b.id,
+      name: placeName(b),
+      goods: goodsIn(b),
+      room: { of: 'everything' as const, free: b.freeSpace ?? 0 },
+      lootOnly: isKeep(definitions, b.buildingType),
+    })),
+  ];
+}
+
+/** Where goods can be sent. */
+export const takers = (stores: readonly Store[]): Store[] => stores.filter((s) => !s.lootOnly);
+
+/** "Room for 1,200", or for one item in particular. */
+export function describeRoom({ room, lootOnly }: Store, assetId?: string): string {
+  if (lootOnly) return 'Only for loot';
+  if (room.of === 'everything') return `Room for ${room.free.toLocaleString()}`;
+  return assetId
+    ? `Room for ${roomFor(room, assetId).toLocaleString()}`
+    : `Up to ${room.limit.toLocaleString()} of each`;
+}
+
+/** Whether the main inventory takes no more of something, so that it stays or is lost. */
+export const isFull = (stores: readonly Store[], assetId: string): boolean => {
+  const main = stores.find((s) => s.id === '');
+  return main !== undefined && roomFor(main.room, assetId) === 0;
+};
 
 /** All goods of the player that are in a store: the main inventory and every warehouse. */
 export function everythingIn(

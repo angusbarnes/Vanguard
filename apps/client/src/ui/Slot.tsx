@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AssetIcon } from '../components/Assets';
 import { formatCompact } from '../game/format';
+import { Meter } from './controls';
 import { useDragSource, type DragItem } from './dnd';
 
 /**
@@ -13,6 +14,7 @@ export function Slot({
   name,
   count,
   badge,
+  fill,
   selected = false,
   empty = false,
   disabled = false,
@@ -28,6 +30,8 @@ export function Slot({
   count?: number;
   /** In the upper corner. */
   badge?: ReactNode;
+  /** How full the place for it is, from 0 to 1, if it has a limit of its own. */
+  fill?: number;
   selected?: boolean;
   /** Drawn faintly: there is none of it. */
   empty?: boolean;
@@ -73,6 +77,9 @@ export function Slot({
       onDoubleClick={onDoubleClick}
     >
       <SlotPicture id={id} count={count} />
+      {fill !== undefined && (
+        <Meter label="Filled" value={fill} tone={fill >= 1 ? 'warn' : 'normal'} />
+      )}
       {badge !== undefined && <span className="slot-badge">{badge}</span>}
       <span className="slot-name">{name}</span>
     </button>

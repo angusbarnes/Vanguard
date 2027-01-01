@@ -243,6 +243,18 @@ export const BUILDING_DEFINITIONS = [
     health: 700,
   },
   {
+    id: 'keep',
+    name: 'Keep',
+    description:
+      'Holds up to 1,000,000 goods that you have taken from others. Loot and plunder come here by themselves. You can take goods out, but not put any in.',
+    placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
+    construction: { cost: { wood: 400, iron: 600 }, durationMinutes: 360, freeFirst: false },
+    production: null,
+    effects: null,
+    storage: { capacity: 1_000_000, collects: false, supplies: false, lootOnly: true },
+    health: 600,
+  },
+  {
     id: 'bank',
     name: 'Bank',
     description:

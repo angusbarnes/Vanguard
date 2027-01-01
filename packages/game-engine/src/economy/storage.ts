@@ -1,6 +1,6 @@
 import type { DefinitionRegistry } from '../definitions/registry';
 import { isWithinRadius } from '../buildings/range';
-import { subtractUnits } from '../military/combat';
+import { addUnits, subtractUnits } from '../military/combat';
 
 /**
  * Warehouses (spec 8.9): what fits into them, and which of them looks after a
@@ -13,12 +13,16 @@ type Amounts = Readonly<Record<string, number>>;
 export const countOf = (amounts: Amounts): number =>
   Object.values(amounts).reduce((sum, n) => sum + n, 0);
 
-/** The part of some goods that fits into the room there is, in the order they are listed. */
+/**
+ * The part of some goods that fits into the room there is, in the order of their
+ * ids. The order in which they are listed changes when the world is loaded again,
+ * and what happens by itself must come out the same then (spec 4.4).
+ */
 export function fitInto(amounts: Amounts, room: number): Record<string, number> {
   const fitting: Record<string, number> = {};
   let left = Math.max(0, room);
-  for (const [id, n] of Object.entries(amounts)) {
-    const part = Math.min(n, left);
+  for (const id of Object.keys(amounts).sort()) {
+    const part = Math.min(amounts[id] ?? 0, left);
     if (part <= 0) continue;
     fitting[id] = part;
     left -= part;
@@ -36,6 +40,10 @@ export interface StoreSite {
 
 export const isWarehouse = (registry: DefinitionRegistry, buildingType: string): boolean =>
   registry.buildings.get(buildingType)?.storage !== undefined;
+
+/** Whether a warehouse is only for what its owner has taken from others. */
+export const isKeep = (registry: DefinitionRegistry, buildingType: string): boolean =>
+  registry.buildings.get(buildingType)?.storage?.lootOnly === true;
 
 /** What a warehouse can do by itself for the buildings around it. */
 export type StoreService = 'collects' | 'supplies';
@@ -71,32 +79,76 @@ export function warehousesAround<T extends StoreSite>(
 export const freeSpace = (capacity: number, held: number, expected: number): number =>
   Math.max(0, capacity - held - expected);
 
+/**
+ * How much more a place takes: so many things of any kind, as in a warehouse, or
+ * so many of each item, as in the main inventory (spec 8.13).
+ */
+export type Room =
+  | { of: 'everything'; free: number }
+  | {
+      of: 'each';
+      limit: number;
+      /** What is there already, or on its way. */
+      taken: Amounts;
+    };
+
+/** The room in the main inventory. What is on its way there has its place. */
+export const mainRoom = (registry: DefinitionRegistry, held: Amounts, expected: Amounts): Room => ({
+  of: 'each',
+  limit: registry.config.mainInventoryLimit,
+  taken: addUnits(held, expected),
+});
+
+/** How much more there is room for of one item. */
+export const roomFor = (room: Room, assetId: string): number =>
+  Math.max(0, room.of === 'everything' ? room.free : room.limit - (room.taken[assetId] ?? 0));
+
+/** The part of some goods that there is room for. */
+export const fitting = (goods: Amounts, room: Room): Record<string, number> =>
+  room.of === 'everything'
+    ? fitInto(goods, room.free)
+    : Object.fromEntries(
+        Object.entries(goods)
+          .map(([id, n]): [string, number] => [id, Math.min(n, roomFor(room, id))])
+          .filter(([, n]) => n > 0),
+      );
+
+/** The first item that there is not enough room for; null if everything fits. */
+export function lacksRoomFor(goods: Amounts, room: Room): string | null {
+  const part = fitting(goods, room);
+  return Object.entries(goods).find(([id, n]) => (part[id] ?? 0) < n)?.[0] ?? null;
+}
+
+const filled = (room: Room, goods: Amounts): Room =>
+  room.of === 'everything'
+    ? { ...room, free: room.free - countOf(goods) }
+    : { ...room, taken: addUnits(room.taken, goods) };
+
 /** Somewhere that goods can go. */
 export interface Destination {
   accountId: string;
-  /** How much more fits. It goes down as things arrive. */
-  room: number;
+  /** Becomes less as things arrive. */
+  room: Room;
 }
 
-/**
- * Puts goods into the first place as far as they fit, the rest into the next,
- * and so on. What is in no part of the result stays where it was.
- */
-export function distribute(
-  goods: Amounts,
-  destinations: readonly Destination[],
-): { to: string; goods: Record<string, number> }[] {
-  const parts: { to: string; goods: Record<string, number> }[] = [];
-  let left: Amounts = goods;
+export interface Distribution {
+  parts: { to: string; goods: Record<string, number> }[];
+  /** What fits nowhere. */
+  left: Record<string, number>;
+}
+
+/** Puts goods into the first place as far as they fit, the rest into the next, and so on. */
+export function distribute(goods: Amounts, destinations: readonly Destination[]): Distribution {
+  const parts: Distribution['parts'] = [];
+  let left: Record<string, number> = { ...goods };
   for (const destination of destinations) {
-    const part = fitInto(left, destination.room);
-    const size = countOf(part);
-    if (size === 0) continue;
-    destination.room -= size;
+    const part = fitting(left, destination.room);
+    if (countOf(part) === 0) continue;
+    destination.room = filled(destination.room, part);
     left = subtractUnits(left, part);
     parts.push({ to: destination.accountId, goods: part });
   }
-  return parts;
+  return { parts, left };
 }
 
 /** How far a type of building collects for the main inventory; null if it is no capital. */

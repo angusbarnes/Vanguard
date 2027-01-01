@@ -958,14 +958,16 @@ To let another building house guards, give its definition `garrison: { defensive
 |---|---|---|---|---|---|
 | Warehouse | grassland, forest, hills, desert | 120 wood, 40 iron | 1 h 30 min | Stores 100,000 goods (8.9) | 200 |
 | Trading post | grassland, forest, hills, desert | 120 wood, 40 iron | 1 h 30 min | Trading with players (10) | 150 |
+| Keep | grassland, forest, hills, desert | 400 wood, 600 iron | 6 h | Room for 1,000,000 looted goods (8.13) | 600 |
 | Chicken farm | grassland, hills | 60 wood, 10 iron | 1 h | Eggs, chicks and chicken (8.7); needs a farm | 100 |
 | Cow farm | grassland, hills | 80 wood, 20 iron | 1 h 30 min | Steak (8.7); needs a farm | 100 |
 | Fishery | water | 80 wood, 10 iron | 1 h 30 min | 15 fish per hour | 100 |
 
 | Field | Meaning | Who has it |
 |---|---|---|
-| `storage.capacity` | Stores goods (8.9) | Storage hut 10,000, warehouse 100,000, fulfillment centre 10,000,000 |
-| `storage.collects`, `storage.supplies`, `storage.radius` | Whether its owner can have it collect from, and supply, what is within the radius (8.9). Without either there is no radius | Storage hut: both, 3 tiles. Warehouse: both, 5 tiles. Fulfillment centre: neither |
+| `storage.capacity` | Stores goods (8.9) | Storage hut 10,000, warehouse 100,000, keep 1,000,000, fulfillment centre 10,000,000 |
+| `storage.collects`, `storage.supplies`, `storage.radius` | Whether its owner can have it collect from, and supply, what is within the radius (8.9). Without either there is no radius | Storage hut: both, 3 tiles. Warehouse: both, 5 tiles. Fulfillment centre and keep: neither |
+| `storage.lootOnly` | Takes what its owner has taken from others, and nothing else (8.13). Excludes the two above | Keep |
 | `market` | Its owner can use the commodities market while it stands whole (10.6) | Bank |
 | `bank.limit` | Its owner has an account in it, for this many coins (9.8) | Bank |
 | `production.baseRatePerHour` with several entries and no deposit | The owner chooses one of them (8.7) | Farm |
@@ -1160,7 +1162,7 @@ A building's inventory is independent of the player's central inventory.
 
 The player's central inventory represents their accessible assets, rather than a physical warehouse at a particular coordinate.
 
-**Since the logistics overhaul** it is called the *main inventory* in the game, and is reached through any of the player's capitals. Warehouses (8.9) hold goods at a place, beside it.
+**Since the logistics overhaul** it is called the *main inventory* in the game, and is reached through any of the player's capitals. Warehouses (8.9) hold goods at a place, beside it. Since 2027-01-01 it takes at most 20,000 of each item (8.13).
 
 ## 8.2 Storage capacity
 
@@ -1201,6 +1203,7 @@ The worker should check eligible buildings periodically.
 - **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the real time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
 - **Income (8.6) is not affected,** because it is not collected from anywhere.
 - **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
+- **What fits nowhere stays in the building** (8.13), which fills up as if nobody collected from it.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
 
 ## 8.4 Manual collection
@@ -1213,7 +1216,7 @@ The collection operation transfers selected assets from the building inventory t
 
 There should be a convenient option to collect all available inventory.
 
-**Implementation (Milestone 3).** There are three manual options: one building (optionally only some of its contents), everything within range of one capital, and everything the player owns. Players can collect at any distance; there is no travel cost yet.
+**Implementation (Milestone 3).** There are three manual options: one building (optionally only some of its contents), everything within range of one capital, and everything the player owns. Players can collect at any distance; there is no travel cost yet. What the main inventory has no room for stays where it is (8.13), and the response names it in `leftBehind`.
 
 ## 8.5 Production calculations
 
@@ -1262,7 +1265,7 @@ Update the production timestamp in the same transaction.
 A building definition can have an `incomePerDay`: assets that a finished building supplies by itself. Only the capital has one (7.2).
 
 - **Per game day**, so it follows game speed and pausing like everything else.
-- **Straight to the player's account.** Production waits in a building until it is collected; income does not. A player who is away for a week still receives all of it, since there is no storage to fill up.
+- **Straight to the player's account.** Production waits in a building until it is collected; income does not. A player who is away for a week still receives it. What the main inventory has no room for is lost (8.13; owner's decision).
 - **Paid by the hourly collection run** (8.3), as one ledger transaction of type `INCOME` per player, from the `production` system account.
 - **Whole units, nothing lost.** `incomeBetween` in the engine takes the difference between what is due since the building was finished and what was due at the last payment (`last_production_at`). The total is therefore the same however often, or late, it is paid.
 - **Damage does not stop it** (16.5): a player with nothing left must be able to pay for repairs.
@@ -1343,7 +1346,7 @@ Goods travel between **stores**: warehouses, and capitals, which stand for the m
 **Raids.** An army can be sent after one convoy, and cuts it off where their ways meet. Or it can be told to raid every foreign convoy that comes within 1 tile, which turns an army at a crossroads into a toll gate.
 
 - It takes **20 goods per unit** from the convoy. The rest travels on, and nobody can raid that convoy for the next 30 minutes.
-- **The plunder becomes a convoy** to the raider's nearest store, and can be raided in turn after the same pause. A raider without any store gets the goods in the main inventory at once.
+- **The plunder becomes a convoy** to the raider's nearest store, and can be raided in turn after the same pause. A raider with a keep gets them there instead, however far it is (8.13). A raider without any store gets the goods in the main inventory at once, as far as they fit.
 - **Trophies cannot be plundered.**
 - **An escort is an army nearby.** An army of the owner that comes within 2 tiles of the raider fights it by the ordinary rules (13), and armies in battle do not raid.
 - Raiding gives up a truce (15.1), like attacking a building does.
@@ -1371,6 +1374,38 @@ A building with `exhibits` holds trophies (14.7) and earns `incomePerDayEach` fo
 - **Trophies are brought and taken by hand** while a capital reaches the museum, as with a warehouse (8.9). It takes no goods, and convoys do not go there.
 - **Whoever destroys it takes them all.** Trophies in a warehouse go back to their owner, but on display they are what the attacker has come for. This is the price of the income, and the first way for a trophy to change hands by force.
 - One per player, so that the risk cannot be spread.
+
+## 8.13 The limit of the main inventory, and the keep (2027-01-01)
+
+**The main inventory takes at most 20,000 of each item** (`mainInventoryLimit` in `GAME_CONFIG`; owner's decision). It can be reached from every capital and nobody can raid it, so without a limit there was no reason to build stores or to defend them.
+
+- **Each item has its own limit.** A full stock of iron does not stop wood. Units and trophies do not count, and coins are in banks (9.8).
+- **Nothing is taken away.** Who has more keeps it, and can spend, sell and ship it. No more of that item comes in until there is less than the limit.
+- **Room is kept** for what is on its way to any of the player's capitals, as for a warehouse (8.9).
+
+What happens when something arrives that does not fit:
+
+| How it arrives | What happens |
+|---|---|
+| Collection, by hand or hourly (8.3, 8.4) | What fits is taken. The rest stays in the building |
+| Income of a capital (8.6) | The rest is lost |
+| Out of a warehouse by hand, by convoy, from the market | Refused as a whole (`INVENTORY_FULL`) |
+| A trade (10.5) | Refused when the seller makes the offer or the buyer accepts it. If the seller has no room any more, the buyer is told so (`PARTNER_INVENTORY_FULL`) |
+| Loot and plunder | Into a keep; see below |
+| Back from a cancelled offer, project or repair; a convoy whose store is gone | Let in, even above the limit. It was the player's already, and nothing should be lost by changing one's mind |
+| The start of a player; a gift of an administrator | Let in |
+
+The difference between "the rest stays" and "refused" is whether somebody is there to choose again. An order that is carried out by half surprises; a collection that takes nothing because one item is full would be useless.
+
+**The keep holds what was taken from others**, up to 1,000,000 things.
+
+- **Loot goes there by itself:** the goods from a building that its owner destroyed (16.7), and plunder from convoys (8.10). The closest keep comes first, then the next, and then the main inventory as far as it has room. **The rest is lost**, and the message about the attack says how much.
+- **Nobody can put anything in**, by hand, by convoy, by trade or from the market (`LOOT_ONLY`), and it does not collect. Otherwise it would be a cheaper warehouse.
+- **Everything can go out:** by hand near a capital, by convoy, into a sale, an offer or a payment (8.8).
+- Plunder still travels, and heads for a keep even if another store is nearer. Without a keep it goes to the nearest store as before, a warehouse included.
+- A damaged keep still takes loot. Destroying one works like any store: half of what is in it is loot again.
+
+**In the code.** The room of a store is one of two kinds (`Room` in `economy/storage.ts`): so many things of any kind, or so many of each. `distribute` fills a list of stores in order and says what is left; where only a part fits, items go by their ids, so that the same collection comes out the same after a crash (4.4); collection, income and loot all use it, and differ only in what they do with the rest. The server finds the room in `logistics/space.ts`, refuses in `requireRoom` (`logistics/stock.ts`) and stores loot in `logistics/loot.ts`.
 
 # 9. Asset and ownership system
 
@@ -1714,7 +1749,7 @@ A transfer of a capital also transfers its associated protection and automatic c
 - Each side chooses the store its goods leave from and the store it wants to receive in. The main inventory is wherever the player has a capital, so the closest pair is used.
 - **They belong to the receiver from the moment of acceptance**, who therefore bears the risk of the road. The other party of the trade cannot raid them; anyone else can.
 - A giver without a capital sends from their trading post. A receiver without any store gets the goods at once.
-- The receiving warehouse must have room when the offer is accepted (`PARTNER_WAREHOUSE_FULL`).
+- The receiving store must have room when the offer is accepted (`PARTNER_WAREHOUSE_FULL`, `PARTNER_INVENTORY_FULL`). For what the seller asks, this is also checked when the offer is made. A keep cannot receive a trade (8.13).
 - Goods of an offer that is cancelled, declined or expires go back to the store they came from, or to the main inventory if it is gone.
 
 **Units march.** They leave each source building as an army of the new owner and march to the garrison chosen for them (the buyer chooses theirs on accepting; the seller names one in the offer). Teleporting troops would have made trade the fastest way to reinforce a front.
@@ -2773,7 +2808,7 @@ The damage an army takes in a battle is divided by 1.2 while it is within the pr
 
 At zero health a building is destroyed. In one transaction (`destroyBuilding`):
 
-- **Half of the contents go to the destroyer** (owner's decision), rounded down per asset: goods to the player's inventory, and equipment to the army that struck the last blow, because units never enter the central inventory (12.2). What the building had produced and nobody collected is included.
+- **Half of the contents go to the destroyer** (owner's decision), rounded down per asset: goods to the player's closest keep, or else to the main inventory as far as they fit (8.13), and equipment to the army that struck the last blow, because units never enter the central inventory (12.2). What the building had produced and nobody collected is included.
 - **Which units can be captured** is part of the unit definition (`capturable`): armoured cars, tanks and guns, but not soldiers or cavalry. In practice these are vehicles and guns waiting in a factory.
 - **Coins in a bank are not part of this.** They are taken as the bank is damaged, not when it falls, so a raid that is driven off still pays:
   - Each hit takes coins in proportion to its damage. Tearing down a whole bank yields **half of what was in it** (`money.raidPercent`), however many hits that takes.
@@ -3927,7 +3962,7 @@ Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
 |---|---|
 | `POST /api/buildings/:id/crop` | `{ cropId }`: what a farm grows (8.7) |
 | `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply? }`: the switches of a warehouse (8.9). Refusals: `NOT_A_WAREHOUSE`, `NOT_AUTOMATIC` for turning on what this type does not do |
-| `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS` |
+| `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `INSUFFICIENT_ASSETS` |
 
 ## 20.4 Assets
 
@@ -4082,7 +4117,7 @@ Clock changes are written to the server log with the administrator's id, but not
 | `POST /api/armies/:id/raid` | `{ convoyId }`: sends an army after a convoy |
 | `POST /api/armies/:id/raiding` | `{ raiding }`: raid whatever comes close |
 
-Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`, `INSUFFICIENT_ASSETS`; for raids `CONVOY_NOT_FOUND`, `OWN_CONVOY` and `TRADE_CONVOY`.
+Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `CONVOY_LIMIT_REACHED`, `INSUFFICIENT_ASSETS`; for raids `CONVOY_NOT_FOUND`, `OWN_CONVOY` and `TRADE_CONVOY`.
 
 ## 20.11 Market (2026-12-31)
 
@@ -4094,7 +4129,7 @@ Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`,
 | `GET /api/admin/market` | The same for admins, with the normal price, target and normal stock |
 | `PUT /api/admin/market/:assetId` | `{ changes: { price?, target?, spread?, stock? }, reason }`; null for `target` or `spread` means the normal one. Refuses a spread within a price step (`SPREAD_TOO_SMALL`) |
 
-Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`, `ACCOUNT_FROZEN`, `ACCOUNTS_FULL`.
+Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `INSUFFICIENT_ASSETS`, `ACCOUNT_FROZEN`, `ACCOUNTS_FULL`.
 
 ## 20.12 Intelligence (2026-12-31)
 
@@ -4850,6 +4885,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 7.2, 8.1, 8.3, 8.4, 8.6, 8.10, 8.13 (new), 10.5, 16.7, 20 | Transition plan stage 5e: the main inventory takes at most 20,000 of each item, and the new keep stores loot (owner's decisions). Stage 5 is complete. |
 | 2027-01-01 | After M8 | 4.2 | Transition plan stage 5d: the rules of the economy that were still in the server moved into the engine, as functions without a database. No game rule changed. |
 | 2027-01-01 | After M8 | 4.4, 11.2, 18.16, 19.2, 19.4, 24.3 | Transition plan stage 5c: production and the hourly collection happen in memory alone and are saved every 5 seconds or with the next command. After a crash they happen again. A continuous building uses one job row again and again. No game rule changed. |
 | 2027-01-01 | After M8 | 9.5, 18.3, 18.16, 20.3, 24.3 | Transition plan stage 5b: goods and units leave the journal. There are totals per day, and events are kept for 30 days. The History tab shows both. |
@@ -4973,6 +5009,7 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Logistics rules chosen without review (8.7 to 8.10).** Claude decided these: goods move by hand only near a capital; costs are paid from warehouses anywhere; a raid takes part of a convoy rather than all of it; convoys cannot be recalled.
 - **Coins in open offers (9.8).** They are in nobody's account, so they are neither taxed nor raided. Offering all of one's coins over midnight avoids the tariff, and offering them before an attack saves them. Should the tariff count them?
 - **Money rules chosen without review (9.8).** Claude decided these: income that fits nowhere is lost; a bank is frozen until it is repaired, not only while it is attacked; the tariff is due at midnight UTC and also takes coins from frozen accounts.
+- **Rules of the limit chosen without review (8.13).** Claude decided these: plunder from convoys goes to a keep too, not only loot from buildings; a damaged keep still takes loot; what comes back to a player may exceed the limit; a keep costs 400 wood and 600 iron.
 - **Market rules chosen without review (10.6).** Claude decided these: orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
 - **Wonders chosen without review (7.6 to 8.12, 12.7, 14.13).** Claude decided these: auras of one type do not add up; tolls cannot be avoided except by another route; museums lose all their trophies when they fall; the only Clock Tower goes to whoever begins it first, not whoever finishes.
 - **Limits and trade (7.7).** Somebody who is given a second museum in a trade may keep both. Should the limit apply to trades as well?
