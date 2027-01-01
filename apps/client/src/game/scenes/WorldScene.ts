@@ -486,10 +486,12 @@ export class WorldScene extends Phaser.Scene {
     this.selectedBattle = null;
     this.battleLayer.select(null);
     this.graveLayer.select(null);
-    if (sameTile(tile, this.selected) && !hadOther) return;
-    this.selected = tile;
-    this.drawBox(this.selectionBox, tile, SELECTION_COLOUR, 1, 3);
-    this.drawRegions();
+    if (!sameTile(tile, this.selected) || hadOther) {
+      this.selected = tile;
+      this.drawBox(this.selectionBox, tile, SELECTION_COLOUR, 1, 3);
+      this.drawRegions();
+    }
+    // Also when it is pressed again: what the interface shows may have moved on.
     if (notify) this.bridge.emit('tile.selected', tile);
   }
 

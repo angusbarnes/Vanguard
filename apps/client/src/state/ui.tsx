@@ -90,8 +90,11 @@ export interface Ui {
   /** The goods whose details are shown among the stores. */
   item: string | null;
   setItem: (id: string | null) => void;
-  /** Opens the stores with these goods selected. */
-  showItem: (id: string) => void;
+  /** Opens the stores with these goods selected, in one store or in all of them. */
+  showItem: (id: string, store?: string | null) => void;
+  /** The store whose goods are listed: empty for the main inventory, null for all stores together. */
+  store: string | null;
+  setStore: (id: string | null) => void;
 
   shipment: Shipment;
   setShipment: (change: Partial<Shipment>) => void;
@@ -115,6 +118,7 @@ export function useUiState(bridge: GameBridge): Ui {
   const [mode, setMode] = useState<Mode>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [item, setItem] = useState<string | null>(null);
+  const [store, setStore] = useState<string | null>(null);
   const [shipment, putShipment] = useState<Shipment>(NO_SHIPMENT);
 
   const closeSection = useCallback(() => setView(null), []);
@@ -187,8 +191,11 @@ export function useUiState(bridge: GameBridge): Ui {
       setDialog,
       item,
       setItem,
-      showItem: (id) => {
+      store,
+      setStore,
+      showItem: (id, from = null) => {
         setItem(id);
+        setStore(from);
         open('stores', 'goods');
       },
       shipment,
@@ -210,6 +217,7 @@ export function useUiState(bridge: GameBridge): Ui {
       selection,
       setShipment,
       shipment,
+      store,
       view,
     ],
   );

@@ -17,20 +17,20 @@ import { Chips, Empty, Meter } from '../ui/controls';
 import { useDropTarget, type DragItem } from '../ui/dnd';
 import { Icon } from '../ui/Icon';
 import { Slot } from '../ui/Slot';
+import { canLimit, limitsOf, StoreLimit } from './StoreLimit';
 
-/** All stores together. */
-const EVERYWHERE = 'everywhere';
 type Filter = 'all' | 'raw' | 'made';
 
 /**
  * Everything the player has, by store, and nothing that they do not have. Goods
  * are slots: press one to see where it is and what to do with it, or drag it
- * onto another store to send it there.
+ * onto another store to send it there. The list follows the map: a store that
+ * is pressed there is the one that is shown. In a warehouse, goods with a limit
+ * are listed as well when there are none.
  */
 export function GoodsTab() {
   const { game } = usePlay();
-  const { item, setItem } = useUi();
-  const [storeId, setStoreId] = useState(EVERYWHERE);
+  const { item, setItem, store: storeId, setStore: setStoreId } = useUi();
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const stores = game.stores;
@@ -39,7 +39,13 @@ export function GoodsTab() {
 
   const wanted = search.trim().toLowerCase();
   const raw = new Set(RESOURCE_IDS);
-  const held = GOODS_IDS.filter((id) => (goods[id] ?? 0) > 0);
+  const limits = limitsOf(store);
+  const limitable = canLimit(store);
+  const held = GOODS_IDS.filter(
+    (id) =>
+      (goods[id] ?? 0) > 0 ||
+      (limitable && (limits[id] !== undefined || (wanted === '' && id === item))),
+  );
   const ids = held.filter((id) => {
     if (wanted) return assetName(id).toLowerCase().includes(wanted);
     return filter === 'all' || raw.has(id) === (filter === 'raw');
@@ -58,7 +64,7 @@ export function GoodsTab() {
               type="button"
               className="store"
               aria-pressed={!store}
-              onClick={() => setStoreId(EVERYWHERE)}
+              onClick={() => setStoreId(null)}
             >
               <span className="store-name">Everything</span>
               <span className="muted">{stores.length} stores</span>
@@ -114,15 +120,18 @@ export function GoodsTab() {
           <div className="slot-grid roomy">
             {ids.map((id) => {
               const source = sourceOf(id);
+              const count = goods[id] ?? 0;
               return (
                 <Slot
                   key={id}
                   id={id}
                   name={assetName(id)}
-                  count={goods[id] ?? 0}
+                  count={count}
+                  empty={count === 0}
+                  limit={limits[id]}
                   selected={id === item}
-                  {...(store?.room.of === 'each' && { fill: (goods[id] ?? 0) / store.room.limit })}
-                  {...(stores.length > 1 && { drag: { kind: 'goods', source } })}
+                  {...(store?.room.of === 'each' && { fill: count / store.room.limit })}
+                  {...(stores.length > 1 && count > 0 && { drag: { kind: 'goods', source } })}
                   {...(game.pinned.pins.includes(id) && { badge: <Icon name="pin" size={12} /> })}
                   onClick={() => setItem(id === item ? null : id)}
                 />
@@ -130,8 +139,28 @@ export function GoodsTab() {
             })}
           </div>
         )}
+        {limitable && (
+          <select
+            value=""
+            aria-label="Limit something else"
+            onChange={(e) => {
+              setFilter('all');
+              setSearch('');
+              setItem(e.target.value);
+            }}
+          >
+            <option value="" disabled>
+              Limit something else…
+            </option>
+            {GOODS_IDS.filter((id) => !held.includes(id)).map((id) => (
+              <option key={id} value={id}>
+                {assetName(id)}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      {item && <ItemDetails key={item} id={item} stores={stores} />}
+      {item && <ItemDetails key={`${storeId}/${item}`} id={item} stores={stores} store={store} />}
     </div>
   );
 }
@@ -196,8 +225,17 @@ function incomeOf(game: GameState, id: string): number {
   return perHour;
 }
 
-/** Where the goods are, where they come from and what they are for. */
-function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
+/** Where the goods are, where they come from and what they are for, and their limit in a warehouse. */
+function ItemDetails({
+  id,
+  stores,
+  store,
+}: {
+  id: string;
+  stores: readonly Store[];
+  /** The one that is shown, if it is not all of them. */
+  store: Store | undefined;
+}) {
   const { game } = usePlay();
   const { setItem, ship, open } = useUi();
   const income = incomeOf(game, id);
@@ -212,9 +250,10 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
   /** To the warehouse nearest to a capital from the main inventory, and the other way round. */
   const partner = (from: Store): string | null => {
     if (from.id) return '';
-    const warehouses = warehousesOf(game.ownBuildings).filter(
-      (b) => !buildingDefinition(b.buildingType)?.storage?.lootOnly,
-    );
+    const warehouses = warehousesOf(game.ownBuildings).filter((b) => {
+      const definition = buildingDefinition(b.buildingType);
+      return !definition?.storage?.lootOnly && !definition?.recycles;
+    });
     const near = warehouses.find((w) =>
       game.ownBuildings.some(
         (c) => buildingDefinition(c.buildingType)?.effects && isServedBy(c, w),
@@ -262,6 +301,7 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
           ))}
         </ul>
       )}
+      {canLimit(store) && <StoreLimit store={store} item={id} />}
       {isFull(stores, id) && (
         <p className="warn">
           The main inventory is full of this. More of it stays in your buildings, and income is

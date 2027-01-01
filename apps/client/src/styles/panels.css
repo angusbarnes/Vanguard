@@ -163,6 +163,14 @@
 .item-details header .number {
   font-size: 1.2rem;
 }
+.store-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border: 1px solid var(--line-soft);
+  border-width: 1px 0;
+}
 
 /* Shipping, and moving units */
 .ship,

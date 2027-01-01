@@ -396,6 +396,20 @@ input[type='range']::-moz-range-thumb {
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
+/* The most there may be of it, opposite to what there is. Long numbers pass each other. */
+.slot-limit {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: rgb(11 16 22 / 82%);
+  color: var(--danger);
+  font-family: var(--display);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
 .slot-badge {
   position: absolute;
   top: 5px;

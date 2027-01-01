@@ -49,7 +49,6 @@ import { useKnownTile } from '../state/useWorld';
 import { Card } from '../ui/Card';
 import { Action, EditableName, Group, Meter, Switch } from '../ui/controls';
 import { Slot } from '../ui/Slot';
-import { ItemLimits } from './ItemLimits';
 import { Production } from './Production';
 import { ArmiesHere, Deposits } from './SelectionCard';
 import { StoreLinks } from './StoreLinks';
@@ -380,14 +379,28 @@ function ActiveBuilding({ building }: { building: OwnedBuilding }) {
   );
 }
 
-function GoodsSlots({ goods }: { goods: Readonly<Record<string, number>> }) {
+function GoodsSlots({
+  goods,
+  store,
+}: {
+  goods: Readonly<Record<string, number>>;
+  /** The store they are in, if it is one. */
+  store?: OwnedBuilding;
+}) {
   const { showItem } = useUi();
   return (
     <div className="slot-grid">
       {Object.entries(goods)
         .filter(([, n]) => n > 0)
         .map(([id, n]) => (
-          <Slot key={id} id={id} name={assetName(id)} count={n} onClick={() => showItem(id)} />
+          <Slot
+            key={id}
+            id={id}
+            name={assetName(id)}
+            count={n}
+            limit={store?.itemLimits[id]}
+            onClick={() => showItem(id, store?.id)}
+          />
         ))}
     </div>
   );
@@ -524,7 +537,7 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
           value={used / storage.capacity}
           tone={used >= storage.capacity ? 'warn' : 'normal'}
         />
-        {Object.keys(goods).length > 0 && <GoodsSlots goods={goods} />}
+        {Object.keys(goods).length > 0 && <GoodsSlots goods={goods} store={building} />}
         {recycles && totalOf(goods) > 0 && (
           <p className={building.damagedAt ? 'warn' : 'muted'}>
             {building.damagedAt
@@ -556,7 +569,6 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
           onChange={(autoSupply) => set({ autoSupply })}
         />
       )}
-      {!storage.lootOnly && <ItemLimits key={building.id} building={building} />}
     </>
   );
 }

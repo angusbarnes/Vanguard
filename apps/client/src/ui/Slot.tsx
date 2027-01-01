@@ -15,6 +15,7 @@ export function Slot({
   count,
   badge,
   fill,
+  limit,
   selected = false,
   empty = false,
   disabled = false,
@@ -32,6 +33,8 @@ export function Slot({
   badge?: ReactNode;
   /** How full the place for it is, from 0 to 1, if it has a limit of its own. */
   fill?: number;
+  /** The most that there may be of it, if the player has set one. In the corner opposite the count. */
+  limit?: number | undefined;
   selected?: boolean;
   /** Drawn faintly: there is none of it. */
   empty?: boolean;
@@ -70,13 +73,19 @@ export function Slot({
       disabled={disabled}
       title={hint}
       aria-pressed={selected}
-      aria-label={count === undefined ? name : `${name}, ${count.toLocaleString()}`}
+      aria-label={[
+        name,
+        count?.toLocaleString(),
+        limit !== undefined && `limit ${limit.toLocaleString()}`,
+      ]
+        .filter(Boolean)
+        .join(', ')}
       onPointerDown={onPointerDown}
       onContextMenu={(e) => drag && e.preventDefault()}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
-      <SlotPicture id={id} count={count} />
+      <SlotPicture id={id} count={count} limit={limit} />
       {fill !== undefined && (
         <Meter label="Filled" value={fill} tone={fill >= 1 ? 'warn' : 'normal'} />
       )}
@@ -87,10 +96,19 @@ export function Slot({
 }
 
 /** The square alone, without a name or anything to press. */
-export function SlotPicture({ id, count }: { id: string; count?: number | undefined }) {
+export function SlotPicture({
+  id,
+  count,
+  limit,
+}: {
+  id: string;
+  count?: number | undefined;
+  limit?: number | undefined;
+}) {
   return (
     <span className="slot-picture">
       <AssetIcon id={id} size={32} />
+      {limit !== undefined && <span className="slot-limit">{formatCompact(limit)}</span>}
       {count !== undefined && <span className="slot-count">{formatCompact(count)}</span>}
     </span>
   );

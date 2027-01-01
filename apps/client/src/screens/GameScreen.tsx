@@ -91,7 +91,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
   useMapView(bridge, game, playerId);
   useArea(world, game.watch, ui);
   useInsets(root, bridge, JSON.stringify([section, selection, !!mode, compact]));
-  useMapEvents(bridge, (next) => ui.onMapSelected(next, shipsTo(ui, game, next)));
+  useMapEvents(bridge, (next) => ui.onMapSelected(next, storesFollow(ui, game, next)));
   useStartingView(bridge, game, mode?.kind === 'place');
   useShortcuts(ui, game);
 
@@ -127,16 +127,20 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
 }
 
 /**
- * While goods are being shipped, a store that is pressed on the map becomes the
- * place they go to. Says whether it did, because the window then stays open.
+ * The stores follow the map, also while their window is closed. The goods are
+ * those of the store that is pressed, and of the main inventory after anything
+ * else. While goods are being shipped, the store becomes the place they go to.
+ * Says whether the open window is about what was pressed, and so stays open.
  */
-function shipsTo(ui: Ui, game: GameState, selection: Selection): boolean {
-  if (ui.section !== 'stores' || ui.tab !== 'ship' || !selection || !('tile' in selection)) {
-    return false;
-  }
+function storesFollow(ui: Ui, game: GameState, selection: Selection): boolean {
+  if (!selection || !('tile' in selection)) return false;
   const { x, y } = selection.tile;
   const building = game.ownBuildings.find((b) => b.x === x && b.y === y);
   const store = building && storeAt(game.stores, building);
+  ui.setStore(store?.id ?? '');
+  if (ui.section !== 'stores') return false;
+  if (ui.tab === 'goods') return true;
+  if (ui.tab !== 'ship') return false;
   if (!store || store.lootOnly || store.id === ui.shipment.from) return false;
   ui.setShipment({ to: store.id });
   return true;
