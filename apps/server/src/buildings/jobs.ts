@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
 import {
   buildings,
   productionJobs,
@@ -9,7 +8,7 @@ import {
 } from '@vanguard/db';
 import { assetName, boostAt, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
 import type { BuildingCommandResponse, RecipeDefinition, StartJobRequest } from '@vanguard/shared';
-import { memoryOf, remember } from '../world/memory';
+import { addRow, changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -99,15 +98,7 @@ export async function setRecipe(
       throw new AppError(409, 'WORKS_IN_BATCHES', `A ${name} does not work continuously.`);
     }
     if (recipe) await requireAvailable(ctx, tx, building, recipe, now);
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({ continuousRecipeId: recipeId })
-        .where(eq(buildings.id, building.id))
-        .returning(),
-    );
+    changeRow(tx, buildings, building.id, { continuousRecipeId: recipeId });
     if (!(await loadCurrentJobs(tx, [buildingId])).has(buildingId)) {
       await continueProduction(ctx, tx, { ...building, continuousRecipeId: recipeId }, now);
     }
@@ -217,23 +208,16 @@ async function beginJob(
     });
   }
   const completesAt = at + durationMs;
-  const [row] = await remember(
-    tx,
-    productionJobs,
-    tx
-      .insert(productionJobs)
-      .values({
-        id: jobId,
-        buildingId: building.id,
-        recipeId: recipe.id,
-        quantity,
-        outputs,
-        startedAt: new Date(at),
-        completesAt: new Date(completesAt),
-        createdAt: ctx.wallClock.now(),
-      })
-      .returning(),
-  );
+  const row = addRow(tx, productionJobs, {
+    id: jobId,
+    buildingId: building.id,
+    recipeId: recipe.id,
+    quantity,
+    outputs,
+    startedAt: new Date(at),
+    completesAt: new Date(completesAt),
+    createdAt: ctx.wallClock.now(),
+  });
   if (!row) throw new Error('Job insert returned no row');
   return row;
 }
@@ -341,15 +325,7 @@ async function finishJob(
   building: BuildingRecord,
   job: ProductionJobRow,
 ): Promise<void> {
-  await remember(
-    tx,
-    productionJobs,
-    tx
-      .update(productionJobs)
-      .set({ status: 'completed' })
-      .where(eq(productionJobs.id, job.id))
-      .returning(),
-  );
+  changeRow(tx, productionJobs, job.id, { status: 'completed' });
   const made = Object.entries(job.outputs)
     .map(([id, n]) => `${n} × ${assetName(ctx.definitions, id)}`)
     .join(', ');

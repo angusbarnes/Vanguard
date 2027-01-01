@@ -1,8 +1,7 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import { cropsOf, transferEntries } from '@vanguard/game-engine';
 import type { OwnedBuilding } from '@vanguard/shared';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { AppError } from '../api/errors';
 import { getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -50,15 +49,7 @@ export async function writeDownProduction(
       entries,
     });
   }
-  await remember(
-    tx,
-    buildings,
-    tx
-      .update(buildings)
-      .set({ lastProductionAt: new Date(production.lastProductionAt) })
-      .where(eq(buildings.id, id))
-      .returning(),
-  );
+  changeRow(tx, buildings, id, { lastProductionAt: new Date(production.lastProductionAt) });
   return production;
 }
 
@@ -78,11 +69,7 @@ export async function setCrop(
       throw new AppError(409, 'CROP_NOT_AVAILABLE', `This cannot be grown here.`);
     }
     await writeDownProduction(ctx, tx, building, now, 'Grown before a change of crops');
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set({ cropId }).where(eq(buildings.id, buildingId)).returning(),
-    );
+    changeRow(tx, buildings, buildingId, { cropId });
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
     const [changed] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
     if (!changed) throw new Error(`Building ${buildingId} is gone`);

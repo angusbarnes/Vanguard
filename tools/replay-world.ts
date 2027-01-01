@@ -95,6 +95,14 @@ ctx.timers.onFailure = (error: unknown) => {
   throw error;
 };
 attachMemory(db, () => ctx.memory);
+// The same names that the database gives above.
+const named = new Map<string, number>();
+ctx.memory.newId = (table: string) => {
+  const n = (named.get(table) ?? 0) + 1;
+  named.set(table, n);
+  const text = crypto.createHash('md5').update(`${table}${n}`).digest('hex');
+  return text.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+};
 const world = await findWorldByKey(db, 'alpha-world');
 // Nobody is away: what follows from that is the same for both.
 await db.execute(sql`delete from player_absences`);

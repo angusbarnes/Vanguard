@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, between, eq, ne, sql } from 'drizzle-orm';
+import { and, between, eq, sql } from 'drizzle-orm';
 import {
   buildingFoundings,
   buildings,
@@ -21,7 +21,7 @@ import type {
   ConstructBuildingRequest,
   ConstructBuildingResponse,
 } from '@vanguard/shared';
-import { memoryOf, remember } from '../world/memory';
+import { addRow, changeRow, memoryOf } from '../world/memory';
 import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
 import {
@@ -104,29 +104,22 @@ export async function constructBuilding(
         ],
       });
 
-      await remember(
-        tx,
-        buildings,
-        tx
-          .insert(buildings)
-          .values({
-            id: buildingId,
-            worldId: world.id,
-            buildingType: definition.id,
-            assetInstanceId: instanceId,
-            ownerPlayerId: playerId,
-            inventoryAccountId: await createBuildingAccount(tx, world.id),
-            tileX: request.x,
-            tileY: request.y,
-            depositId,
-            health: definition.health,
-            status: free ? 'active' : 'under_construction',
-            constructionStartedAt: new Date(startsAt),
-            constructionCompletesAt: new Date(completesAt),
-            lastProductionAt: free ? new Date(now) : null,
-          })
-          .returning(),
-      );
+      addRow(tx, buildings, {
+        id: buildingId,
+        worldId: world.id,
+        buildingType: definition.id,
+        assetInstanceId: instanceId,
+        ownerPlayerId: playerId,
+        inventoryAccountId: await createBuildingAccount(tx, world.id),
+        tileX: request.x,
+        tileY: request.y,
+        depositId,
+        health: definition.health,
+        status: free ? 'active' : 'under_construction',
+        constructionStartedAt: new Date(startsAt),
+        constructionCompletesAt: new Date(completesAt),
+        lastProductionAt: free ? new Date(now) : null,
+      });
       if (definition.bank) await openBankAccount(tx, world.id, playerId, buildingId);
       if (free) await recordFounding(tx, world.id, playerId, definition.id);
 
@@ -331,15 +324,7 @@ export async function finishConstruction(
     status: 'active' as const,
     lastProductionAt: building.constructionCompletesAt,
   };
-  await remember(
-    tx,
-    buildings,
-    tx
-      .update(buildings)
-      .set(change)
-      .where(and(eq(buildings.id, building.id), ne(buildings.status, 'destroyed')))
-      .returning(),
-  );
+  changeRow(tx, buildings, building.id, change);
   const finished = { ...building, ...change };
   publishChange(tx, 'building', finished);
   await publishToPlayer(tx, building.ownerPlayerId, 'player.notification', {

@@ -1,12 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { buildings, players, worlds } from '@vanguard/db';
+import { assetAccounts, buildings, playerAbsences, players, worlds } from '@vanguard/db';
 import { AppError } from '../../apps/server/src/api/errors';
 import { getGameTime } from '../../apps/server/src/clock/service';
 import { loadBuildings } from '../../apps/server/src/buildings/records';
 import { runInWorld } from '../../apps/server/src/world/commands';
 import { withoutServer } from '../../apps/server/src/world/lock';
-import { memoryOf, remember } from '../../apps/server/src/world/memory';
+import {
+  absenceKey,
+  addRow,
+  changeRow,
+  memoryOf,
+  remember,
+  saveChanges,
+} from '../../apps/server/src/world/memory';
 import { inTurn, readWorld } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
@@ -44,11 +51,7 @@ const nameNow = () =>
   readWorld(t.ctx, async () => (await loadBuildings(t.ctx.db, { id: capital }))[0]?.name);
 const rename = (name: string, then: () => void = () => undefined) =>
   inTurn(t.ctx, async (tx) => {
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set({ name }).where(eq(buildings.id, capital)).returning(),
-    );
+    changeRow(tx, buildings, capital, { name });
     expect((await loadBuildings(tx, { id: capital }))[0]?.name).toBe(name);
     then();
   });
@@ -90,6 +93,65 @@ describe('a turn that fails', () => {
   });
 });
 
+describe('saving', () => {
+  const stored = async () => {
+    const [row] = await t.ctx.db.select().from(buildings).where(eq(buildings.id, capital));
+    return row!;
+  };
+
+  it('writes only what is different in the end', async () => {
+    await inTurn(t.ctx, async (tx) => {
+      const execute = vi.spyOn(tx, 'execute');
+      changeRow(tx, buildings, capital, { name: 'Second', defensive: true });
+      changeRow(tx, buildings, capital, { name: 'Third', defensive: false });
+      await saveChanges(tx);
+      expect(execute).toHaveBeenCalledTimes(1);
+      changeRow(tx, buildings, capital, { name: 'Fourth' });
+      changeRow(tx, buildings, capital, { name: 'Third' });
+      await saveChanges(tx);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+    expect(await stored()).toMatchObject({ name: 'Third', defensive: false });
+  });
+
+  it('can be done in the middle of a turn, and is taken back with it', async () => {
+    await rename('First');
+    const turn = (fails: boolean) =>
+      inTurn(t.ctx, async (tx) => {
+        changeRow(tx, buildings, capital, { name: 'Second' });
+        await saveChanges(tx);
+        const [row] = await tx.select().from(buildings).where(eq(buildings.id, capital));
+        expect(row?.name).toBe('Second');
+        changeRow(tx, buildings, capital, { defensive: true });
+        if (fails) throw new AppError(409, 'NO', 'No.');
+      });
+    await expect(turn(true)).rejects.toThrow('No.');
+    expect(await nameNow()).toBe('First');
+    expect(await stored()).toMatchObject({ name: 'First', defensive: false });
+    await turn(false);
+    expect(await stored()).toMatchObject({ name: 'Second', defensive: true });
+  });
+
+  it('gives a new row what the database would have given it', async () => {
+    await inTurn(t.ctx, async (tx) => {
+      addRow(tx, assetAccounts, { worldId, accountType: 'BUILDING' });
+      const since = t.clock.now();
+      const playerId = alice.id;
+      addRow(tx, playerAbsences, { worldId, playerId, since });
+      memoryOf(tx).erase(playerAbsences, absenceKey(worldId, playerId));
+    });
+    expect(await t.ctx.db.select().from(playerAbsences)).toEqual([]);
+  });
+
+  it('does not let a statement overwrite what it has not saved', async () => {
+    const turn = inTurn(t.ctx, async (tx) => {
+      changeRow(tx, buildings, capital, { name: 'Unsaved' });
+      await remember(tx, buildings, tx.update(buildings).set({ defensive: true }).returning());
+    });
+    await expect(turn).rejects.toThrow('not saved');
+  });
+});
+
 it('keeps what was overdue, even if the command that found it is refused', async () => {
   const before = await t.ctx.db.select().from(worlds);
   await t.edit((db) =>
@@ -128,8 +190,7 @@ it('makes readers wait for the turn that is running', async () => {
   let finish = () => {};
   const halfway = new Promise<void>((resolve) => (finish = resolve));
   const turn = inTurn(t.ctx, async (tx) => {
-    const set = { name: 'Not yet' };
-    await remember(tx, buildings, tx.update(buildings).set(set).returning());
+    changeRow(tx, buildings, capital, { name: 'Not yet' });
     await halfway;
     throw new AppError(409, 'NO', 'No.');
   });

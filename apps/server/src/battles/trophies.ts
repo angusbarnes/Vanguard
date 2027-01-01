@@ -14,6 +14,7 @@ import {
 import type { TrophyProperties } from '@vanguard/shared';
 import { findPlayerAccountId, getSystemAccountId } from '../assets/accounts';
 import { createUniqueAsset, postTransaction } from '../assets/ledger';
+import { saveChanges } from '../world/memory';
 import { publishToPlayer } from '../realtime/publish';
 
 /**
@@ -72,6 +73,7 @@ export async function awardTrophies(
 
 /** The last round has been stored by the time a battle ends. */
 async function loadLargestForces(tx: Transaction, battle: BattleState): Promise<[number, number]> {
+  await saveChanges(tx);
   const rounds = await tx.select().from(battleRounds).where(eq(battleRounds.battleId, battle.id));
   const sides = new Map(battle.participants.map((p) => [p.armyId, p.side]));
   return largestForces(

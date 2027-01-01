@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { armies, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   addUnits,
@@ -25,7 +24,7 @@ import type {
   TransferArmyUnitsRequest,
   UnitHolder,
 } from '@vanguard/shared';
-import { remember } from '../world/memory';
+import { addRow, changeRow } from '../world/memory';
 import { AppError } from '../api/errors';
 import { createArmyAccount } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -207,19 +206,12 @@ export async function insertArmyRow(
   army: Omit<typeof armies.$inferInsert, 'worldId' | 'name' | 'inventoryAccountId'>,
 ): Promise<ArmyRecord> {
   const { records, worldId } = military;
-  const [created] = await remember(
-    tx,
-    armies,
-    tx
-      .insert(armies)
-      .values({
-        ...army,
-        worldId,
-        name: randomName(military, army.ownerPlayerId, size),
-        inventoryAccountId: await createArmyAccount(tx, worldId),
-      })
-      .returning(),
-  );
+  const created = addRow(tx, armies, {
+    ...army,
+    worldId,
+    name: randomName(military, army.ownerPlayerId, size),
+    inventoryAccountId: await createArmyAccount(tx, worldId),
+  });
   const [record] = created ? await loadArmies(tx, { id: created.id }) : [];
   if (!record) throw new Error('New army could not be read back');
   records.set(record.id, record);
@@ -248,11 +240,7 @@ export async function setArmyName(
   const record = recordOf(military, armyId);
   if (record.name === name) return;
   record.name = name;
-  await remember(
-    tx,
-    armies,
-    tx.update(armies).set({ name }).where(eq(armies.id, armyId)).returning(),
-  );
+  changeRow(tx, armies, armyId, { name });
   military.state.changedArmies.add(armyId);
 }
 

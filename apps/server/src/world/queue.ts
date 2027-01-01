@@ -81,6 +81,7 @@ export async function changeWorld<T>(ctx: Turn, work: (tx: Transaction) => Promi
     outcome = await collect(ctx, async (tx) => {
       attachMemory(tx, () => memory);
       const value = await work(tx);
+      await memory.save(tx);
       finished = true;
       return value;
     });

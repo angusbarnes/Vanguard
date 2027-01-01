@@ -1,7 +1,7 @@
 import { assetAccounts, bankAccounts, type DbExecutor, type Transaction } from '@vanguard/db';
 import { transferEntries } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
-import { meetPlayer, memoryOf, remember } from '../world/memory';
+import { addRow, meetPlayer, memoryOf, remember } from '../world/memory';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { inTurn, readWorld } from '../world/queue';
@@ -84,11 +84,7 @@ async function createHolderAccount(
   worldId: string,
   accountType: 'BUILDING' | 'ARMY' | 'ESCROW' | 'CONVOY' | 'MARKET',
 ): Promise<string> {
-  const [account] = await remember(
-    tx,
-    assetAccounts,
-    tx.insert(assetAccounts).values({ worldId, accountType }).returning(),
-  );
+  const account = addRow(tx, assetAccounts, { worldId, accountType });
   if (!account) throw new Error('Account insert returned no row');
   return account.id;
 }
@@ -100,20 +96,9 @@ export async function openBankAccount(
   playerId: string,
   bankBuildingId: string | null,
 ): Promise<string> {
-  const [account] = await remember(
-    tx,
-    assetAccounts,
-    tx.insert(assetAccounts).values({ worldId, accountType: 'BANK' }).returning(),
-  );
+  const account = addRow(tx, assetAccounts, { worldId, accountType: 'BANK' });
   if (!account) throw new Error('Account insert returned no row');
-  await remember(
-    tx,
-    bankAccounts,
-    tx
-      .insert(bankAccounts)
-      .values({ accountId: account.id, worldId, playerId, bankBuildingId })
-      .returning(),
-  );
+  addRow(tx, bankAccounts, { accountId: account.id, worldId, playerId, bankBuildingId });
   return account.id;
 }
 
@@ -150,8 +135,8 @@ export async function findPlayerAccountId(
  * pays the starting grant.
  *
  * Joining lazily, rather than at registration, covers accounts created before
- * the world was imported. The unique index on (world, player) guarantees that
- * only one of several simultaneous first requests pays the grant.
+ * the world was imported. Only the first of several simultaneous requests pays
+ * the grant.
  */
 export async function ensurePlayerAccount(
   ctx: GameContext,
@@ -162,22 +147,15 @@ export async function ensurePlayerAccount(
   if (existing) return existing;
 
   return inTurn(ctx, async (tx) => {
+    // Another request may have been first.
+    const joined = await findPlayerAccountId(tx, world.id, playerId);
+    if (joined) return joined;
     await meetPlayer(tx, playerId);
-    const [created] = await remember(
-      tx,
-      assetAccounts,
-      tx
-        .insert(assetAccounts)
-        .values({ worldId: world.id, accountType: 'PLAYER', ownerPlayerId: playerId })
-        .onConflictDoNothing()
-        .returning(),
-    );
-    if (!created) {
-      const winner = await findPlayerAccountId(tx, world.id, playerId);
-      if (!winner) throw new Error('Player account was neither created nor found');
-      return winner;
-    }
-
+    const created = addRow(tx, assetAccounts, {
+      worldId: world.id,
+      accountType: 'PLAYER',
+      ownerPlayerId: playerId,
+    });
     await openBankAccount(tx, world.id, playerId, null);
     await postTransaction(tx, {
       worldId: world.id,

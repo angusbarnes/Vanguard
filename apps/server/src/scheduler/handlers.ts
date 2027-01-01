@@ -1,4 +1,3 @@
-import { and, eq } from 'drizzle-orm';
 import { playerAbsences, worlds, type Transaction } from '@vanguard/db';
 import { DAY_MS, MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
 import { announceArrivals, armiesArrivingAt } from '../armies/orders';
@@ -10,7 +9,7 @@ import type { GameContext } from '../context';
 import { completeResearch } from '../research/service';
 import { expireTrade } from '../trade/service';
 import { withMilitary } from '../world/commands';
-import { remember } from '../world/memory';
+import { absenceKey, changeRow, memoryOf } from '../world/memory';
 import type { TimerType } from './timers';
 
 export interface DueEvent {
@@ -52,12 +51,6 @@ const inStep =
 export const collectionInterval = ({ config }: DefinitionRegistry): number =>
   config.autoCollectionIntervalMinutes * MINUTE_MS;
 
-const changeWorldRow = (
-  tx: Transaction,
-  worldId: string,
-  set: Partial<typeof worlds.$inferInsert>,
-) => remember(tx, worlds, tx.update(worlds).set(set).where(eq(worlds.id, worldId)).returning());
-
 /*
  * The handlers are called through functions of their own, because these modules
  * also import each other: the functions may not exist yet while this is read.
@@ -81,22 +74,16 @@ export const timerHandlers: TimerHandlers = {
   OFFLINE_COLLECTION: {
     handle: inStep((ctx, tx, event) => runOfflineCollection(ctx, tx, event)),
     moveOn: async (_ctx, tx, { worldId, entityId }) => {
-      await remember(
-        tx,
-        playerAbsences,
-        tx
-          .update(playerAbsences)
-          .set({ finalCollectionDone: true })
-          .where(and(eq(playerAbsences.worldId, worldId), eq(playerAbsences.playerId, entityId)))
-          .returning(),
-      );
+      const key = absenceKey(worldId, entityId);
+      if (!memoryOf(tx).absences.get(key)) return;
+      changeRow(tx, playerAbsences, key, { finalCollectionDone: true });
     },
   },
   AUTO_COLLECTION: {
     handle: inStep((ctx, tx, event) => runAutoCollection(ctx, tx, event)),
     moveOn: async (ctx, tx, { worldId, dueGameTime }) => {
       const next = nextOccurrence(dueGameTime, collectionInterval(ctx.definitions));
-      await changeWorldRow(tx, worldId, { nextCollectionAt: new Date(next) });
+      changeRow(tx, worlds, worldId, { nextCollectionAt: new Date(next) });
     },
   },
   SERVER_TARIFF: {
@@ -104,7 +91,7 @@ export const timerHandlers: TimerHandlers = {
     moveOn: async (_ctx, tx, { worldId, dueRealTime }) => {
       if (dueRealTime === null) throw new Error('The tariff follows the real clock');
       const next = nextOccurrence(dueRealTime, DAY_MS);
-      await changeWorldRow(tx, worldId, { nextTariffAt: new Date(next) });
+      changeRow(tx, worlds, worldId, { nextTariffAt: new Date(next) });
     },
   },
 };

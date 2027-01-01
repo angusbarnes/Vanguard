@@ -1,6 +1,5 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { findPlayerAccountId, openBankAccount } from '../assets/accounts';
 import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
@@ -63,21 +62,13 @@ export async function changeOwner(
   await closeSurroundings(ctx, tx, building, now);
   // The standing orders of the old owner do not pass to the new one.
   const update = async () => {
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({
-          ownerPlayerId: toPlayerId,
-          defensive: false,
-          autoCollect: false,
-          autoSupply: false,
-          continuousRecipeId: null,
-        })
-        .where(eq(buildings.id, id))
-        .returning(),
-    );
+    changeRow(tx, buildings, id, {
+      ownerPlayerId: toPlayerId,
+      defensive: false,
+      autoCollect: false,
+      autoSupply: false,
+      continuousRecipeId: null,
+    });
   };
   if (ctx.definitions.buildings.get(building.buildingType)?.research) {
     // Both players' projects keep the progress made with the universities they had.

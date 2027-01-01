@@ -1,7 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
 import {
-  armies,
-  assetInstances,
   tradeOfferLines,
   tradeOffers,
   type Transaction,
@@ -36,7 +33,7 @@ import type {
 } from '@vanguard/shared';
 import type { z } from 'zod';
 import { AppError } from '../api/errors';
-import { remember } from '../world/memory';
+import { addRow, changeRow, memoryOf, saveChanges } from '../world/memory';
 import { insertArmyRow } from '../armies/units';
 import { legColumns } from '../armies/records';
 import { createEscrowAccount, findPlayerAccountId, getBalances } from '../assets/accounts';
@@ -125,11 +122,10 @@ export async function createTrade(
   }
 
   return runInWorld(ctx, world.id, async (tx, now, military) => {
-    const [open] = await tx
-      .select({ n: count() })
-      .from(tradeOffers)
-      .where(and(eq(tradeOffers.sellerPlayerId, sellerId), eq(tradeOffers.status, 'open')));
-    if ((open?.n ?? 0) >= limits.maxOpenOffers) {
+    const open = memoryOf(tx)
+      .offers.by('world', world.id)
+      .filter((o) => o.sellerPlayerId === sellerId);
+    if (open.length >= limits.maxOpenOffers) {
       throw new AppError(
         409,
         'TOO_MANY_OFFERS',
@@ -209,10 +205,7 @@ export async function createTrade(
     }
 
     for (const trophyId of offer.trophyIds) {
-      const [trophy] = await tx
-        .select()
-        .from(assetInstances)
-        .where(eq(assetInstances.id, trophyId));
+      const trophy = memoryOf(tx).instances.get(trophyId);
       if (
         trophy?.accountId !== goodsAccountId ||
         trophy.status !== 'active' ||
@@ -270,26 +263,20 @@ export async function createTrade(
 
     // An agreement between players, so on the real clock (spec 5.6).
     const expiresAt = ctx.wallClock.now().getTime() + hours * HOUR_MS;
-    const [created] = await remember(
-      tx,
-      tradeOffers,
-      tx
-        .insert(tradeOffers)
-        .values({
-          worldId: world.id,
-          sellerPlayerId: sellerId,
-          recipientPlayerId: toPlayerId ?? null,
-          escrowAccountId,
-          receiveAtBuildingId,
-          goodsFromBuildingId: goodsFrom?.record.id ?? null,
-          goodsToBuildingId: goodsTo?.record.id ?? null,
-          moneyAccountId: usesMoney ? (moneyAccount?.accountId ?? null) : null,
-          createdAt: new Date(now),
-          expiresAt: new Date(expiresAt),
-        })
-        .returning(),
-    );
+    const created = addRow(tx, tradeOffers, {
+      worldId: world.id,
+      sellerPlayerId: sellerId,
+      recipientPlayerId: toPlayerId ?? null,
+      escrowAccountId,
+      receiveAtBuildingId,
+      goodsFromBuildingId: goodsFrom?.record.id ?? null,
+      goodsToBuildingId: goodsTo?.record.id ?? null,
+      moneyAccountId: usesMoney ? (moneyAccount?.accountId ?? null) : null,
+      createdAt: new Date(now),
+      expiresAt: new Date(expiresAt),
+    });
     if (!created) throw new Error('Trade offer insert returned no row');
+    await saveChanges(tx); // The lines refer to it.
     await tx.insert(tradeOfferLines).values(lines.map((l) => ({ ...l, tradeOfferId: created.id })));
     await postTransaction(tx, {
       worldId: world.id,
@@ -525,15 +512,7 @@ export async function acceptTrade(
       entries,
     });
     if (offer.recipientPlayerId === null) {
-      await remember(
-        tx,
-        tradeOffers,
-        tx
-          .update(tradeOffers)
-          .set({ recipientPlayerId: buyerId })
-          .where(eq(tradeOffers.id, offer.id))
-          .returning(),
-      );
+      changeRow(tx, tradeOffers, offer.id, { recipientPlayerId: buyerId });
     }
     await markClosed(tx, offer, 'accepted', now);
     for (const { building, to } of handOvers) await changeOwner(ctx, tx, building, to, now);
@@ -797,12 +776,8 @@ async function requireTransferable(
   }
 }
 
-async function instanceHolder(tx: Transaction, instanceId: string): Promise<string | undefined> {
-  const [row] = await tx
-    .select({ accountId: assetInstances.accountId })
-    .from(assetInstances)
-    .where(eq(assetInstances.id, instanceId));
-  return row?.accountId;
+function instanceHolder(tx: Transaction, instanceId: string): Promise<string | undefined> {
+  return Promise.resolve(memoryOf(tx).instances.get(instanceId)?.accountId);
 }
 
 /** A finished garrison of the player, to which units can march. */
@@ -846,18 +821,11 @@ async function formDelivery(
 ): Promise<JournalEntry[]> {
   const { state, simulation, worldId, now } = military;
   const { maxPerPlayer } = ctx.definitions.config.army;
-  const [held] = await tx
-    .select({ n: count() })
-    .from(armies)
-    .where(
-      and(
-        eq(armies.worldId, worldId),
-        eq(armies.ownerPlayerId, owner),
-        eq(armies.status, 'active'),
-      ),
-    );
+  const held = memoryOf(tx)
+    .armies.by('world', worldId)
+    .filter((a) => a.ownerPlayerId === owner);
   // Armies formed earlier by this same trade count already.
-  if ((held?.n ?? 0) >= maxPerPlayer) {
+  if (held.length >= maxPerPlayer) {
     throw new AppError(
       409,
       'ARMY_LIMIT_REACHED',

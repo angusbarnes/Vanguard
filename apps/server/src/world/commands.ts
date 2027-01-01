@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { worlds, type Transaction } from '@vanguard/db';
 import {
   catchUp,
@@ -12,7 +11,7 @@ import { resumeProduction } from '../buildings/jobs';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { finishOverdue } from '../scheduler/processor';
-import { memoryOf, remember } from './memory';
+import { changeRow, memoryOf } from './memory';
 import { changeWorld } from './queue';
 
 /**
@@ -54,15 +53,7 @@ async function advanceWith(
   // The command may have changed what is inside a building, or the building itself.
   military.state.buildings = await loadStandingBuildings(ctx, tx, worldId);
   await catchUp(ctx, tx, military, now);
-  await remember(
-    tx,
-    worlds,
-    tx
-      .update(worlds)
-      .set({ militaryUpdatedAt: new Date(military.state.now) })
-      .where(eq(worlds.id, worldId))
-      .returning(),
-  );
+  changeRow(tx, worlds, worldId, { militaryUpdatedAt: new Date(military.state.now) });
   memoryOf(tx).militaryMoments.set(worldId, nextMoment(military));
   await resumeProduction(ctx, tx, worldId, military.state.now);
 }

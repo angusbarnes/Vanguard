@@ -1,4 +1,3 @@
-import { inArray } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   addUnits,
@@ -8,7 +7,7 @@ import {
   unitTotal,
   type JournalEntry,
 } from '@vanguard/game-engine';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults } from '../bank/accounts';
@@ -79,20 +78,7 @@ export async function payIncome(
     entries.push(...deposit(ctx.definitions, vaults, earned, source, 'lose'));
   }
 
-  await remember(
-    tx,
-    buildings,
-    tx
-      .update(buildings)
-      .set({ lastProductionAt: new Date(now) })
-      .where(
-        inArray(
-          buildings.id,
-          paying.map((b) => b.id),
-        ),
-      )
-      .returning(),
-  );
+  for (const { id } of paying) changeRow(tx, buildings, id, { lastProductionAt: new Date(now) });
   if (entries.length === 0) return;
   const only = paying.length === 1;
   await postTransaction(tx, {

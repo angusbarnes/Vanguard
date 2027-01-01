@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   assetsMeeting,
@@ -14,7 +13,7 @@ import {
   type JournalEntry,
   type Source,
 } from '@vanguard/game-engine';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import {
   findPlayerAccountId,
   getBalances,
@@ -108,11 +107,7 @@ async function feedPlayer(
   for (const house of houses) {
     const population = meal.people.get(house.id) ?? house.population;
     if (population === house.population) continue;
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set({ population }).where(eq(buildings.id, house.id)).returning(),
-    );
+    changeRow(tx, buildings, house.id, { population });
     changed.push(house.id);
     house.population = population; // For the count of builders below.
   }

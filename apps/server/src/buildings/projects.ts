@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   builderCount,
@@ -6,7 +5,7 @@ import {
   rescheduleProjects,
   type Project,
 } from '@vanguard/game-engine';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import type { GameContext } from '../context';
 import { publishChange } from '../realtime/publish';
 import { loadBuildings, type BuildingRecord } from './records';
@@ -109,18 +108,13 @@ export async function reassignBuilders(
   for (const { building, kind, startsAt, completesAt } of moved) {
     const start = new Date(startsAt);
     const end = new Date(completesAt);
-    await remember(
+    changeRow(
       tx,
       buildings,
-      tx
-        .update(buildings)
-        .set(
-          kind === 'construction'
-            ? { constructionStartedAt: start, constructionCompletesAt: end }
-            : { repairStartedAt: start, repairCompletesAt: end },
-        )
-        .where(eq(buildings.id, building.id))
-        .returning(),
+      building.id,
+      kind === 'construction'
+        ? { constructionStartedAt: start, constructionCompletesAt: end }
+        : { repairStartedAt: start, repairCompletesAt: end },
     );
     publishChange(tx, 'building', building);
   }

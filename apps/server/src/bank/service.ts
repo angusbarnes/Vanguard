@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { bankAccounts, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   collectMoney,
@@ -8,7 +7,7 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import { AUTOMATIC, type BankResponse, type BankTransferRequest } from '@vanguard/shared';
-import { memoryOf, remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -81,15 +80,7 @@ export async function choosePayingAccount(
         .filter((a) => a.worldId === world.id)
         .reduce((latest, a) => Math.max(latest, a.chosenAt?.getTime() ?? 0), 0);
       const chosenAt = Math.max(ctx.wallClock.now().getTime(), last + 1);
-      await remember(
-        tx,
-        bankAccounts,
-        tx
-          .update(bankAccounts)
-          .set({ chosenAt: new Date(chosenAt) })
-          .where(eq(bankAccounts.accountId, accountId))
-          .returning(),
-      );
+      changeRow(tx, bankAccounts, accountId, { chosenAt: new Date(chosenAt) });
     }
     await savePayingChoice(tx, world.id, playerId, { anyAccount });
     await publishToPlayer(tx, playerId, 'player.bank.changed', {});

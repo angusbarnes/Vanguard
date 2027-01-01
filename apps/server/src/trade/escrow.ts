@@ -1,6 +1,5 @@
-import { and, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
-  buildings,
   tradeOfferLines,
   tradeOffers,
   type Transaction,
@@ -18,8 +17,9 @@ import {
 import { findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults, preferring } from '../bank/accounts';
+import { byId } from '../buildings/records';
 import type { GameContext } from '../context';
-import { remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 
 /**
@@ -48,12 +48,14 @@ export const loadLines = (tx: Transaction, offerId: string): Promise<TradeOfferL
     .where(eq(tradeOfferLines.tradeOfferId, offerId))
     .orderBy(tradeOfferLines.id);
 
-/** Locks an offer for update. */
+/** An offer, also one that is closed. */
 export async function lockOffer(
   tx: Transaction,
   worldId: string,
   offerId: string,
 ): Promise<TradeOfferRow | undefined> {
+  const open = memoryOf(tx).offers.get(offerId);
+  if (open) return open.worldId === worldId ? open : undefined;
   const [offer] = await tx
     .select()
     .from(tradeOffers)
@@ -84,15 +86,7 @@ export async function markClosed(
   at: number,
   reason: string | null = null,
 ): Promise<void> {
-  await remember(
-    tx,
-    tradeOffers,
-    tx
-      .update(tradeOffers)
-      .set({ status, closedAt: new Date(at), closedReason: reason })
-      .where(eq(tradeOffers.id, offer.id))
-      .returning(),
-  );
+  changeRow(tx, tradeOffers, offer.id, { status, closedAt: new Date(at), closedReason: reason });
   await announceTrade(tx, offer);
 }
 
@@ -117,16 +111,8 @@ export async function returnOffer(
   const sources = lines.flatMap((l) =>
     ctx.definitions.units.has(l.assetDefinitionId) && l.buildingId ? [l.buildingId] : [],
   );
-  const inventories = new Map(
-    sources.length === 0
-      ? []
-      : (
-          await tx
-            .select({ id: buildings.id, accountId: buildings.inventoryAccountId })
-            .from(buildings)
-            .where(inArray(buildings.id, sources))
-        ).map((b) => [b.id, b.accountId]),
-  );
+  const places = memoryOf(tx).buildings;
+  const inventories = new Map(sources.map((id) => [id, places.get(id)?.inventoryAccountId]));
 
   const entries: JournalEntry[] = lines.flatMap((l) => {
     if (l.assetInstanceId) {
@@ -175,18 +161,9 @@ async function goodsHome(
   tx: Transaction,
   { goodsFromBuildingId, sellerPlayerId }: TradeOfferRow,
 ): Promise<{ id: string; accountId: string } | undefined> {
-  if (!goodsFromBuildingId) return undefined;
-  const [store] = await tx
-    .select({ id: buildings.id, accountId: buildings.inventoryAccountId })
-    .from(buildings)
-    .where(
-      and(
-        eq(buildings.id, goodsFromBuildingId),
-        eq(buildings.ownerPlayerId, sellerPlayerId),
-        ne(buildings.status, 'destroyed'),
-      ),
-    );
-  return store;
+  const store = memoryOf(tx).buildings.get(goodsFromBuildingId);
+  if (store?.ownerPlayerId !== sellerPlayerId || store.status === 'destroyed') return undefined;
+  return { id: store.id, accountId: store.inventoryAccountId };
 }
 
 /**
@@ -201,20 +178,11 @@ export async function voidOffersFor(
   /** Game time, ms. */
   at: number,
 ): Promise<void> {
-  const naming = tx
-    .select({ id: tradeOfferLines.tradeOfferId })
-    .from(tradeOfferLines)
-    .where(eq(tradeOfferLines.buildingId, buildingId));
-  const open = await tx
-    .select()
-    .from(tradeOffers)
-    .where(
-      and(
-        eq(tradeOffers.status, 'open'),
-        or(eq(tradeOffers.receiveAtBuildingId, buildingId), inArray(tradeOffers.id, naming)),
-      ),
-    )
-    .orderBy(tradeOffers.id);
+  const naming = await linesAbout(tx, buildingId);
+  const open = memoryOf(tx)
+    .offers.all()
+    .filter((o) => o.receiveAtBuildingId === buildingId || naming.some((l) => l.offerId === o.id))
+    .sort(byId);
   for (const offer of open) {
     await returnOffer(ctx, tx, offer, 'void', at, reason);
     for (const playerId of [offer.sellerPlayerId, offer.recipientPlayerId]) {
@@ -226,22 +194,26 @@ export async function voidOffersFor(
   }
 }
 
+/** What offers, open or closed, say about a building. */
+const linesAbout = (tx: Transaction, buildingId: string) =>
+  tx
+    .select({
+      offerId: tradeOfferLines.tradeOfferId,
+      side: tradeOfferLines.side,
+      assetId: tradeOfferLines.assetDefinitionId,
+    })
+    .from(tradeOfferLines)
+    .where(eq(tradeOfferLines.buildingId, buildingId));
+
 /** Whether an open offer holds units taken out of this building. */
 export async function hasUnitsInEscrow(
   ctx: GameContext,
   tx: Transaction,
   buildingId: string,
 ): Promise<boolean> {
-  const rows = await tx
-    .select({ assetId: tradeOfferLines.assetDefinitionId })
-    .from(tradeOfferLines)
-    .innerJoin(tradeOffers, eq(tradeOffers.id, tradeOfferLines.tradeOfferId))
-    .where(
-      and(
-        eq(tradeOffers.status, 'open'),
-        eq(tradeOfferLines.side, 'offer'),
-        eq(tradeOfferLines.buildingId, buildingId),
-      ),
-    );
+  const { offers } = memoryOf(tx);
+  const rows = (await linesAbout(tx, buildingId)).filter(
+    (l) => l.side === 'offer' && offers.get(l.offerId),
+  );
   return rows.some((r) => ctx.definitions.units.has(r.assetId));
 }

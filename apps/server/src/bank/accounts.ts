@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sum } from 'drizzle-orm';
+import { and, eq, gt, sum } from 'drizzle-orm';
 import {
   assetJournalEntries,
   assetTransactions,
@@ -20,7 +20,7 @@ import {
   type JournalEntry,
   type Vault,
 } from '@vanguard/game-engine';
-import { memoryOf, remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import { legOf } from '../armies/records';
 import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
@@ -308,15 +308,8 @@ export async function closeBankAccounts(
   const { currency } = definitions.config.money;
   const open = await accountsIn(definitions, tx, bank.id);
   if (open.length === 0) return;
-  await remember(
-    tx,
-    bankAccounts,
-    tx
-      .update(bankAccounts)
-      .set({ closedAt: ctx.wallClock.now() })
-      .where(and(eq(bankAccounts.bankBuildingId, bank.id), isNull(bankAccounts.closedAt)))
-      .returning(),
-  );
+  for (const { accountId } of open)
+    changeRow(tx, bankAccounts, accountId, { closedAt: ctx.wallClock.now() });
   for (const { accountId, playerId, balance } of open) {
     if (balance > 0) {
       const place = `the bank at (${bank.tileX}, ${bank.tileY})`;

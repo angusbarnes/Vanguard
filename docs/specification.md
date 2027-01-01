@@ -398,7 +398,8 @@ The server loads the world once, when it is first needed, and answers from memor
 - **What is in it** (`world/memory.ts`): worlds, clocks and their history, presence, deposits, buildings, jobs in progress, research, active armies, battles, travelling convoys, accounts, balances, bank accounts, unique assets and open trade offers. They are the rows of the database, found by key or by an index such as "buildings of this player" (`world/tables.ts`). Rows that are finished drop out. Destroyed buildings stay, because they count for what a player gets for free.
 - **What is not:** the contents of trades, market prices, finished battles, the journal, other history, sessions and settings.
 - **All balances are in it, coins and trophies too.** The first plan left those out. But they move through the same function as goods, and "every balance" is a simpler rule than a list of exceptions.
-- **Writing.** Every insert and update of such a table goes through `remember(tx, table, query.returning())`. The database is changed first, and memory keeps the row that it returned. So the two cannot disagree about defaults, rounding or constraints. A write that forgets this makes the tests fail (24.3).
+- **Writing (stage 5a).** A change happens in memory: `addRow` and `changeRow`. The turn ends with one save (`world/saving.ts`), which writes each changed row as it is in the end, with only the columns that differ, and the lines of history with them (`addHistory`, the journal). So it does not matter how often something changed. Code that lets the database read or refer to something the turn has changed calls `saveChanges(tx)` first. `remember`, which keeps what a statement returned, is left for preparing a world and its clock.
+- **Rows are what the database would have made.** `world/rows.ts` fills in the defaults of the columns, and keeps the keys of JSON objects in the order of PostgreSQL. Otherwise a restart could change the order in which something is calculated. Constraints are still checked by the database, when the turn saves.
 - **Reading.** Code asks `memoryOf(tx)`, mostly through loaders such as `loadBuildings`. This works only inside a turn and throws elsewhere, so nobody sees a change that may still be taken back. Pages use `readWorld`, which waits for the running turn.
 - **Rows are frozen.** Code that wants to calculate on one makes a copy. Otherwise it could change the world without saving it.
 - **If a command is refused** (`AppError`), its changes are taken back one by one, and nothing is loaded.
@@ -1482,7 +1483,7 @@ If an administrative correction is necessary, record a new adjustment transactio
 
 - **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
 - **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs), and since Milestone 6 `battle` (units lost in battle, and since Milestone 7 destroyed buildings with what was lost in them). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
-- **Overspending is impossible.** Debits are conditional updates, so two simultaneous purchases cannot spend the same resources. The loser gets 409 `INSUFFICIENT_ASSETS` and its whole transaction rolls back. Balances are updated in a fixed order to avoid deadlocks.
+- **Overspending is impossible.** A debit is checked against the balance in memory (4.4), and turns never overlap, so two purchases cannot spend the same resources. The second gets 409 `INSUFFICIENT_ASSETS`, and its whole turn is taken back. The database refuses negative balances as well.
 - **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
 - **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16); since then `REPAIR_CANCELLED` and `PRODUCTION` (what a building had made before it was damaged, written down when it is repaired); since the logistics overhaul `STOCK_MOVED`, `CONVOY_SENT`, `CONVOY_ARRIVED`, `CONVOY_RAIDED`, `MARKET_SALE` and `MARKET_PURCHASE`, with the system account `mint`, where coins come from and go to (10.6).
@@ -3651,6 +3652,8 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 **Since stage 4c** a collection saves all its buildings in one statement. On a copy of a busier moment of the same world, collect all with goods waiting went from 422 ms and 301 queries to 149 ms and 9, and twelve game hours of timers from 15.5 s to 12.2 s.
 
+**Since stage 5a** the world changes in memory and each turn saves once (4.4). On the same copy, collect all went from 154 to 204 ms with 9 queries to 54 to 62 ms, an hour of timers from 966 to 476 ms, and twelve hours from 11.8 to 5.7 s. Statements are kept below 16 KB: the time that the database takes to receive a larger one rises steeply, so 366 buildings take 49 ms in one statement and 8 ms in three.
+
 **Since stage 4d** a change is only sent to those who can see it (21.1). Measured on a generated world of 400 x 400 tiles with 16 players, each looking at 9 chunks:
 
 | | 2,500 buildings, 250 armies | 5,000 buildings, 500 armies |
@@ -4384,6 +4387,8 @@ The following properties must always hold:
 9. No building can be placed inside another player's active capital radius.
 10. A player cannot alter another player's assets without explicit administrative permission.
 
+**Two versions play the same game (stage 5).** `tools/replay-world.ts` takes a copy of a world and plays it on for some game days: everything that is due, and orders that are chosen by lot, for battles, raids, trade on the market, building, research and production. Nothing is left to chance, not even ids. It writes down every answer, every message and everything that the world has come to. Run it with the old and the new code on two equal copies, and compare the two files. They must be the same when only the structure has changed.
+
 **Memory and database agree.** In the integration tests, the helper `createTestApp` compares the world in memory (4.4) with the database after every turn, and fails on any difference. Tests that edit tables directly use `t.edit`, after which the world is loaded again.
 
 ## 24.4 Performance testing
@@ -4799,6 +4804,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.4, 9.5, 18.16, 24.3 | Transition plan stage 5a: changes happen in memory first, and each turn saves once. `tools/replay-world.ts` shows that two versions of the code play the same world in the same way. No game rule changed. |
 | 2027-01-01 | After M8 | 4.5, 6.7, 17.2, 18.16, 20.2, 20.6, 20.7, 20.10, 21, 21.1 (new) | Transition plan stage 4d: clients are told only about the area they look at, their own things, and armies on their way to their buildings. From far away the server sends settlements instead of buildings. Claims, a player's buildings and single battles have requests of their own. No game rule changed. Stage 4 is complete. |
 | 2027-01-01 | After M8 | 4.5 (new) | Transition plan stage 4d, first step: one module decides what a player may know. No change to what anybody sees. |
 | 2027-01-01 | After M8 | 4.3, 4.4, 5.6, 8.3, 13.2, 18.9, 18.16, 19, 21, 23 | Transition plan stage 4c: timers are read from the world, in one fixed order, and `scheduled_events` is gone. Everything overdue happens before a command, hourly collections too. Players see when the world catches up. A player who returns in time has no last collection. Collecting saves all buildings in one statement. |

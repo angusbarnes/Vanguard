@@ -1,4 +1,3 @@
-import { and, eq } from 'drizzle-orm';
 import { buildings, productionJobs, type Transaction } from '@vanguard/db';
 import {
   instanceTransferEntries,
@@ -7,7 +6,7 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
-import { remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import { closeBankAccounts, raidBank } from '../bank/accounts';
@@ -106,36 +105,19 @@ export async function destroyBuilding(
   });
   await retireUniqueAsset(tx, building.assetInstanceId);
 
-  await remember(
-    tx,
-    productionJobs,
-    tx
-      .update(productionJobs)
-      .set({ status: 'lost' })
-      .where(
-        and(eq(productionJobs.buildingId, building.id), eq(productionJobs.status, 'in_progress')),
-      )
-      .returning(),
-  );
+  for (const job of memoryOf(tx).jobs.by('building', building.id))
+    changeRow(tx, productionJobs, job.id, { status: 'lost' });
   // A damaged building has stopped already, but it may fall at the first hit.
   await changingWork(ctx, tx, building, by.at, building.damagedAt === null, async () => {
     const at = new Date(by.at);
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({
-          status: 'destroyed',
-          health: 0,
-          damagedAt: building.damagedAt ?? at,
-          destroyedAt: at,
-          destroyedByPlayerId: by.playerId,
-          defensive: false,
-        })
-        .where(eq(buildings.id, building.id))
-        .returning(),
-    );
+    changeRow(tx, buildings, building.id, {
+      status: 'destroyed',
+      health: 0,
+      damagedAt: building.damagedAt ?? at,
+      destroyedAt: at,
+      destroyedByPlayerId: by.playerId,
+      defensive: false,
+    });
   });
 
   await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, by.at);

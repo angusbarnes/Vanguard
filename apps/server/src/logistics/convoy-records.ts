@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import {
   convoys,
   type AssetInstanceRow,
@@ -17,7 +16,7 @@ import {
   type MapPoint,
 } from '@vanguard/game-engine';
 import type { Convoy } from '@vanguard/shared';
-import { memoryOf, remember } from '../world/memory';
+import { addRow, changeRow, memoryOf } from '../world/memory';
 import { foreignArmyName, legColumns } from '../armies/records';
 import {
   createConvoyAccount,
@@ -184,22 +183,15 @@ async function insertConvoy(
   state: ConvoyState,
   about: Pick<ConvoyRow, 'kind' | 'tradeOfferId'>,
 ): Promise<ConvoyRecord> {
-  await remember(
-    tx,
-    convoys,
-    tx
-      .insert(convoys)
-      .values({
-        ...about,
-        ...columnsOf(state),
-        id: state.id,
-        worldId,
-        ownerPlayerId: state.ownerId,
-        safeFromPlayerId: state.safeFrom,
-        inventoryAccountId: await createConvoyAccount(tx, worldId),
-      })
-      .returning(),
-  );
+  addRow(tx, convoys, {
+    ...about,
+    ...columnsOf(state),
+    id: state.id,
+    worldId,
+    ownerPlayerId: state.ownerId,
+    safeFromPlayerId: state.safeFrom,
+    inventoryAccountId: await createConvoyAccount(tx, worldId),
+  });
   const [record] = await loadConvoys(tx, { id: state.id });
   if (!record) throw new Error('New convoy could not be read back');
   return record;
@@ -225,11 +217,7 @@ export async function storeConvoys(
       publishChange(tx, 'convoy', record);
       continue;
     }
-    await remember(
-      tx,
-      convoys,
-      tx.update(convoys).set(columnsOf(convoy)).where(eq(convoys.id, id)).returning(),
-    );
+    changeRow(tx, convoys, id, columnsOf(convoy));
     publishChange(tx, 'convoy', record);
     // Room is kept at the destination for what is on its way.
     if (convoy.destinationId) await publishStocks(tx, record.ownerPlayerId, [convoy.destinationId]);
@@ -313,11 +301,7 @@ export async function recordConvoy(
           ),
         ],
       });
-      await remember(
-        tx,
-        convoys,
-        tx.update(convoys).set({ status: 'arrived' }).where(eq(convoys.id, record.id)).returning(),
-      );
+      changeRow(tx, convoys, record.id, { status: 'arrived' });
       if (into === mainAccountId) {
         const balances = await getBalances(tx, mainAccountId);
         await publishToPlayer(tx, owner, 'player.assets.changed', { balances });
@@ -352,15 +336,7 @@ export async function recordConvoy(
         entries: transferEntries(record.inventoryAccountId, into, event.taken),
       });
       if (event.emptied) {
-        await remember(
-          tx,
-          convoys,
-          tx
-            .update(convoys)
-            .set({ status: 'plundered' })
-            .where(eq(convoys.id, record.id))
-            .returning(),
-        );
+        changeRow(tx, convoys, record.id, { status: 'plundered' });
       }
       const load = describeCargo(ctx.definitions, { goods: event.taken, trophyIds: [] });
       await notify(owner, `${foreignArmyName(raider)} raided your convoy and took ${load}.`);

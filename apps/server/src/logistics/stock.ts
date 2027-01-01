@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
@@ -20,7 +19,7 @@ import type {
   moveStockRequestSchema,
 } from '@vanguard/shared';
 import type { z } from 'zod';
-import { memoryOf, remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -89,18 +88,10 @@ export async function setLogistics(
     };
     if (autoCollect) refuse('collects', 'collect');
     if (autoSupply) refuse('supplies', 'supply');
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({
-          autoCollect: autoCollect ?? building.autoCollect,
-          autoSupply: autoSupply ?? building.autoSupply,
-        })
-        .where(eq(buildings.id, building.id))
-        .returning(),
-    );
+    changeRow(tx, buildings, building.id, {
+      autoCollect: autoCollect ?? building.autoCollect,
+      autoSupply: autoSupply ?? building.autoSupply,
+    });
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId });
     const [changed] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
     if (!changed) throw new Error('Building could not be read back');

@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import { drawFrom, MINUTE_MS, needName } from '@vanguard/game-engine';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import type { GameContext } from '../context';
@@ -68,18 +67,10 @@ export async function payUpkeep(
     });
     if (!goesOn) await closeSurroundings(ctx, tx, building, now);
     const interval = definitions.config.autoCollectionIntervalMinutes * MINUTE_MS;
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({
-          suppliedFrom: goesOn ? suppliedFrom : new Date(now),
-          suppliedUntil: new Date(now + interval),
-        })
-        .where(eq(buildings.id, id))
-        .returning(),
-    );
+    changeRow(tx, buildings, id, {
+      suppliedFrom: goesOn ? suppliedFrom : new Date(now),
+      suppliedUntil: new Date(now + interval),
+    });
     const accountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
     if (accountId) {
       const balances = await getBalances(tx, accountId);

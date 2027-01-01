@@ -6,6 +6,8 @@
 export class MemoryTable<Row extends object, Index extends string = never> {
   private readonly rows = new Map<string, Row>();
   private readonly groups: Map<Index, Map<string, Map<string, Row>>>;
+  /** What the database does not have yet, in the order of the last change of each. */
+  private unsaved = new Map<string, { stored: Row | undefined; row: Row | undefined }>();
 
   constructor(
     private readonly options: {
@@ -42,18 +44,62 @@ export class MemoryTable<Row extends object, Index extends string = never> {
     return [...(this.groups.get(index)?.get(value)?.values() ?? [])];
   }
 
-  /** Adds a row, or replaces the one with the same key. */
+  /** Adds a row that the database has, or replaces the one with the same key. */
   put(row: Row): void {
     const key = this.options.keyOf(row);
-    this.change(key, this.options.keeps?.(row) === false ? undefined : freeze(row));
+    // It may lack what has changed here since.
+    if (this.unsaved.has(key)) throw new Error(`Row ${key} has changes that are not saved`);
+    this.change(key, this.kept(row));
   }
 
+  /** The same for a row that the database gets later. */
+  write(row: Row): void {
+    const key = this.options.keyOf(row);
+    this.markUnsaved(key, freeze(row));
+    this.change(key, this.kept(row));
+  }
+
+  /** Forgets a row, which stays in the database. */
   remove(key: string): void {
     this.change(key, undefined);
   }
 
+  /** Deletes a row, also from the database. */
+  erase(key: string): void {
+    if (!this.rows.has(key)) return;
+    this.markUnsaved(key, undefined);
+    this.change(key, undefined);
+  }
+
+  get hasUnsaved(): boolean {
+    return this.unsaved.size > 0;
+  }
+
+  /** What the database must be told. From now on this counts as saved. */
+  takeUnsaved(): { stored: Row | undefined; row: Row | undefined }[] {
+    const taken = this.unsaved;
+    if (taken.size === 0) return [];
+    this.options.onChange(() => (this.unsaved = taken));
+    this.unsaved = new Map();
+    return [...taken.values()];
+  }
+
+  private kept = (row: Row) => (this.options.keeps?.(row) === false ? undefined : freeze(row));
+
+  private markUnsaved(key: string, row: Row | undefined): void {
+    const before = this.unsaved.get(key);
+    this.options.onChange(() => {
+      if (before) this.unsaved.set(key, before);
+      else this.unsaved.delete(key);
+    });
+    const stored = before ? before.stored : this.rows.get(key);
+    this.unsaved.delete(key); // So that it comes last.
+    if (stored || row) this.unsaved.set(key, { stored, row });
+  }
+
   clear(): void {
     this.rows.clear();
+    this.unsaved.clear();
     for (const group of this.groups.values()) group.clear();
   }
 

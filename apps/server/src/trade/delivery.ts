@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { buildings, type Transaction } from '@vanguard/db';
+import { type Transaction } from '@vanguard/db';
 import {
   distanceBetween,
   instanceTransferEntries,
@@ -14,6 +13,7 @@ import { findPlayerAccountId } from '../assets/accounts';
 import type { Military } from '../battles/military';
 import type { GameContext } from '../context';
 import { launchConvoy } from '../logistics/convoy-records';
+import { memoryOf } from '../world/memory';
 
 /**
  * Bringing what was traded to its new owner (spec 10.5). Goods and trophies are
@@ -98,7 +98,7 @@ async function chooseRoute(
   let starts: MapPoint[];
   if (fromBuildingId) {
     // Even if it is gone by now: the goods were set aside there.
-    const [row] = await tx.select().from(buildings).where(eq(buildings.id, fromBuildingId));
+    const row = memoryOf(tx).buildings.get(fromBuildingId);
     if (!row) throw new Error(`Building ${fromBuildingId} does not exist`);
     starts = [tileCentre({ x: row.tileX, y: row.tileY })];
   } else {

@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq, gt, inArray, isNotNull, or } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import {
   armies,
   assetAccounts,
@@ -27,19 +29,21 @@ import {
   type Transaction,
 } from '@vanguard/db';
 import type { BuildingRecord } from '../buildings/records';
+import { inStoredOrder, shapeOf, type Row } from './rows';
+import { writeChanges, type HistoryLine } from './saving';
 import { MemoryTable } from './tables';
 
 /**
  * The world in the memory of the server (spec 4.4).
  *
  * It holds the same rows as the database: everything that commands and events
- * look at again and again. History stays in the database alone. Every change is
- * written there first, and what the database made of it is then kept here (see
- * `remember`), so the two cannot drift apart. Only a turn can change it, and only
- * a turn can read it, so nobody sees a change that may still be taken back.
+ * look at again and again. History stays in the database alone. Changes happen
+ * here (see `addRow` and `changeRow`), and the database gets them together when
+ * the turn saves. Only a turn can change it, and only a turn can read it, so
+ * nobody sees a change that may still be taken back.
  */
 
-/** The tables that are kept in memory. Whatever writes to one of them must use `remember`. */
+/** The tables that are kept in memory. Change them with `addRow` and `changeRow`. */
 type Mirrored =
   | typeof worlds
   | typeof gameClocks
@@ -78,6 +82,10 @@ const KNOWN_ACCOUNTS = ['PLAYER', 'SYSTEM', 'MARKET', 'BANK'] as const;
 
 export class WorldMemory {
   private loaded = false;
+  /** Lines of history that wait to be saved with the rest. */
+  private history: HistoryLine[] = [];
+  /** Names a new row. A tool that repeats what happened can give its own. */
+  newId: (table: string) => string = () => randomUUID();
   private timesForgotten = 0;
   /** How to take back what the running turn has changed, oldest first. Null between turns. */
   private changes: (() => void)[] | null = null;
@@ -187,29 +195,99 @@ export class WorldMemory {
    */
   readonly militaryMoments = new Map<string, number | null>();
 
-  private readonly putters = new Map<Mirrored, (row: never) => void>([
-    [worlds, (row) => this.worlds.put(row)],
-    [gameClocks, (row) => this.clocks.put(row)],
-    [gameClockPoints, (row) => this.clockPoints.put(row)],
-    [playerAbsences, (row) => this.absences.put(row)],
-    [buildings, (row) => this.buildings.put(this.describe(row))],
-    [productionJobs, (row) => this.jobs.put(row)],
-    [playerResearch, (row) => this.research.put(row)],
-    [armies, (row) => this.armies.put(row)],
-    [battles, (row) => this.battles.put(row)],
-    [battleParticipants, (row) => this.participants.put(row)],
-    [convoys, (row) => this.convoys.put(row)],
-    [assetAccounts, (row) => this.accounts.put(row)],
-    [assetBalances, (row) => this.balances.put(row)],
-    [assetInstances, (row) => this.instances.put(row)],
-    [bankAccounts, (row) => this.bankAccounts.put(row)],
-    [tradeOffers, (row) => this.offers.put(row)],
-  ]);
+  /** In the order in which they are saved: each after those that it refers to. */
+  private readonly byTable = new Map<Mirrored, MemoryTable<object, string>>(
+    (
+      [
+        [worlds, this.worlds],
+        [gameClocks, this.clocks],
+        [gameClockPoints, this.clockPoints],
+        [playerAbsences, this.absences],
+        [assetAccounts, this.accounts],
+        [assetInstances, this.instances],
+        [buildings, this.buildings],
+        [bankAccounts, this.bankAccounts],
+        [assetBalances, this.balances],
+        [productionJobs, this.jobs],
+        [playerResearch, this.research],
+        [battles, this.battles],
+        [battleParticipants, this.participants],
+        [armies, this.armies],
+        [tradeOffers, this.offers],
+        [convoys, this.convoys],
+      ] as const
+    ).map(([table, rows]) => [table, rows as unknown as MemoryTable<object, string>]),
+  );
 
+  private rowsOf(table: Mirrored): MemoryTable<object, string> {
+    const rows = this.byTable.get(table);
+    if (!rows) throw new Error('This table is not kept in memory');
+    return rows;
+  }
+
+  private known = (table: Mirrored, row: object): object =>
+    table === buildings ? this.describe(row as BuildingRow) : row;
+
+  /** Keeps rows that the database has. */
   put<T extends Mirrored>(table: T, rows: readonly T['$inferSelect'][]): void {
-    const put = this.putters.get(table);
-    if (!put) throw new Error('This table is not kept in memory');
-    for (const row of rows) put(row as never);
+    const kept = this.rowsOf(table);
+    for (const row of rows) kept.put(this.known(table, row));
+  }
+
+  /** Adds a row that the database will get when this is saved. */
+  add<T extends Mirrored>(table: T, values: T['$inferInsert']): T['$inferSelect'] {
+    const row = shapeOf(table).complete(values as Row, this.newId);
+    this.rowsOf(table).write(this.known(table, row));
+    return row as T['$inferSelect'];
+  }
+
+  change<T extends Mirrored>(
+    table: T,
+    key: string,
+    set: Partial<T['$inferInsert']>,
+  ): T['$inferSelect'] {
+    const rows = this.rowsOf(table);
+    const before = rows.get(key);
+    const { name, columns } = shapeOf(table);
+    if (!before) throw new Error(`There is no row ${key} of ${name} to change`);
+    const given = Object.entries(set).filter(([, value]) => value !== undefined);
+    const isJson = new Set(columns.filter((c) => c.isJson).map((c) => c.key));
+    const values = given.map(([k, v]) => [k, isJson.has(k) ? inStoredOrder(v) : v] as const);
+    const row = { ...before, ...Object.fromEntries(values) };
+    rows.write(this.known(table, row));
+    return row as T['$inferSelect'];
+  }
+
+  erase(table: Mirrored, key: string): void {
+    this.rowsOf(table).erase(key);
+  }
+
+  /** Keeps a line of history until the rest is saved. It is not in memory. */
+  write(line: HistoryLine): void {
+    const { history } = this;
+    const { length } = history;
+    this.onChange(() => (history.length = length));
+    history.push(line);
+  }
+
+  /** Whether the database lacks anything. */
+  get hasUnsaved(): boolean {
+    return this.history.length > 0 || [...this.byTable.values()].some((t) => t.hasUnsaved);
+  }
+
+  /** Writes everything to the database that it does not have yet. */
+  async save(tx: Transaction): Promise<void> {
+    if (!this.hasUnsaved) return;
+    const { history } = this;
+    this.onChange(() => (this.history = history));
+    this.history = [];
+    const tables = [...this.byTable].map(([table, rows]) => ({
+      table,
+      rows: rows.takeUnsaved() as { stored: Row | undefined; row: Row | undefined }[],
+      // An account that had been emptied has a row with nothing in it.
+      mayExist: table === assetBalances,
+    }));
+    await writeChanges(tx, tables, history);
   }
 
   /** The player behind something in the world. */
@@ -357,6 +435,7 @@ export class WorldMemory {
   }
 
   private clear(): void {
+    this.history = [];
     for (const [, table] of this.tables()) table.clear();
   }
 
@@ -423,12 +502,41 @@ export function memoryOf(db: DbExecutor): WorldMemory {
 }
 
 /**
- * Keeps what a statement has written. Every insert and update of a table that is
- * in memory goes through this:
+ * Adds something to the world. What is left out gets the default of its column.
+ * Returns the whole row.
+ */
+export const addRow = <T extends Mirrored>(tx: Transaction, table: T, values: T['$inferInsert']) =>
+  memoryOf(tx).add(table, values);
+
+/**
+ * Changes something in the world that is there. Returns the whole row as it is now.
  *
- *   await remember(tx, buildings, tx.update(buildings).set(...).where(...).returning());
- *
- * Tools that prepare a world while no server is running have no memory to keep.
+ *   changeRow(tx, buildings, building.id, { defensive: true });
+ */
+export const changeRow = <T extends Mirrored>(
+  tx: Transaction,
+  table: T,
+  key: string,
+  set: Partial<T['$inferInsert']>,
+) => memoryOf(tx).change(table, key, set);
+
+/** Writes a line of history, which the memory does not keep. */
+export const addHistory = <T extends PgTable>(
+  tx: Transaction,
+  table: T,
+  values: T['$inferInsert'],
+) => memoryOf(tx).write({ table, values: values as Row });
+
+/**
+ * Writes everything so far to the database, within the transaction of the turn.
+ * A turn ends with this. It is only needed before a statement that reads or refers
+ * to what the turn has changed.
+ */
+export const saveChanges = (tx: Transaction): Promise<void> => memoryOf(tx).save(tx);
+
+/**
+ * Keeps what a statement has written. Only for what prepares a world and its
+ * clock, also in tools that run without a server and have no memory to keep.
  */
 export async function remember<T extends Mirrored>(
   tx: Transaction,

@@ -1,8 +1,6 @@
 import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   assetAccounts,
-  assetInstances,
-  buildings,
   players,
   playerSettings,
   tradeOfferLines,
@@ -22,6 +20,7 @@ import {
 import { getGameTimeAtReal } from '../clock/service';
 import { playersWithWorking } from '../buildings/abilities';
 import type { GameContext } from '../context';
+import { memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 
 /** What players see of trades and of each other (spec 10). */
@@ -106,28 +105,25 @@ export async function toTrades(
   const places = new Map(
     buildingIds.length === 0
       ? []
-      : (await db.select().from(buildings).where(inArray(buildings.id, buildingIds))).map((b) => [
-          b.id,
-          {
-            id: b.id,
-            buildingType: b.buildingType,
-            name: b.name,
-            x: b.tileX,
-            y: b.tileY,
-          },
-        ]),
+      : memoryOf(db)
+          .buildings.all()
+          .filter((b) => buildingIds.includes(b.id))
+          .map((b) => [
+            b.id,
+            { id: b.id, buildingType: b.buildingType, name: b.name, x: b.tileX, y: b.tileY },
+          ]),
   );
   const trophyIds = lines.flatMap((l) =>
     l.assetInstanceId && ctx.definitions.trophies.has(l.assetDefinitionId)
       ? [l.assetInstanceId]
       : [],
   );
+  const { instances } = memoryOf(db);
   const trophies = new Map(
-    trophyIds.length === 0
-      ? []
-      : (await db.select().from(assetInstances).where(inArray(assetInstances.id, trophyIds))).map(
-          (i) => [i.id, trophyPropertiesSchema.parse(i.instanceProperties)],
-        ),
+    trophyIds.map((id) => [
+      id,
+      trophyPropertiesSchema.parse(instances.get(id)?.instanceProperties),
+    ]),
   );
   const parties = await loadParties(db, [
     ...new Set(offers.flatMap((o) => [o.sellerPlayerId, o.recipientPlayerId ?? []].flat())),
@@ -196,22 +192,24 @@ export async function listTrades(
     eq(tradeOffers.worldId, world.id),
     or(eq(tradeOffers.sellerPlayerId, playerId), eq(tradeOffers.recipientPlayerId, playerId)),
   );
-  const open = await ctx.db
-    .select()
-    .from(tradeOffers)
-    .where(
-      and(
-        eq(tradeOffers.worldId, world.id),
-        eq(tradeOffers.status, 'open'),
-        or(mine, isNull(tradeOffers.recipientPlayerId)),
-      ),
-    )
-    .orderBy(desc(tradeOffers.createdAt));
-  const closed = await ctx.db
-    .select()
-    .from(tradeOffers)
-    .where(and(mine, ne(tradeOffers.status, 'open')))
-    .orderBy(desc(tradeOffers.closedAt))
-    .limit(HISTORY_LENGTH);
-  return toTrades(ctx, ctx.db, world.id, [...open, ...closed]);
+  return readWorld(ctx, async () => {
+    const open = await ctx.db
+      .select()
+      .from(tradeOffers)
+      .where(
+        and(
+          eq(tradeOffers.worldId, world.id),
+          eq(tradeOffers.status, 'open'),
+          or(mine, isNull(tradeOffers.recipientPlayerId)),
+        ),
+      )
+      .orderBy(desc(tradeOffers.createdAt));
+    const closed = await ctx.db
+      .select()
+      .from(tradeOffers)
+      .where(and(mine, ne(tradeOffers.status, 'open')))
+      .orderBy(desc(tradeOffers.closedAt))
+      .limit(HISTORY_LENGTH);
+    return toTrades(ctx, ctx.db, world.id, [...open, ...closed]);
+  });
 }

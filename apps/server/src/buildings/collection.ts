@@ -1,4 +1,3 @@
-import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
@@ -20,7 +19,7 @@ import type {
   CollectAllRequest,
   CollectResponse,
 } from '@vanguard/shared';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -135,7 +134,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     entries.push(...moved);
   }
 
-  await saveProduction(tx, producedUntil);
+  for (const { id, at } of producedUntil) changeRow(tx, buildings, id, { lastProductionAt: at });
   if (entries.length > 0) {
     const only = sources.length === 1 ? sources[0] : undefined;
     const source = only
@@ -159,25 +158,6 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     collected: Object.fromEntries(Object.entries(collected).filter(([, n]) => n > 0)),
     balances,
   };
-}
-
-/** In one statement, because there can be hundreds (spec 18.16). */
-async function saveProduction(
-  tx: Transaction,
-  producedUntil: readonly { id: string; at: Date }[],
-): Promise<void> {
-  if (producedUntil.length === 0) return;
-  const list = JSON.stringify(producedUntil);
-  await remember(
-    tx,
-    buildings,
-    tx
-      .update(buildings)
-      .set({ lastProductionAt: sql`produced.at` })
-      .from(sql`json_to_recordset(${list}::json) as produced(id uuid, at timestamptz)`)
-      .where(eq(buildings.id, sql`produced.id`))
-      .returning(getTableColumns(buildings)),
-  );
 }
 
 /** Collects from one building (spec 8.4). */

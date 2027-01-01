@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm';
 import { buildings, type WorldRow } from '@vanguard/db';
 import type { CurrentPlayer, PublicBuilding } from '@vanguard/shared';
-import { remember } from '../world/memory';
+import { changeRow } from '../world/memory';
 import { AppError } from '../api/errors';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
@@ -35,11 +34,7 @@ export async function nameBuilding(
       );
     }
     const change = { name: name || null };
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
-    );
+    changeRow(tx, buildings, building.id, change);
     publishChange(tx, 'building', building);
     return toPublicBuilding({ ...building, ...change }, now);
   });

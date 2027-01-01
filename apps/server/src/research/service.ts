@@ -1,4 +1,3 @@
-import { and, eq } from 'drizzle-orm';
 import {
   playerResearch,
   type DbExecutor,
@@ -17,7 +16,7 @@ import {
 } from '@vanguard/game-engine';
 import type { ResearchResponse, StartResearchResponse } from '@vanguard/shared';
 import { byAge, byId } from '../buildings/records';
-import { memoryOf, remember } from '../world/memory';
+import { addRow, changeRow, memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
@@ -234,20 +233,13 @@ export async function startResearch(
         );
       }
 
-      const [row] = await remember(
-        tx,
-        playerResearch,
-        tx
-          .insert(playerResearch)
-          .values({
-            worldId: world.id,
-            playerId,
-            researchId,
-            startedAt: new Date(now),
-            countedFrom: new Date(now),
-          })
-          .returning(),
-      );
+      const row = addRow(tx, playerResearch, {
+        worldId: world.id,
+        playerId,
+        researchId,
+        startedAt: new Date(now),
+        countedFrom: new Date(now),
+      });
       if (!row) throw new Error('Research insert returned no row');
       const cost = await payForOrder(
         ctx.definitions,
@@ -308,18 +300,10 @@ export async function interruptResearch(
     const counted = toProject(ctx.definitions, project.row);
     const from = Math.max(at, project.row.countedFrom.getTime());
     if (counted) {
-      await remember(
-        tx,
-        playerResearch,
-        tx
-          .update(playerResearch)
-          .set({
-            bankedProgress: researchProgressAt(counted, universities, from),
-            countedFrom: new Date(from),
-          })
-          .where(eq(playerResearch.id, project.row.id))
-          .returning(),
-      );
+      changeRow(tx, playerResearch, project.row.id, {
+        bankedProgress: researchProgressAt(counted, universities, from),
+        countedFrom: new Date(from),
+      });
     }
   }
   await change();
@@ -337,16 +321,11 @@ async function finishProject(
   { row, completesAt }: ResearchProjectState,
 ): Promise<void> {
   if (completesAt === null) throw new Error('Cannot finish research that has no completion time');
-  const finished = await remember(
-    tx,
-    playerResearch,
-    tx
-      .update(playerResearch)
-      .set({ status: 'completed', completedAt: new Date(completesAt) })
-      .where(and(eq(playerResearch.id, row.id), eq(playerResearch.status, 'in_progress')))
-      .returning(),
-  );
-  if (finished.length === 0) return; // Someone else was first.
+  if (memoryOf(tx).research.get(row.id)?.status !== 'in_progress') return; // It is finished.
+  changeRow(tx, playerResearch, row.id, {
+    status: 'completed',
+    completedAt: new Date(completesAt),
+  });
   const name = ctx.definitions.research.get(row.researchId)?.name ?? row.researchId;
   await publishToPlayer(tx, row.playerId, 'player.research.changed', {
     researchId: row.researchId,

@@ -14,7 +14,7 @@ PostgreSQL + Drizzle, Zod validation, Docker Compose.
 - game-engine holds all game rules and must not import Phaser, React or HTTP code.
 - Server is authoritative; the client never decides validity.
 - One process changes the world, one turn at a time (spec 4.3). Commands use `runInWorld`, other changes to the world `inTurn`, pages `readWorld`, and never one inside another. Publish live events only inside those or `transact`.
-- The world is in memory (spec 4.4). Read it with `memoryOf` or the loaders; wrap every insert and update of its tables in `remember(tx, table, query.returning())`. Its rows are frozen: copy before calculating on one.
+- The world is in memory (spec 4.4). Read it with `memoryOf` or the loaders; change it with `addRow` and `changeRow`, which the turn saves together at its end. Before a statement that reads or refers to what the turn changed, call `saveChanges(tx)`. Its rows are frozen: copy before calculating on one.
 - Clients only know the area they look at (spec 21.1). Whatever changes a building, army, convoy or battle calls `publishChange` or `publishBattle`; who is told is decided in apps/server/src/visibility. Client code that needs the whole world needs a request of its own.
 - Rules never use Date.now(). Every timer follows the game clock or the real clock, chosen on purpose (spec 5.6).
 - All asset movement goes through the ledger (transactions + journal entries).
@@ -34,6 +34,7 @@ duplication". No stress tests or idempotency hardening for the MVP.
 pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:seed | docker compose up -d db
 - `pnpm ledger:verify` audits all balances and ownership against the journal.
 - `pnpm world:verify` has the running server compare its memory with the database. Stop the server before editing the tables of the world by hand.
+- `tsx tools/replay-world.ts <file>` plays a copy of a world on, with orders chosen by lot. Two versions of the code must write the same file if only the structure changed (spec 24.3).
 - `pnpm battle:sim "infantry=100" "cavalry=60"` fights two armies many times with the current definitions (see tools/battle-sim.ts for options).
 - `pnpm reset [--new-map | --seed <s>] [--yes]` deletes ALL local progress and starts over. Only run it when the owner asks.
 - New migration: `pnpm db:generate --name <change>` (never edit an applied migration).

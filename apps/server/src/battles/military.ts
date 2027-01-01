@@ -32,7 +32,7 @@ import {
   type SimulationContext,
   type Supplies,
 } from '@vanguard/game-engine';
-import { memoryOf, remember } from '../world/memory';
+import { addHistory, addRow, changeRow, memoryOf } from '../world/memory';
 import {
   findPlayerAccountId,
   getBalances,
@@ -423,15 +423,7 @@ async function storeGuns(tx: Transaction, { state }: Military): Promise<void> {
   for (const id of state.changedBuildings) {
     const building = state.buildings.get(id);
     if (!building) continue;
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({ nextFireAt: toDate(building.nextFireAt) })
-        .where(eq(buildings.id, id))
-        .returning(),
-    );
+    changeRow(tx, buildings, id, { nextFireAt: toDate(building.nextFireAt) });
   }
 }
 
@@ -446,24 +438,20 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
       round: battle.round,
       winner: battle.winner,
     };
-    await remember(
-      tx,
-      battles,
-      tx
-        .insert(battles)
-        .values({
-          id,
-          worldId,
-          name: battle.name,
-          seed: battle.seed,
-          locationX: battle.location.x,
-          locationY: battle.location.y,
-          startedAt: new Date(battle.startedAt),
-          ...row,
-        })
-        .onConflictDoUpdate({ target: battles.id, set: row })
-        .returning(),
-    );
+    const { battles: known, participants } = memoryOf(tx);
+    if (known.get(id)) changeRow(tx, battles, id, row);
+    else {
+      addRow(tx, battles, {
+        id,
+        worldId,
+        name: battle.name,
+        seed: battle.seed,
+        locationX: battle.location.x,
+        locationY: battle.location.y,
+        startedAt: new Date(battle.startedAt),
+        ...row,
+      });
+    }
     for (const p of battle.participants) {
       const participant = {
         status: p.status,
@@ -473,24 +461,17 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
         losses: p.losses,
         dugIn: p.dugIn,
       };
-      await remember(
-        tx,
-        battleParticipants,
-        tx
-          .insert(battleParticipants)
-          .values({
-            battleId: id,
-            armyId: p.armyId,
-            ownerPlayerId: p.ownerId,
-            side: p.side,
-            ...participant,
-          })
-          .onConflictDoUpdate({
-            target: [battleParticipants.battleId, battleParticipants.armyId],
-            set: participant,
-          })
-          .returning(),
-      );
+      const key = `${id}:${p.armyId}`;
+      if (participants.get(key)) changeRow(tx, battleParticipants, key, participant);
+      else {
+        addRow(tx, battleParticipants, {
+          battleId: id,
+          armyId: p.armyId,
+          ownerPlayerId: p.ownerId,
+          side: p.side,
+          ...participant,
+        });
+      }
     }
     publishBattle(tx, worldId, id);
   }
@@ -502,15 +483,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
     const army = state.armies.get(id);
     const record = recordOf(military, id);
     if (!army) {
-      await remember(
-        tx,
-        armies,
-        tx
-          .update(armies)
-          .set({ ...NO_ORDERS, status: 'disbanded' })
-          .where(eq(armies.id, id))
-          .returning(),
-      );
+      changeRow(tx, armies, id, { ...NO_ORDERS, status: 'disbanded' });
       publishChange(tx, 'army', record);
       continue;
     }
@@ -534,7 +507,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
       targetConvoyId: army.convoy,
       raiding: army.raiding,
     };
-    await remember(tx, armies, tx.update(armies).set(columns).where(eq(armies.id, id)).returning());
+    changeRow(tx, armies, id, columns);
     Object.assign(record, columns);
     publishChange(tx, 'army', record);
   }
@@ -599,7 +572,7 @@ async function record(
         event,
         `Round ${event.round} of ${place}`,
       );
-      await tx.insert(battleRounds).values({
+      addHistory(tx, battleRounds, {
         battleId: battle.id,
         round: event.round,
         resolvedAt: new Date(event.at),

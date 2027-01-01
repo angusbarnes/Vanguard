@@ -1,18 +1,11 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
-import {
-  assetBalances,
-  assetInstances,
-  assetJournalEntries,
-  assetTransactions,
-  type Transaction,
-} from '@vanguard/db';
+import { assetBalances, assetInstances, type Transaction } from '@vanguard/db';
 import {
   instanceMoves,
   netBalanceChanges,
   validateJournal,
   type JournalEntry,
 } from '@vanguard/game-engine';
-import { memoryOf, remember } from '../world/memory';
+import { addRow, changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import { publishStocks, publishToPlayer } from '../realtime/publish';
 
@@ -73,13 +66,17 @@ export interface LedgerPosting {
   entries: readonly JournalEntry[];
 }
 
-export async function postTransaction(tx: Transaction, posting: LedgerPosting): Promise<number> {
+/**
+ * Moves assets at once. Fails, and with it the turn, if somebody does not have
+ * what they are to give. The journal is saved with everything else of the turn.
+ */
+export async function postTransaction(tx: Transaction, posting: LedgerPosting): Promise<void> {
   const { entries } = posting;
   validateJournal(entries);
-
-  const [transaction] = await tx
-    .insert(assetTransactions)
-    .values({
+  applyBalanceChanges(tx, entries);
+  applyInstanceMoves(tx, entries);
+  memoryOf(tx).write({
+    transaction: {
       worldId: posting.worldId,
       transactionType: posting.type,
       actorPlayerId: posting.actorPlayerId,
@@ -87,24 +84,15 @@ export async function postTransaction(tx: Transaction, posting: LedgerPosting): 
       referenceId: posting.reference?.id ?? null,
       description: posting.description,
       gameTime: new Date(posting.gameTime),
-    })
-    .returning({ id: assetTransactions.id });
-  if (!transaction) throw new Error('Ledger transaction insert returned no row');
-
-  await tx.insert(assetJournalEntries).values(
-    entries.map((e) => ({
-      transactionId: transaction.id,
+    },
+    entries: entries.map((e) => ({
       accountId: e.accountId,
       assetDefinitionId: e.assetId,
       quantityDelta: e.delta,
       uniqueAssetInstanceId: e.instanceId ?? null,
     })),
-  );
-
-  await applyBalanceChanges(tx, entries);
-  await applyInstanceMoves(tx, entries);
+  });
   await announceStocks(tx, entries);
-  return transaction.id;
 }
 
 /** Tells owners which of their buildings something went into or out of, or that their money moved. */
@@ -124,77 +112,29 @@ async function announceStocks(tx: Transaction, entries: readonly JournalEntry[])
     await publishToPlayer(tx, playerId, 'player.bank.changed', {});
 }
 
-async function applyBalanceChanges(tx: Transaction, entries: readonly JournalEntry[]) {
-  const { accounts } = memoryOf(tx);
-  // SYSTEM accounts are sources and sinks: journal only, no balance.
-  const changes = netBalanceChanges(entries).filter(
-    (c) => accounts.get(c.accountId)?.accountType !== 'SYSTEM',
-  );
-  const credits = changes.filter((c) => c.delta > 0);
-  if (credits.length > 0) {
-    await remember(
-      tx,
-      assetBalances,
-      tx
-        .insert(assetBalances)
-        .values(
-          credits.map(({ accountId, assetId, delta }) => ({
-            accountId,
-            assetDefinitionId: assetId,
-            quantity: delta,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: [assetBalances.accountId, assetBalances.assetDefinitionId],
-          set: { quantity: sql`${assetBalances.quantity} + excluded.quantity` },
-        })
-        .returning(),
-    );
-  }
-  for (const { accountId, assetId, delta } of changes) {
-    if (delta > 0) continue;
-    // Check and debit in one statement: the database has the last word about what there is.
-    const debited = await remember(
-      tx,
-      assetBalances,
-      tx
-        .update(assetBalances)
-        .set({ quantity: sql`${assetBalances.quantity} + ${delta}` })
-        .where(
-          and(
-            eq(assetBalances.accountId, accountId),
-            eq(assetBalances.assetDefinitionId, assetId),
-            gte(assetBalances.quantity, -delta),
-          ),
-        )
-        .returning(),
-    );
-    if (debited.length === 0) {
+function applyBalanceChanges(tx: Transaction, entries: readonly JournalEntry[]): void {
+  const { accounts, balances } = memoryOf(tx);
+  for (const { accountId, assetId, delta } of netBalanceChanges(entries)) {
+    // SYSTEM accounts are sources and sinks: journal only, no balance.
+    if (accounts.get(accountId)?.accountType === 'SYSTEM') continue;
+    const key = `${accountId}:${assetId}`;
+    const held = balances.get(key);
+    const quantity = (held?.quantity ?? 0) + delta;
+    if (quantity < 0) {
       throw new AppError(409, 'INSUFFICIENT_ASSETS', `Not enough ${assetId.replaceAll('_', ' ')}.`);
     }
+    if (held) changeRow(tx, assetBalances, key, { quantity });
+    else addRow(tx, assetBalances, { accountId, assetDefinitionId: assetId, quantity });
   }
 }
 
-async function applyInstanceMoves(tx: Transaction, entries: readonly JournalEntry[]) {
+function applyInstanceMoves(tx: Transaction, entries: readonly JournalEntry[]): void {
+  const { instances } = memoryOf(tx);
   for (const { instanceId, from, to } of instanceMoves(entries)) {
-    const moved = await remember(
-      tx,
-      assetInstances,
-      tx
-        .update(assetInstances)
-        .set({ accountId: to })
-        .where(
-          and(
-            eq(assetInstances.id, instanceId),
-            eq(assetInstances.accountId, from),
-            eq(assetInstances.status, 'active'),
-          ),
-        )
-        .returning(),
-    );
-    if (moved.length === 0) {
+    if (instances.get(instanceId)?.accountId !== from) {
       throw new AppError(409, 'ASSET_NOT_HELD', 'That asset is no longer held by the sender.');
     }
+    changeRow(tx, assetInstances, instanceId, { accountId: to });
   }
 }
 
@@ -208,31 +148,16 @@ export async function createUniqueAsset(
   systemAccountId: string,
   properties: Record<string, unknown> = {},
 ): Promise<string> {
-  const [instance] = await remember(
-    tx,
-    assetInstances,
-    tx
-      .insert(assetInstances)
-      .values({
-        assetDefinitionId: assetId,
-        accountId: systemAccountId,
-        instanceProperties: properties,
-      })
-      .returning(),
-  );
+  const instance = addRow(tx, assetInstances, {
+    assetDefinitionId: assetId,
+    accountId: systemAccountId,
+    instanceProperties: properties,
+  });
   if (!instance) throw new Error('Asset instance insert returned no row');
   return instance.id;
 }
 
 /** Marks a unique asset that a posting has moved to a SYSTEM account as gone for good. */
 export async function retireUniqueAsset(tx: Transaction, instanceId: string): Promise<void> {
-  await remember(
-    tx,
-    assetInstances,
-    tx
-      .update(assetInstances)
-      .set({ status: 'destroyed' })
-      .where(eq(assetInstances.id, instanceId))
-      .returning(),
-  );
+  changeRow(tx, assetInstances, instanceId, { status: 'destroyed' });
 }

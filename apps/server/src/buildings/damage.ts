@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import {
   buildings,
   productionJobs,
@@ -15,7 +14,7 @@ import {
   transferEntries,
 } from '@vanguard/game-engine';
 import type { BuildingCommandResponse } from '@vanguard/shared';
-import { memoryOf, remember } from '../world/memory';
+import { changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
   ensurePlayerAccount,
@@ -63,15 +62,7 @@ export async function damageBuilding(
   const building = await cancelRepair(ctx, tx, hit, at);
   const damagedAt = building.damagedAt ?? new Date(at);
   await changingWork(ctx, tx, building, at, building.damagedAt === null, async () => {
-    await remember(
-      tx,
-      buildings,
-      tx
-        .update(buildings)
-        .set({ health, damagedAt })
-        .where(eq(buildings.id, building.id))
-        .returning(),
-    );
+    changeRow(tx, buildings, building.id, { health, damagedAt });
   });
   publishChange(tx, 'building', building);
   if (hit.repairCompletesAt || (hit.damagedAt === null && housesBuilders(ctx, hit))) {
@@ -155,11 +146,7 @@ export async function repairBuilding(
       repairStartedAt: new Date(startsAt),
       repairCompletesAt: new Date(completesAt),
     };
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
-    );
+    changeRow(tx, buildings, building.id, change);
 
     const balances = await getBalances(tx, playerAccountId);
     publishChange(tx, 'building', building);
@@ -232,11 +219,7 @@ async function finishRepair(
   };
   await closeSurroundings(ctx, tx, building, now);
   await changingWork(ctx, tx, building, now, true, async () => {
-    await remember(
-      tx,
-      buildings,
-      tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
-    );
+    changeRow(tx, buildings, building.id, change);
   });
   if (now > stoppedAt) await resumeJob(tx, building, now - stoppedAt);
   if (housesBuilders(ctx, building)) {
@@ -289,11 +272,7 @@ export async function cancelRepair(
       gameTime: at,
       entries: refund,
     });
-  await remember(
-    tx,
-    buildings,
-    tx.update(buildings).set(NO_REPAIR).where(eq(buildings.id, building.id)).returning(),
-  );
+  changeRow(tx, buildings, building.id, NO_REPAIR);
   const balances = await getBalances(tx, ownerAccountId);
   await publishToPlayer(tx, ownerPlayerId, 'player.assets.changed', { balances });
   await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
@@ -312,18 +291,10 @@ async function resumeJob(tx: Transaction, building: BuildingRecord, pause: numbe
   const job = (await loadCurrentJobs(tx, [building.id])).get(building.id);
   if (!job) return;
   const completesAt = job.completesAt.getTime() + pause;
-  await remember(
-    tx,
-    productionJobs,
-    tx
-      .update(productionJobs)
-      .set({
-        startedAt: new Date(job.startedAt.getTime() + pause),
-        completesAt: new Date(completesAt),
-      })
-      .where(eq(productionJobs.id, job.id))
-      .returning(),
-  );
+  changeRow(tx, productionJobs, job.id, {
+    startedAt: new Date(job.startedAt.getTime() + pause),
+    completesAt: new Date(completesAt),
+  });
 }
 
 /** Whether an army that is ordered to attack the building is there, fighting or not. */
