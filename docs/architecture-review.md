@@ -2,6 +2,8 @@
 
 Taken when the MVP was declared reached. Figures come from the development database (3 players, 819 buildings, 128 x 128 map, game speed 60, 112 game days of play) on one Windows machine with PostgreSQL in Docker. Nothing was load tested, and the client's frame rate was not measured.
 
+**To act on this document, go to [section 6](#6-transition-plan).** It explains why, what and in which order. Sections 1 to 5 are the findings that led to it.
+
 ## Verdict
 
 The foundations are sound: the rules live in a pure engine with time and randomness passed in, content is data, and assets change in one place (`apps/server/src/assets/ledger.ts`). The weak point is the layer between the engine and the database. It reloads the whole world for nearly every change, under one lock, and records every routine movement for ever.
@@ -102,14 +104,65 @@ Not useful: tests that list the content (every building with a property), or tha
 - **The world's core sits in `battles/`.** `runInWorld`, used by collection and construction, is part of an 890-line military file. Move the command runner to `world/` when doing T22.
 - **Large files:** `military/simulation.ts` (1,300 lines), `trade/service.ts`, `state/useGame.ts`. Split them when a goal takes you into them.
 - **Before anyone else plays:** passwords are plain text, the seeded admin password is public in `.env.example`, the dev client is served to the local network (`vite --host`), and there is no backup, deployment or CI (T3, T6). Backups matter as soon as a save is worth keeping.
-- **Documents:** the specification is 4,600 lines and there are twelve plan and note files. Plans for finished work could move to `docs/archive/`.
+- **Documents:** the specification is 4,600 lines. Plans for finished work are now in `docs/archive/`.
 - **Local clutter:** `.worktrees/` holds about 430 MB in two old worktrees whose branches are merged.
 
 ## 6. Transition plan
 
-Decided with the owner on 2027-01-01: the world moves into a persistent real-time simulation, one stage at a time, with the new features built where they will finally live. This section replaces the fixes suggested in sections 1 and 2 where they differ. Existing worlds need not survive any stage. Sizes are relative: S, M, L, XL.
+**Start here if you are picking this up.** Read 6.1 to 6.3, then your stage in 6.4, then its open questions in 6.5. Sections 1 to 5 are the evidence, measured once on 2027-01-01; re-check anything you rely on. The code paths named below were correct on that date.
 
-### 6.1 Target design
+How to work:
+
+- Work goes goal by goal, when the owner asks. This plan is not permission to start a stage.
+- Write a short plan for the stage (or part of it) and agree it before changing code. `CLAUDE.md` requires this for the ledger, clock and battles, which most stages touch.
+- Read the matching sections of `docs/specification.md`. Where the spec and this plan disagree about the future, the plan is newer; the spec describes what is built. Update the spec, its edit log (section 30), open questions (30.1) and `docs/backlog.md` as you build.
+- When a stage changes an architecture rule in `CLAUDE.md`, change the rule in the same goal.
+- Update the status column in 6.3.
+
+### 6.1 Why this path
+
+**Where we were.** The MVP works: a persistent world with production, buildings, research, warehouses, convoys, trade, a market, armies and battles. The owner declared it reached and dropped the remaining milestone.
+
+**Where the owner wants to go:**
+
+- Much larger maps, where clients cannot draw every tile and depend on the server sending only what matters, at a suitable level of detail.
+- Player-controlled characters (RPG style) moving about the world in real time.
+- More detailed units and pathfinding.
+- Mechanics driven by what is on the map that are simple to write and fast to run, with a developer experience closer to an ordinary multiplayer game.
+- Banks, a livelier market, tariffs, and better storage and logistics (listed below).
+
+**Why the present design cannot get there.** The database is where the world happens. Every command and event takes one lock, loads the whole world, changes it and writes a journal (sections 1 and 2): 0.47 s for a command that does nothing, about two actions a second, and 270 MB after 112 game days with three players. Moving characters and pathfinding need state that stays in memory whatever we do.
+
+**What we decided.** One process keeps the world in memory and is its only writer. The database stores the world, and stays in charge of money, agreements and records.
+
+**What we rejected, and why:**
+
+| Alternative                                                                  | Why not                                                                                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Zone or area locks in PostgreSQL                                             | Adds deadlocks and boundary cases, still loads too much, and is thrown away once the world is in memory |
+| Making the ledger cheaper (netting, expiry) and continuous jobs into accrual | Worth it only if we stayed database-centred. Goods leave the ledger in stage 5                          |
+| Logging transactions to files                                                | Cannot commit together with the transfer                                                                |
+| Snapshots plus a replayed command log                                        | More machinery than writing changed entities back, and harder to inspect                                |
+| A job queue in the database for world timers                                 | A second writer of the world, which brings the locking back                                             |
+| Splitting into several services or processes now                             | One process is enough until measured otherwise                                                          |
+
+**Priorities, in order:** do not corrupt money or goods; keep the game playable after every step; show visible progress before the risky rewrite; avoid building things twice. **Not priorities:** keeping existing worlds, balance, and hardening beyond "unlikely loss or duplication".
+
+### The owner's requirements
+
+These are decisions of the owner. Everything else in this plan (limits on how they work, order, technology) is Claude's proposal unless the owner accepted it in 6.5.
+
+- **Coins** leave item storage and are held in banks. A player chooses which bank to pay from. Banks can be raided.
+- **Default account:** not tied to a building, limit 250,000.
+- **Later:** banks can be opened to other players' deposits, so that newcomers have somewhere safe before they can defend a bank. The bank's owner sets a tariff per real day.
+- **Speed:** real time (1x) is the default and preferred. The speed setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers.
+- **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings.
+- **Logistics:** producers can be told which store to deliver to and which to draw from, set separately, within reasonable range. Scheduled convoys between warehouses and larger facilities. The inventory view shows the total and can filter by warehouse.
+- **Market:** more volatility than player trading alone gives. Admins can manipulate it (desktop interface only), spreads are configurable, and we trial a commodities API to mirror hourly real-world changes of known commodities, carefully scaled.
+- **Server tariff:** a daily rate set by the admin, default 0, to manage inflation. The aim is mild inflation.
+- **Client:** better levels of detail, with simple icons for clusters. The server sends each client only its share, which also makes fog of war easier.
+
+### 6.2 Target design
 
 **Test for where something belongs:** if it has a position or changes as time passes, the simulation owns it. If it is an agreement between players or a record of the past, the database owns it.
 
@@ -124,141 +177,204 @@ The database still **stores** the simulation's state. It just stops being where 
 **Persistence.** The world is loaded once and kept in memory. Changed entities are written back to ordinary tables:
 
 - A player's command is committed before the player gets an answer.
-- What time alone changes (production, movement) is written every few seconds. It can be recalculated after a crash from the last written times.
+- What time alone changes (production, movement) is written every few seconds. After a crash it is recalculated from the last written times, so such calculations must give the same result however late they run.
 - A command that touches both sides (a market sale, a bank raid, a trade) writes the changed entities and the database rows **in one transaction**, and memory is updated only if it commits. There is one database and one writer, so no message queue or two-step protocol is needed.
 
-This is simpler than the snapshots and command log suggested earlier, needs no replay, and keeps the world inspectable with queries.
+**Commands and time.** Commands wait in one queue and run one at a time, so the world needs no row locks. Nothing slow (outside services, long searches) may run inside it. Timers are read from the entities themselves (`completesAt` and the like), so the world needs no rows in `scheduled_events`. The engine keeps jumping from one occurrence to the next. Fixed ticks arrive only when pathfinding and characters need them.
 
-**Commands and time.** Commands wait in one queue and run one at a time, so there are no row locks in the world. Timers are read from the entities themselves (`completesAt` and the like), so the world needs no rows in `scheduled_events`. The engine keeps jumping from one occurrence to the next. Fixed ticks arrive only when pathfinding and characters need them.
+**Rules that stay:** game rules live in `packages/game-engine`, with no database, HTTP or UI code; time and randomness are passed in; the server decides validity; content is data.
 
-**Two clocks.** The speed setting stays, with 1x as the default and the normal way to play.
+**Two clocks.**
 
 | Follows real time                                                                                                 | Follows simulation speed                                                |
 | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Player characters, bank tariffs, server tariff, trade offer expiry, market price updates, time away from the game | Production, construction, research, armies, convoys, battles, NPC units |
 
-Trade expiry and the offline collection limit use game time today and move to real time in stage 0.
+Trade expiry (`trade/service.ts`) and the offline collection limit (`realtime/presence.ts`) use game time today. "Time away" and "market price updates" are Claude's additions to the owner's list.
 
-### 6.2 Order of stages
+### 6.3 Order of stages
 
-| Stage | Content                                 | Size | Needs |
-| ----- | --------------------------------------- | ---- | ----- |
-| 0     | Groundwork                              | S    |       |
-| 1     | Map chunks and level of detail          | M    |       |
-| 2     | Money and banks                         | L    | 0     |
-| 3     | Market                                  | M    | 2     |
-| 4     | World process, then sending by area     | L    | 0, 1  |
-| 5     | Economy inside the simulation           | XL   | 4     |
-| 6     | Storage and logistics                   | L    | 5     |
-| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  |
-| 8     | Characters, then detailed units         | XL   | 7     |
+| Stage | Content                                 | Size | Needs | Status      |
+| ----- | --------------------------------------- | ---- | ----- | ----------- |
+| 0     | Groundwork                              | S    |       | Not started |
+| 1     | Map chunks and level of detail          | M    |       | Not started |
+| 2     | Money and banks                         | L    | 0     | Not started |
+| 3     | Market                                  | M    | 2     | Not started |
+| 4     | World process, then sending by area     | L    | 0, 1  | Not started |
+| 5     | Economy inside the simulation           | XL   | 4     | Not started |
+| 6     | Storage and logistics                   | L    | 5     | Not started |
+| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started |
+| 8     | Characters, then detailed units         | XL   | 7     | Not started |
 
-Stages 1 to 3 do not depend on the simulation: the map is read-only and money stays in the database. They give visible features before the risky part. The aim is **to build as little as possible twice**, which is why sending by area waits for the world process, and storage caps and new logistics wait for stage 5. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5.
+**Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
 
-Each stage is one or more goals. A stage is done when the game is playable, tests pass, and the spec describes what was built.
+**Suggested model and effort** (judgement, not measured). For any large stage, let Opus write the stage plan even if Sonnet builds it.
 
-### Stage 0: groundwork
+| Stage   | Model and effort                                    |
+| ------- | --------------------------------------------------- |
+| 0       | Sonnet, medium                                      |
+| 1, 3, 6 | Sonnet, high (Opus to design the price feed in 3)   |
+| 2, 8    | Opus, high                                          |
+| 4       | Opus, xhigh (4d: Sonnet, high)                      |
+| 5       | Opus, xhigh for the first system; then Sonnet, high |
+| 7       | Opus, xhigh                                         |
 
-- Delete processed events and finished jobs after a few days (T1).
-- Store "free first building used" in a player state table, not by counting ledger rows. Not in player settings, which players can change.
-- Move trade expiry and the offline limit to real time.
-- Add a **world settings** table for values an admin changes while the game runs (tariff, spreads, price factors). Today all of these are constants in `game-config.ts`.
-- Separate the real clock and the game clock clearly in server code, so each new timer picks one deliberately.
+### 6.4 The stages
 
-Do not do the earlier ledger work (netting collections, continuous jobs, expiry): stage 5 removes the need.
+Paths are under `apps/server/src/` unless they start with another folder. A stage is done when its "done when" holds, typecheck, lint and tests pass, and the spec describes what was built.
 
-### Stage 1: map chunks and level of detail
+#### Stage 0: groundwork
 
-- Cut terrain into chunks (32 x 32 to start) and load only those near the camera. Raise the 128 x 128 limit and generate a larger test map.
-- Zoomed out: hide icons and sprites, and draw clusters as one symbol with owner colour and counts, worked out in the client for now.
-- Apply changes from events instead of refetching lists (T23).
+**Why:** small fixes that later stages depend on, and that stop the worst clutter now.
 
-Done when a map ten times the area pans smoothly on desktop and phone. Measure before and after. The server still sends every building and army until stage 4d.
+**Work:**
 
-### Stage 2: money and banks
+1. **Purge.** Add a worker task in `workers/tasks.ts` (next to the session purge) that deletes processed `scheduled_events` and finished `production_jobs` older than a few real days, in batches. Keep failed events. Check that nothing reads finished jobs first.
+2. **Free first building.** `countFoundings` in `buildings/construction.ts` counts `FOUNDING` rows in the ledger. Replace it with a player state table (one row per world, player and building type), written in the same transaction as the founding. Not `player_settings`, which players can change. Founding must stay counted when the building is sold or destroyed.
+3. **Real time for two timers.** Trade offer expiry and the offline collection limit. The scheduler only knows game time, so it needs a way to hold real-time due dates, which must ignore pause and speed.
+4. **World settings.** A table for values an admin changes while the game runs (tariff, spreads, price factors), with defaults from `apps/shared/src/definitions/game-config.ts`, and an admin route.
+5. Make the two clocks distinct in server code, so that each new timer picks one on purpose.
 
-- Coins stop being an item. They exist only as balances of **bank accounts** in the database, keyed by holder and bank. No bank means the default account.
-- Default account: limit 250,000, not tied to a building, cannot be raided.
-- Bank buildings have their own capacity. Each player's money in each bank is a separate row, so deposits in other players' banks later need no new model.
-- Every payment in coins (market, construction, research, trade offers) asks which account pays. Coins in a trade move between accounts at once, with no convoy.
-- Museum income and other coin income go to a chosen account.
-- **Raids:** attacking a bank takes a share of the coins in it, credited to the attacker.
-- **Server tariff:** a daily real-time charge on every balance, 0 by default.
-- A desktop-only admin page: tariff, money supply, coins created and destroyed per day, and a price index.
-- Coins keep the journalled ledger. It is low volume and worth auditing.
+**Done when:** old rows disappear by themselves, free buildings behave as before without reading the ledger, and changing game speed does not move an offer's expiry.
 
-A tariff only removes money. Mild inflation also needs money to flow in faster than it flows out, so the admin page must show both, or there is nothing to steer by.
+**Do not:** net collections, rework jobs or expire the ledger.
 
-### Stage 3: market
+#### Stage 1: map chunks and level of detail
 
-- Price = the present stock curve x a **price factor** per commodity. Spread configurable per commodity.
-- Admin controls (desktop only): factor, a drift towards a target over time, spread, and adding or removing stock.
-- Price history, stored and charted.
-- Trial of an outside commodities API, fetched hourly by the server, behind a switch:
-  - Map each commodity to a real series, scale its percentage change, limit the step, and pull the factor slowly back towards 1.
-  - Keep the last factor when the service is unreachable.
-  - No provider is chosen. Its terms, rate limits, hourly coverage and price must be checked first, and some goods (potatoes, fish) may have no usable series.
+**Why:** a larger world is the first thing the owner wants to see, and most of this survives the later rewrite.
 
-**Risk to design against:** players can read real prices before the game updates and trade on certain knowledge. Apply changes with a random delay and smoothing, keep the spread larger than a typical hourly move, or replay a past stretch of real data instead of live data. Sales to the market create coins, so a price spike also inflates: cap what one player can sell per day if needed.
+**Starting point:** `apps/client/src/state/useWorld.ts` loads the whole map at once, and `game/map/WorldMapData.ts` refuses anything partial. `MAX_TILE_REQUEST_AREA` (`apps/shared/src/schemas/world.ts`) is 128 x 128. `game/scenes/WorldScene.ts` makes one tile layer and one image per deposit, and redraws every building on any change. `game/placement.ts` reads nearby deposits from the client's map. `state/useGame.ts` refetches lists after events. The map generator is `tools/generate-map.ts`.
 
-### Stage 4: world process
+**Work:**
 
-The risky stage, so it changes structure and no rules.
+1. Serve and cache terrain and deposits in chunks (32 x 32 to start). Load those near the camera and drop far ones. Tile rows in the database may stay; chunking is about what is sent.
+2. Make placement previews and tile cards cope with a chunk that has not arrived.
+3. Draw per chunk, and update only the buildings that changed (T10).
+4. Zoomed out: hide icons and sprites, and draw clusters as one symbol with owner colour and counts, worked out in the client for now.
+5. Apply changes from events, or fetch the one thing that changed, instead of refetching lists (T23).
+6. Generate a test map ten times the area, and measure frame rate and traffic before and after.
 
-- **4a.** Merge the API and worker into one process with the command queue. Behaviour is unchanged, and the world lock stops mattering.
-- **4b.** Load the world once and keep it. The military state already holds armies, battles, convoys and buildings in one object, so keep it between commands instead of rebuilding it. While economy commands still write to the database directly, reload the entities they touched.
-- **4c.** Write back only what changed, under the persistence rules above. Move the command runner from `battles/` to `world/`.
+**Done when:** that map pans smoothly on desktop and at 375 px. The server still sends every building and army until stage 4d.
 
-- **4d.** Send buildings, armies and convoys by area, from memory: a client subscribes to the chunks it looks at. A player's own things are always known, as compact summaries, and the server sends cluster summaries for far views. Every "what may this player know" decision goes in **one server function**, which filters by area now and by sight in stage 7. Sight rules and decoys already exist in the engine (`military/sight.ts`).
+#### Stage 2: money and banks
 
-Done when traffic does not grow with things that are off screen, a command no longer loads the world, a restart at any moment loses nothing a player was told had happened, and a test proves it by killing and restarting the process.
+**Why:** money that sits somewhere can be fought over, and a server-controlled sink manages inflation. Money is an agreement, so it stays in the database.
 
-### Stage 5: economy inside the simulation
+**Starting point:** coins are an item (`apps/shared/src/definitions/items.ts`), so they are in inventories, warehouses, building contents, convoys, raid spoils and trade offers. They come from market sales (`market/service.ts`) and museum exhibits (`buildings/income.ts`), and are spent on the market, in some costs (the fulfillment centre) and in trades. Costs are paid through `payFrom` with `purseOf` or `suppliesFor` (`logistics/sources.ts`). The bank building only opens the market.
 
-The biggest job. The engine already holds the formulas, but much behaviour lives in server services as database queries (`buildings/`, `logistics/`, `research/`, `trade/delivery.ts`). It moves into the engine as operations on world state, one system at a time:
+**Work:**
 
-1. Production and collection, with continuous production accrued rather than run as jobs.
+1. **Accounts:** balances keyed by holder, bank building (none for the default account) and world. Deposits in another player's bank are then just a row where holder and bank owner differ. Keep movements in the journalled ledger: the volume is low and worth auditing.
+2. Remove coins from the item system and from anywhere goods can be: caps, convoys, warehouse space, spoils.
+3. Default account limit 250,000. Bank buildings get their own capacity in their definition.
+4. Every payment in coins takes an account. Mixed costs take goods from stores and coins from the chosen account, in one transaction. Coins in a trade move between accounts at once, with no convoy.
+5. Coin income goes to a chosen account.
+6. Move money between one's own accounts (define the rule: anywhere, or only near a capital).
+7. **Raids:** strikes on a bank take a share of each balance there and credit the attacker, through the military code (`packages/game-engine/src/military/`, `battles/`). Decide what destruction does with the rest.
+8. **Server tariff:** charged once per real day on every balance, 0 by default, from world settings. Charge missed days after downtime exactly once.
+9. Admin page, desktop only: tariff, money supply, coins created and destroyed per day, and a price index.
+
+**Done when:** no coins exist outside accounts, every coin movement balances in `ledger:verify`, limits hold, and a raid and a tariff day are covered by tests.
+
+**Watch:** a tariff only removes money. Mild inflation also needs money to flow in faster than it flows out, so the admin page must show both.
+
+#### Stage 3: market
+
+**Why:** prices that only players move make a dull market with nothing to play.
+
+**Starting point:** `packages/game-engine/src/economy/market.ts` gives the price from the stock; `config.market` holds one spread and a floor; `market/service.ts` trades at once; the market sells only what players sold to it (spec 10.6).
+
+**Work:**
+
+1. Price = the present stock curve x a **price factor** per commodity, kept in the database. Spread per commodity. Keep the property that a round trip at an unchanged factor never profits.
+2. Admin controls (desktop only): factor, a drift towards a target over time, spread, and adding or removing stock.
+3. Price history, stored with a set life, and charted.
+4. Trial of an outside commodities API behind a switch, fetched hourly by the server, outside the world's command queue, with its key in the environment:
+   - Map each commodity to a real series, scale its percentage change, limit the step, and pull the factor slowly back towards 1.
+   - Keep the last factor when the service is unreachable.
+   - No provider is chosen. Check terms, rate limits, hourly coverage and price first. Some goods (potatoes, fish) may have no usable series.
+
+**Risk to design against:** players can read real prices before the game updates and trade on certain knowledge. Delay and smooth changes, keep the spread larger than a typical hourly move, or replay a past stretch of real data. Sales create coins, so a spike also inflates: cap daily sales if needed.
+
+**Done when:** an admin can move a price and see it, history is charted, and the feed can be switched off without effect on play.
+
+#### Stage 4: world process
+
+**Why:** it removes the world reload and lock, and is the base for everything after. It is risky, so it changes structure and no game rules.
+
+**Starting point:** two processes, the API (`bootstrap/api.ts`) and the worker (`bootstrap/worker.ts`). Commands run through `runInWorld` and events through `withMilitary` (`battles/military.ts`), under `lockWorld` (`world/service.ts`). Live events go through PostgreSQL `NOTIFY` (`realtime/publish.ts`). Presence assumes one API process.
+
+**Work, in order, each playable:**
+
+- **4a.** One process with a command queue. The worker's tasks put their work in the same queue. Behaviour is unchanged.
+- **4b.** Load the world once and keep it. The military state already holds armies, battles, convoys and buildings in one object, so keep it between commands. While economy commands still write to the database directly, reload what they touched. A failed transaction must leave memory unchanged: decide how (copy what a command touches, or reload it after a failure).
+- **4c.** Write back only what changed, under the persistence rules in 6.2. Move the command runner to `world/`. Move world timers out of `scheduled_events` as their owners move.
+- **4d.** Send buildings, armies and convoys by area, from memory: a client subscribes to the chunks it looks at. A player's own things are always known, as compact summaries, and the server sends cluster summaries for far views. Every "what may this player know" decision goes in **one server function**, which filters by area now and by sight in stage 7. Sight rules and decoys exist in `packages/game-engine/src/military/sight.ts`.
+
+**Done when:** a command no longer loads the world, traffic does not grow with things that are off screen, and a test kills and restarts the process and finds nothing a player was told had happened to be lost.
+
+#### Stage 5: economy inside the simulation
+
+**Why:** map-driven mechanics become ordinary code over state in memory, and the routine journal disappears.
+
+**Starting point:** formulas are in `packages/game-engine/src/economy/`, but much behaviour is database queries in `buildings/`, `logistics/`, `research/` and `trade/delivery.ts`.
+
+**Work:** move it into the engine as operations on world state, one system at a time, removing the old path as each moves:
+
+1. Production and collection, with continuous production accrued instead of run as jobs.
 2. Construction, repair, upkeep, population and income.
 3. Manufacturing and research.
 4. Storage, convoys and the goods side of trade and market.
 
 Then:
 
-- Goods leave the ledger. History keeps only what players care about, with a set life. `ledger:verify` covers money, plus new consistency checks on the world.
-- **Caps:** at most 20,000 of each good in the main inventory. Anything more needs a storage building. Decide per source what happens to overflow (see 6.3).
+- Goods leave the ledger. History keeps only what players care about, with a set life. `ledger:verify` covers money, plus new consistency checks of the world. Change the ledger rule in `CLAUDE.md`.
+- **Caps:** at most 20,000 of each item in the main inventory. Apply the overflow rules of 6.5.
 - Offered goods are set aside in the simulation before an offer goes live.
-- Remove the old tables and server services as each system moves. No system keeps two writers.
+- Replace most integration tests of these systems with engine tests.
 
-Engine tests replace most integration tests of these systems.
+**Done when:** no world state is changed except by the world process, and the cap holds on every way goods can arrive.
 
-### Stage 6: storage and logistics
+#### Stage 6: storage and logistics
 
-- Each producer can name a store to **deliver to** and a store to **draw from**, separately, within range. These links replace the collect and supply switches on warehouses.
-- **Scheduled convoys** between warehouses and larger stores: what, how much, how often, and a minimum to leave behind.
-- The inventory view keeps the total of everything with a filter per store.
+**Why:** with a cap on the main inventory, where goods are and how they move becomes the game.
 
-### Stage 7: military, paths and fog of war
+**Starting point:** warehouses collect and supply within a radius by switches (`logistics/`, spec 8.9); convoys are sent by hand (spec 8.10).
 
-- Fixed ticks for active areas, pathfinding over terrain (path searches in a worker thread if they stall the loop), and encounters found as armies move instead of calculated ahead.
-- Fog of war, switched on in the one visibility function from stage 4d.
+**Work:**
 
-### Stage 8: characters, then detailed units
+1. Each producer can name a store to **deliver to** and one to **draw from**, separately, within range. These links replace the warehouse switches. Define what happens when a store is full, damaged, sold or destroyed.
+2. **Scheduled convoys** between warehouses and larger stores: what, how much, how often, and a minimum to leave behind. Define behaviour when there is nothing to send or no room, and how they count against the convoy limit.
+3. The inventory view keeps the total of everything, with a filter per store. Check 375 px.
 
-- Characters on real time with a fast tick, sent only to those nearby.
-- Detailed unit simulation only where there is something to see or fight.
+**Done when:** a supply chain from producer through warehouse to factory runs without anyone touching it.
 
-### Later: deposits in other players' banks
+#### Stage 7: military, paths and fog of war
 
-Possible any time after stage 2, best after raids have been played. Owners open a bank to deposits and set a daily real-time tariff. Decide what a raid takes from depositors, whether an owner can close or demolish a bank with deposits in it, and how depositors are warned about tariff changes.
+**Why:** real paths over terrain and hidden information need movement that is simulated, not calculated ahead.
 
-### 6.3 Questions to settle
+**Starting point:** armies move in straight lines and encounters are calculated in advance (`packages/game-engine/src/military/simulation.ts`, `encounters.ts`, spec 13).
 
-Each has a proposed answer, used unless you say otherwise.
+**Work:** fixed ticks for active areas; pathfinding over terrain (in a worker thread if searches stall the loop); encounters found as armies move; fog of war switched on in the visibility function from 4d. Keep battle rules unchanged unless the owner asks.
+
+**Done when:** armies path around obstacles, players are sent only what they can know, and a busy world keeps its tick rate under a measured load.
+
+#### Stage 8: characters, then detailed units
+
+**Why:** the owner's long-term aim. **Work:** characters on real time with a fast tick, sent only to those nearby; detailed unit simulation only where there is something to see or fight. **Needs its own design first:** what characters do is not yet decided.
+
+#### Later: deposits in other players' banks
+
+Any time after stage 2, best after raids have been played. Owners open a bank to deposits and set a daily real-time tariff. Decide what a raid takes from depositors, whether an owner can close or demolish a bank with deposits in it, and how depositors are warned of tariff changes.
+
+### 6.5 Questions to settle
+
+The owner has not answered these. Each has a proposed answer: confirm it when planning the stage.
 
 | Stage | Question                                                                                     | Proposed                                                   |
 | ----- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Yes. Only characters are exempt                            |
-| 2     | Is the server tariff a charge on coin balances, or a tax on transactions?                    | A charge on balances                                       |
+| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | A charge on balances                                       |
 | 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | At once, first                                             |
 | 2     | How much does a raid take? What if the attacker's account is full?                           | A share per strike; what does not fit stays                |
 | 2     | What happens to coin income when the account is full?                                        | Sales are refused; other income is lost                    |
@@ -268,9 +384,9 @@ Each has a proposed answer, used unless you say otherwise.
 | 5     | Do units and trophies count towards the cap?                                                 | No                                                         |
 | 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals |
 
-### 6.4 Risks
+### 6.6 Risks
 
-- **Stages 4 and 5 are a rewrite of the server's middle.** Keep each step playable, and do not mix in new mechanics.
+- **Stages 4 and 5 rewrite the middle of the server.** Keep each step playable, and do not mix in new mechanics.
 - **Two writers** during the move is the likeliest source of lost or doubled goods.
 - **Balance** at 1x has not been played. Tune numbers as separate goals once a stage's mechanics settle.
 - **One process** is a limit eventually. Chunks give the boundary to split along, but do not split before measuring.

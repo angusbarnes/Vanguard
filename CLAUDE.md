@@ -58,7 +58,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
 Architecture findings and the staged transition plan (section 6): docs/architecture-review.md.
 The logistics and commerce overhaul (warehouses, convoys, trading posts, market, crops and animals; spec 8.7 to 8.10, 9.7, 10.6) is complete, 2026-12-31.
-Ten buildings with general abilities (auras, upkeep, tolls, recovery, sight, exhibits, limits; docs/wonders-plan.md, spec 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) are complete, 2026-12-31.
+Ten buildings with general abilities (auras, upkeep, tolls, recovery, sight, exhibits, limits; docs/archive/wonders-plan.md, spec 7.6, 7.7, 8.11, 8.12, 12.7, 14.13) are complete, 2026-12-31.
 The interface was redesigned (docs/ui-plan.md, spec 17.18), 2027-01-01. New screens use the pieces in apps/client/src/ui, and must work at 375 px: check phone and desktop.
 A change that ends or restarts an aura in the database must call `closeSurroundings` first (spec 7.6).
 Changes are listed in the spec's edit log (section 30).

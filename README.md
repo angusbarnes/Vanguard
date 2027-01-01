@@ -6,7 +6,7 @@ Players share one persistent world where they build an economy on geographic res
 
 The full design is in [docs/specification.md](docs/specification.md). It is also the record of key design decisions; see its section 30 (edit log).
 
-**New to the code?** Start with the [developer guide](docs/developer-guide.md): architecture, database, APIs, and step-by-step tutorials.
+**Where it is heading:** the [transition plan](docs/architecture-review.md#6-transition-plan) explains the move to a real-time world, why, and in which stages.
 
 ## Stack
 
@@ -27,7 +27,7 @@ maps/
 tools/           Placeholder-art and map generation scripts
 tests/
   integration/   Tests against a real PostgreSQL test database
-docs/            Specification / design manual, developer guide, milestone notes, long-term register
+docs/            Specification / design manual, transition plan, long-term register, archive
 ```
 
 ## Getting started

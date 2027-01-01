@@ -4625,7 +4625,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
 
-- **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](architecture-review.md), section 6.3.
+- **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](architecture-review.md), section 6.5.
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
