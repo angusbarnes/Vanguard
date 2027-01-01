@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { lacksRoomFor, roomFor } from '@vanguard/game-engine';
+import { canSchedule, lacksRoomFor, roomFor } from '@vanguard/game-engine';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
 import { totalOf } from '../game/contents';
+import { armiesBeside } from '../game/escorts';
 import { assetName, definitions } from '../game/definitions';
 import { formatDuration } from '../game/format';
 import { refusalOf } from '../game/placement';
@@ -24,7 +25,8 @@ const THERE = 'cargo';
  */
 export function ShipTab() {
   const { game } = usePlay();
-  const { shipment, setShipment, startPlacing } = useUi();
+  const { shipment, setShipment, startPlacing, setDialog } = useUi();
+  const [escortId, setEscortId] = useState('');
   const now = useNow();
   const { busy, error, run } = useCommand();
   const [active, setActive] = useState<string | null>(Object.keys(shipment.goods)[0] ?? null);
@@ -65,12 +67,18 @@ export function ShipTab() {
     Math.min(
       from.goods[id] ?? 0,
       to.room.of === 'everything'
-        ? Math.max(0, to.room.free - size + (goods[id] ?? 0))
+        ? Math.max(0, Math.min(roomFor(to.room, id), to.room.free - size + (goods[id] ?? 0)))
         : roomFor(to.room, id),
     );
   const full = lacksRoomFor(goods, to.room);
   const tooMuch = full !== null || (to.room.of === 'everything' && size > to.room.free);
   const route = routeBetween(game, from.id, to.id, now);
+  const escorts = route?.by === 'convoy' ? armiesBeside(game, route.fromBuildingId, now) : [];
+  const escort = escorts.find((a) => a.id === escortId);
+  const typeOf = (id: string) => game.ownBuildings.find((b) => b.id === id)?.buildingType ?? '';
+  const canRepeat =
+    canSchedule(definitions, typeOf(from.id), 'from') &&
+    canSchedule(definitions, typeOf(to.id), 'to');
   const set = (id: string, n: number) => {
     const next = { ...goods, [id]: n };
     if (n === 0) delete next[id];
@@ -93,7 +101,8 @@ export function ShipTab() {
   const send = () =>
     run(async () => {
       if (!route) return;
-      await shipAlong(game, route, { goods, trophyIds: chosenTrophies.map((t) => t.instanceId) });
+      const cargo = { goods, trophyIds: chosenTrophies.map((t) => t.instanceId) };
+      await shipAlong(game, route, cargo, escort?.id);
       setShipment({ goods: {}, trophyIds: [] });
       setActive(null);
       game.notify(
@@ -228,6 +237,19 @@ export function ShipTab() {
         )}
         <div className="dialog-summary">
           <Failure message={error} />
+          {escorts.length > 0 && (
+            <label className="field">
+              Escort
+              <select value={escort?.id ?? ''} onChange={(e) => setEscortId(e.target.value)}>
+                <option value="">None</option>
+                {escorts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}: {a.size.toLocaleString()} units
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="with-icon">
             <Icon name={route?.by === 'hand' ? 'collect' : 'convoy'} size={18} />
             {!route
@@ -242,6 +264,19 @@ export function ShipTab() {
             <span className="muted">{describeRoom(to, activeId ?? undefined)}</span>
           )}
         </div>
+        {canRepeat && (
+          <button
+            type="button"
+            className="btn"
+            title="Send a convoy like this again and again"
+            onClick={() =>
+              setDialog({ kind: 'schedule', id: null, start: { from: from.id, to: to.id, goods } })
+            }
+          >
+            <Icon name="clock" size={16} />
+            Repeat
+          </button>
+        )}
         <button
           type="button"
           className="btn primary"
@@ -308,7 +343,11 @@ function Hold({
 /** Why a load does not fit. `assetId` is what there is too much of, if it has a limit of its own. */
 function refusal(to: Store, assetId: string | null): string {
   if (to.room.of === 'everything') {
-    return to.room.free === 0 ? `${to.name} is full.` : `${describeRoom(to)}, and no more.`;
+    if (to.room.free === 0) return `${to.name} is full.`;
+    const room = assetId === null ? to.room.free : roomFor(to.room, assetId);
+    if (assetId === null || room === to.room.free) return `${describeRoom(to)}, and no more.`;
+    const item = assetName(assetId).toLowerCase();
+    return `Your limit there leaves room for ${room.toLocaleString()} ${item}.`;
   }
   if (assetId === null) return '';
   const room = roomFor(to.room, assetId);

@@ -20,6 +20,8 @@ import {
   type CollectResponse,
   type ConstructBuildingRequest,
   type Convoy,
+  type ConvoyListResponse,
+  type ConvoyScheduleRequest,
   type CreateArmyRequest,
   type CreateTradeRequest,
   type IntelligenceResponse,
@@ -34,6 +36,7 @@ import {
   type ResearchResponse,
   type SendConvoyRequest,
   type SettlementBlock,
+  type SetLinksRequest,
   type SetLogisticsRequest,
   type StartJobRequest,
   type Trade,
@@ -122,6 +125,10 @@ export interface GameState {
   armies: readonly Army[];
   /** The player's own, and those of others on screen without what they carry. */
   convoys: readonly Convoy[];
+  /** The player's convoys that leave by themselves. */
+  schedules: ConvoyListResponse['schedules'];
+  /** How many convoys the player can have; every schedule counts as one. Null until loaded. */
+  convoyLimit: number | null;
   /** What the player's radio towers know about others. */
   intelligence: IntelligenceResponse;
   /** What the market trades in. */
@@ -163,7 +170,13 @@ export interface GameState {
   setCrop: (buildingId: string, cropId: string) => Promise<void>;
   setLogistics: (warehouseId: string, settings: SetLogisticsRequest) => Promise<void>;
   moveStock: (warehouseId: string, request: MoveStockRequest) => Promise<void>;
+  /** The stores that a building delivers to and draws from. */
+  setLinks: (buildingId: string, links: SetLinksRequest) => Promise<void>;
   sendConvoy: (request: SendConvoyRequest) => Promise<void>;
+  /** Null for a new one. */
+  saveSchedule: (id: string | null, request: ConvoyScheduleRequest) => Promise<void>;
+  deleteSchedule: (id: string) => Promise<void>;
+  escortConvoy: (armyId: string, convoyId: string) => Promise<void>;
   /** Returns the coins that were paid, by either side. */
   placeOrder: (request: MarketOrderRequest) => Promise<number>;
   raidConvoy: (armyId: string, convoyId: string) => Promise<void>;
@@ -187,6 +200,7 @@ export interface GameState {
 }
 
 const NO_CLAIMS: ClaimsResponse = { capitals: [], standing: {} };
+const NO_CONVOYS: readonly Convoy[] = [];
 const TOAST_MS = 5_000;
 /** Armies and convoys come and go within reach of a radio tower without any event. */
 const LISTEN_EVERY_MS = 10_000;
@@ -244,7 +258,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const area = useRef<Omit<AreaRequest, 'fresh'> | null>(null);
   const [research, setResearch] = useState<ResearchResponse | null>(null);
   const [ownArmies, setOwnArmies] = useState<readonly Army[]>([]);
-  const [ownConvoys, setOwnConvoys] = useState<readonly Convoy[]>([]);
+  const [traffic, setTraffic] = useState<ConvoyListResponse | null>(null);
+  const ownConvoys = traffic?.convoys ?? NO_CONVOYS;
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
   const [market, setMarket] = useState<MarketResponse['listings']>([]);
   const [marketSteps, setMarketSteps] = useState(0);
@@ -346,8 +361,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const refreshConvoys = useCallback(
-    () =>
-      latestConvoys(logisticsApi.fetchConvoys, (r) => setOwnConvoys(r.convoys)).catch(console.warn),
+    () => latestConvoys(logisticsApi.fetchConvoys, setTraffic).catch(console.warn),
     [latestConvoys],
   );
 
@@ -460,12 +474,16 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'player.building.changed':
         refreshBuilding(payload.buildingId);
         return;
+      case 'player.schedules.changed':
+        void refreshConvoys();
+        return;
       case 'player.stocks.changed':
         void refreshSome(payload.buildingIds);
         return;
       case 'player.research.changed':
         void refreshResearch();
         void refreshOwn(); // Production rates may have changed.
+        void refreshConvoys(); // So may their limit.
         return;
       case 'area.changed':
         onArea(payload);
@@ -568,9 +586,25 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         setBalances((await logisticsApi.moveStock(warehouseId, request)).balances);
         await Promise.all([refreshSome([warehouseId]), refreshTrophies()]);
       },
+      setLinks: async (buildingId: string, links: SetLinksRequest) => {
+        await logisticsApi.setLinks(buildingId, links);
+        await refreshSome([buildingId]);
+      },
       sendConvoy: async (request: SendConvoyRequest) => {
         await logisticsApi.sendConvoy(request);
-        await Promise.all([refreshConvoys(), refreshOwn(), refreshTrophies()]);
+        await Promise.all([refreshConvoys(), refreshOwn(), refreshTrophies(), refreshArmies()]);
+      },
+      saveSchedule: async (id: string | null, request: ConvoyScheduleRequest) => {
+        await logisticsApi.saveSchedule(id, request);
+        await refreshConvoys();
+      },
+      deleteSchedule: async (id: string) => {
+        await logisticsApi.deleteSchedule(id);
+        await refreshConvoys();
+      },
+      escortConvoy: async (id: string, convoyId: string) => {
+        await armyApi.escortConvoy(id, convoyId);
+        await Promise.all([refreshArmies(), refreshConvoys()]);
       },
       placeOrder: async (request: MarketOrderRequest) => {
         const { coins, balances } = await logisticsApi.placeOrder(request);
@@ -714,6 +748,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     research,
     armies,
     convoys,
+    schedules: traffic?.schedules ?? [],
+    convoyLimit: traffic?.limit ?? null,
     intelligence: listens ? heard : NOTHING_HEARD,
     market,
     marketSteps,

@@ -60,6 +60,19 @@ function planOf({ game, playerId }: Play, mission: Mission, now: number): Plan |
           }
         : null;
     }
+    case 'escort': {
+      const convoy = game.convoys.find((c) => c.id === mission.convoyId);
+      return convoy
+        ? {
+            title: 'Escort your convoy',
+            verb: 'Escort',
+            order: { type: 'escort', convoy },
+            to: armyPosition(convoy, now),
+            stopShort: 0,
+            note: 'They travel together from where they meet, as fast as the slower of the two. Whoever wants the goods has to beat the army first.',
+          }
+        : null;
+    }
     case 'raid': {
       const convoy = game.convoys.find((c) => c.id === mission.convoyId);
       return convoy
@@ -146,7 +159,7 @@ export function MissionDialog({ mission }: { mission: Mission }) {
             </div>
             <button
               type="button"
-              className="btn danger"
+              className={plan.order.type === 'escort' ? 'btn primary' : 'btn danger'}
               disabled={busy || !chosen.able}
               onClick={() =>
                 run(async () => {

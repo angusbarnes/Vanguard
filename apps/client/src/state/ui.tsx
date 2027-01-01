@@ -38,12 +38,14 @@ export type Mode =
 export type Mission =
   | { type: 'attack'; buildingId: string }
   | { type: 'pursue'; armyId: string }
-  | { type: 'raid'; convoyId: string }
+  | { type: 'raid' | 'escort'; convoyId: string }
   | { type: 'join'; battleId: string; side: BattleSide };
 
 export type Dialog =
   | { kind: 'troops'; from: UnitHolder; to?: string }
   | { kind: 'mission'; mission: Mission }
+  /** A convoy schedule to change, or a new one that starts with some of it filled in. */
+  | { kind: 'schedule'; id: string | null; start?: Partial<Shipment> }
   | { kind: 'economy' }
   | null;
 
@@ -67,8 +69,8 @@ export interface Ui {
   closeSection: () => void;
 
   selection: Selection;
-  /** The player selected something on the map itself. */
-  onMapSelected: (selection: Selection) => void;
+  /** The player selected something on the map itself. `stay` keeps a window open that would make way. */
+  onMapSelected: (selection: Selection, stay?: boolean) => void;
   /** These also select it on the map, and show where it is. */
   showTile: (tile: TileCoordinate) => void;
   showArmy: (id: string) => void;
@@ -127,11 +129,11 @@ export function useUiState(bridge: GameBridge): Ui {
     [compact],
   );
   const select = useCallback(
-    (next: Selection) => {
+    (next: Selection, stay = false) => {
       setSelection(next);
       setMode(null);
       setDialog(null);
-      makeWay();
+      if (!stay) makeWay();
     },
     [makeWay],
   );

@@ -49,8 +49,10 @@ import { useKnownTile } from '../state/useWorld';
 import { Card } from '../ui/Card';
 import { Action, EditableName, Group, Meter, Switch } from '../ui/controls';
 import { Slot } from '../ui/Slot';
+import { ItemLimits } from './ItemLimits';
 import { Production } from './Production';
 import { ArmiesHere, Deposits } from './SelectionCard';
+import { StoreLinks } from './StoreLinks';
 
 /** A building: full details and orders for its owner, the public view for others. */
 export function BuildingCard({ building }: { building: PublicBuilding }) {
@@ -363,6 +365,7 @@ function ActiveBuilding({ building }: { building: OwnedBuilding }) {
           <GoodsSlots goods={goods} />
         </Group>
       )}
+      <StoreLinks building={building} />
       {definition.garrison ? (
         <Garrison building={building} units={units} radius={definition.garrison.defensiveRadius} />
       ) : (
@@ -490,7 +493,7 @@ function Vault({ building }: { building: OwnedBuilding }) {
 function Warehouse({ building }: { building: OwnedBuilding }) {
   const { game } = usePlay();
   const { busy, act } = useAct();
-  const storage = buildingDefinition(building.buildingType)?.storage;
+  const { storage, recycles } = buildingDefinition(building.buildingType) ?? {};
   if (!storage) return null;
   const used = storage.capacity - (building.freeSpace ?? 0);
   const goods = goodsIn(building);
@@ -502,11 +505,13 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
       <Group
         title="Stock"
         hint={`With goods that are on their way here. ${
-          storage.lootOnly
-            ? 'What you loot or plunder comes here by itself. You can take it out, but put nothing in.'
-            : storage.collects || storage.supplies
-              ? 'While damaged it does nothing by itself, but its goods can still be used.'
-              : 'Goods only come and go by hand or by convoy.'
+          recycles
+            ? `It destroys ${recycles.perHour.toLocaleString()} things an hour, and finds a coin in ${recycles.coinChancePercent}% of them. Nothing in it is used for anything, but you can still take it out.`
+            : storage.lootOnly
+              ? 'What you loot or plunder comes here by itself. You can take it out, but put nothing in.'
+              : storage.collects || storage.supplies
+                ? 'While damaged it does nothing by itself, but its goods can still be used.'
+                : 'Goods only come and go by hand or by convoy.'
         }`}
         aside={
           <span className="number">
@@ -520,6 +525,13 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
           tone={used >= storage.capacity ? 'warn' : 'normal'}
         />
         {Object.keys(goods).length > 0 && <GoodsSlots goods={goods} />}
+        {recycles && totalOf(goods) > 0 && (
+          <p className={building.damagedAt ? 'warn' : 'muted'}>
+            {building.damagedAt
+              ? 'Stopped until it is repaired'
+              : `Empty in ${formatDuration((totalOf(goods) / recycles.perHour) * 3_600_000)}`}
+          </p>
+        )}
         {trophies.length > 0 && (
           <p>
             {trophies.length} {trophies.length === 1 ? 'trophy' : 'trophies'}
@@ -544,6 +556,7 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
           onChange={(autoSupply) => set({ autoSupply })}
         />
       )}
+      {!storage.lootOnly && <ItemLimits key={building.id} building={building} />}
     </>
   );
 }
@@ -680,7 +693,7 @@ function Homes({ building, capacity }: { building: OwnedBuilding; capacity: numb
           {building.population}/{capacity} people
         </span>
       }
-      hint="People eat anything that counts as food: from warehouses that supply this house, your inventory and then your farms. Fed houses fill up, hungry ones empty. Nobody moves into a damaged house."
+      hint="People eat anything that counts as food: from warehouses that supply this house, your inventory and then your farms, or from the store that it draws from and then your farms. Fed houses fill up, hungry ones empty. Nobody moves into a damaged house."
     >
       <Meter label="People" value={building.population / capacity} tone="good" />
       <p className={stored < foodPerHour ? 'warn' : 'muted'}>

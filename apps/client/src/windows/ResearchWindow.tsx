@@ -356,6 +356,7 @@ function effectsOf(definition: ResearchDefinition): string[] {
     definition.digInMinutes &&
       `Dig in after ${definition.digInMinutes} minutes, not ${digInNormally}`,
     definition.convoySpeedPercent && `+${definition.convoySpeedPercent}% convoy speed`,
+    definition.convoyLimit && `${definition.convoyLimit} more convoys or convoy schedules`,
     definition.recoveryPercent &&
       `Hospitals save ${definition.recoveryPercent}% more of your lost soldiers`,
     unlocks.length > 0 && `Unlocks ${unlocks.join(', ')}`,

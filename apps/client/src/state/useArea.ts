@@ -14,7 +14,7 @@ function followedBy({ selection, dialog, mode }: Ui): string[] {
   const mission = dialog?.kind === 'mission' ? dialog.mission : null;
   if (mission?.type === 'attack') ids.add(mission.buildingId);
   if (mission?.type === 'pursue') ids.add(mission.armyId);
-  if (mission?.type === 'raid') ids.add(mission.convoyId);
+  if (mission?.type === 'raid' || mission?.type === 'escort') ids.add(mission.convoyId);
   const target = mode?.kind === 'order' ? mode.target : null;
   if (target?.armyId) ids.add(target.armyId);
   if (target?.convoyId) ids.add(target.convoyId);

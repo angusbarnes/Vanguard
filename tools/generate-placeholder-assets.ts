@@ -813,6 +813,27 @@ const buildingPainters: Record<string, (c: PixelCanvas, ox: number) => void> = {
     c.fillRect(ox + 15, 0, 1, 5, hex('#2b2620'));
     c.fillRect(ox + 16, 0, 6, 3, hex('#c4513c'));
   },
+  recovery_centre: (c, ox) => {
+    // A heap of waste with a crane over it, behind a low wall.
+    c.fillTriangle(ox + 1, 28, ox + 11, 10, ox + 22, 28, hex('#2b2620'));
+    c.fillTriangle(ox + 3, 27, ox + 11, 12, ox + 20, 27, hex('#6f6a4f'));
+    for (const [x, y, colour] of [
+      [9, 16, '#c4513c'],
+      [12, 20, '#8a97a0'],
+      [7, 22, '#c8955a'],
+      [14, 24, '#7fae5b'],
+      [10, 25, '#3d5a80'],
+    ] as const) {
+      c.fillRect(ox + x, y, 3, 2, hex(colour));
+    }
+    c.fillRect(ox + 24, 4, 4, 25, hex('#2b2620'));
+    c.fillRect(ox + 25, 5, 2, 23, hex('#f2c94c'));
+    c.fillRect(ox + 10, 3, 18, 3, hex('#2b2620'));
+    c.fillRect(ox + 11, 4, 16, 1, hex('#f2c94c'));
+    c.fillRect(ox + 11, 6, 1, 3, hex('#2b2620'));
+    c.fillRect(ox + 1, 27, 30, 4, hex('#2b2620'));
+    c.fillRect(ox + 2, 28, 28, 2, hex('#9aa0a4'));
+  },
   warehouse: (c, ox) => {
     // A wide hall with a rolling door, and crates in front of it.
     c.fillRect(ox + 1, 11, 30, 18, hex('#2b2620'));

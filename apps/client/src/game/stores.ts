@@ -2,6 +2,7 @@ import {
   convoySpeed,
   distanceBetween,
   isKeep,
+  isRecycler,
   isWithinRadius,
   mainRoom,
   roomFor,
@@ -35,6 +36,8 @@ export interface Store {
   room: Room;
   /** Nobody can send anything there: it is for what was taken from others. */
   lootOnly: boolean;
+  /** It destroys what is in it, so that pays for nothing. */
+  recycles: boolean;
 }
 
 export const placeName = (b: {
@@ -71,16 +74,29 @@ export function storesOf(
       goods: balances,
       room: mainRoom(definitions, balances, sum(coming)),
       lootOnly: false,
+      recycles: false,
     },
     ...warehousesOf(own).map((b) => ({
       id: b.id,
       name: placeName(b),
       goods: goodsIn(b),
-      room: { of: 'everything' as const, free: b.freeSpace ?? 0 },
+      room: {
+        of: 'everything' as const,
+        free: b.freeSpace ?? 0,
+        limits: b.itemLimits,
+        taken: sum([
+          goodsIn(b),
+          ...convoys.filter((c) => c.toBuildingId === b.id).map((c) => c.goods ?? {}),
+        ]),
+      },
       lootOnly: isKeep(definitions, b.buildingType),
+      recycles: isRecycler(definitions, b.buildingType),
     })),
   ];
 }
+
+/** Where the goods for orders can come from. */
+export const payers = (stores: readonly Store[]): Store[] => stores.filter((s) => !s.recycles);
 
 /** Where goods can be sent. */
 export const takers = (stores: readonly Store[]): Store[] => stores.filter((s) => !s.lootOnly);
@@ -88,7 +104,10 @@ export const takers = (stores: readonly Store[]): Store[] => stores.filter((s) =
 /** "Room for 1,200", or for one item in particular. */
 export function describeRoom({ room, lootOnly }: Store, assetId?: string): string {
   if (lootOnly) return 'Only for loot';
-  if (room.of === 'everything') return `Room for ${room.free.toLocaleString()}`;
+  if (room.of === 'everything') {
+    const free = assetId ? roomFor(room, assetId) : room.free;
+    return `Room for ${free.toLocaleString()}`;
+  }
   return assetId
     ? `Room for ${roomFor(room, assetId).toLocaleString()}`
     : `Up to ${room.limit.toLocaleString()} of each`;
@@ -100,13 +119,21 @@ export const isFull = (stores: readonly Store[], assetId: string): boolean => {
   return main !== undefined && roomFor(main.room, assetId) === 0;
 };
 
-/** All goods of the player that are in a store: the main inventory and every warehouse. */
+/** All goods that the player can use: the main inventory and every warehouse, but not what is thrown away. */
 export function everythingIn(
   balances: AssetBalances,
   own: readonly OwnedBuilding[],
 ): Record<string, number> {
-  return sum([balances, ...warehousesOf(own).map(goodsIn)]);
+  const kept = warehousesOf(own).filter((b) => !isRecycler(definitions, b.buildingType));
+  return sum([balances, ...kept.map(goodsIn)]);
 }
+
+/** The store that a building is or gives access to, if any. */
+export const storeAt = (stores: readonly Store[], building: OwnedBuilding): Store | undefined => {
+  if (building.status !== 'active') return undefined;
+  const isCapital = !!definitions.buildings.get(building.buildingType)?.effects;
+  return stores.find((s) => s.id === (isCapital ? '' : building.id));
+};
 
 /** What a store is called when it is chosen to pay. */
 export const sourceOf = (store: Store): GoodsSource => store.id || MAIN_INVENTORY;
@@ -115,12 +142,19 @@ export const sourceOf = (store: Store): GoodsSource => store.id || MAIN_INVENTOR
 export const payingStore = (stores: readonly Store[], from: GoodsSource): Store | undefined =>
   from === AUTOMATIC ? undefined : stores.find((s) => sourceOf(s) === from);
 
-/** What a building can use: the main inventory, and the warehouses around it that supply it. */
+/**
+ * What a building can use: the store that it draws from, or else the main
+ * inventory and the warehouses around it that supply it (spec 8.14).
+ */
 export function suppliesAt(
   balances: AssetBalances,
   own: readonly OwnedBuilding[],
-  building: { x: number; y: number },
+  building: { x: number; y: number; drawFromId: string | null },
 ): Record<string, number> {
+  if (building.drawFromId !== null) {
+    const store = own.find((b) => b.id === building.drawFromId);
+    return store && store.damagedAt === null ? sum([goodsIn(store)]) : {};
+  }
   const suppliers = warehousesOf(own)
     .filter((b) => b.autoSupply && b.damagedAt === null)
     .map((b) => ({ id: b.id, buildingType: b.buildingType, tileX: b.x, tileY: b.y, stock: b }));

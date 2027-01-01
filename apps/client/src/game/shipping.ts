@@ -50,6 +50,8 @@ export function shipAlong(
   },
   route: Route,
   cargo: Cargo,
+  /** An army that goes along with a convoy. */
+  escortArmyId?: string,
 ): Promise<void> {
   return route.by === 'hand'
     ? game.moveStock(route.warehouseId, { direction: route.direction, ...cargo })
@@ -57,5 +59,6 @@ export function shipAlong(
         fromBuildingId: route.fromBuildingId,
         toBuildingId: route.toBuildingId,
         ...cargo,
+        ...(escortArmyId && { escortArmyId }),
       });
 }

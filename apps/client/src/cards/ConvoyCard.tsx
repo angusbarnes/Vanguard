@@ -1,6 +1,6 @@
 import type { Convoy } from '@vanguard/shared';
 import { ConvoyLoad, ConvoyProgress, convoyTitle, destinationOf } from '../components/ConvoyParts';
-import { ConvoyIcon } from '../components/links';
+import { ArmyLink, ConvoyIcon } from '../components/links';
 import { OwnedBy } from '../components/PlayerName';
 import { assetName } from '../game/definitions';
 import { formatDuration } from '../game/format';
@@ -18,6 +18,7 @@ export function ConvoyCard({ convoy }: { convoy: Convoy }) {
   const own = convoy.ownerId === playerId;
   const overheard = own ? undefined : game.intelligence.convoys[convoy.id];
   const goods = overheard ?? convoy.goods;
+  const escorts = game.armies.filter((a) => a.escortingConvoyId === convoy.id);
   const safeFor = Date.parse(convoy.raidableFrom) - now;
   return (
     <Card
@@ -33,7 +34,18 @@ export function ConvoyCard({ convoy }: { convoy: Convoy }) {
       status={<ConvoyProgress convoy={convoy} />}
       onClose={deselect}
       actions={
-        !own && (
+        own ? (
+          escorts.length === 0 && (
+            <Action
+              icon="shield"
+              label="Escort"
+              title="Send an army to protect it"
+              onClick={() =>
+                setDialog({ kind: 'mission', mission: { type: 'escort', convoyId: convoy.id } })
+              }
+            />
+          )
+        ) : (
           <Action
             icon="swords"
             label="Raid"
@@ -68,6 +80,14 @@ export function ConvoyCard({ convoy }: { convoy: Convoy }) {
           </p>
         )}
       </Group>
+      {escorts.map((army) => (
+        <p key={army.id}>
+          Escorted by <ArmyLink army={army} />
+        </p>
+      ))}
+      {own && convoy.scheduleId && (
+        <p className="muted">It leaves again and again, on a schedule.</p>
+      )}
       {safeFor > 0 && (
         <p className="muted">
           Cannot be raided for {formatDuration(safeFor)}, after the last raid.

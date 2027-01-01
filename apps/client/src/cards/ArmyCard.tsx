@@ -8,6 +8,7 @@ import {
 } from '@vanguard/shared';
 import { AssetIcon } from '../components/Assets';
 import { ArmyIcon, ArmyLink, BuildingLink } from '../components/links';
+import { destinationOf } from '../components/ConvoyParts';
 import { OwnedBy } from '../components/PlayerName';
 import { UnitSlots } from '../components/UnitSlots';
 import { armyPosition, formatTile, legOf, speedOf, tileOf } from '../game/armies';
@@ -133,6 +134,7 @@ function Status({ army }: { army: Army }) {
 
 /** What it was sent for, if that is more than going somewhere. */
 function Purpose({ army, game }: { army: Army; game: GameState }): ReactNode {
+  const { showConvoy } = useUi();
   const target = game.armies.find((a) => a.id === army.pursuingArmyId);
   if (target) {
     return (
@@ -147,6 +149,26 @@ function Purpose({ army, game }: { army: Army; game: GameState }): ReactNode {
       <p>
         {army.target.order === 'station' ? 'To enter' : 'To destroy'}{' '}
         <BuildingLink building={building} />
+      </p>
+    );
+  }
+  const convoy = game.convoys.find((c) => c.id === army.escortingConvoyId);
+  if (convoy) {
+    return (
+      <p>
+        With the{' '}
+        <button type="button" className="link" onClick={() => showConvoy(convoy.id)}>
+          convoy
+        </button>{' '}
+        to {destinationOf(convoy, game)}
+      </p>
+    );
+  }
+  if (game.schedules.some((s) => s.escortArmyId === army.id)) {
+    return (
+      <p className="muted">
+        Escorts a convoy schedule. When it has nothing else to do, it goes back to where the convoys
+        leave.
       </p>
     );
   }
@@ -187,7 +209,7 @@ function Orders({ army, units }: { army: Army; units: AssetBalances }) {
         title="Choose where it goes, or what it attacks (M)"
         onClick={() => startOrder(army.id)}
       />
-      {(moving || army.target || army.bombarding) && (
+      {(moving || army.target || army.bombarding || army.escortingConvoyId) && (
         <Action
           icon="stop"
           label={battleId ? 'Turn back' : 'Stop'}

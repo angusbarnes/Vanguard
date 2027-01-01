@@ -76,13 +76,15 @@ function describeStorage(storage: NonNullable<BuildingDefinition['storage']>): s
 
 /** Everything worth knowing before building one. */
 export function abilitiesOf(d: BuildingDefinition): string[] {
-  const { housesBuilders, peopleRequired, storage, housing, cover, guns } = d;
+  const { housesBuilders, peopleRequired, storage, recycles, housing, cover, guns } = d;
   const lines: (string | undefined | false)[] = [
     housesBuilders !== undefined &&
       `Houses ${housesBuilders} more ${housesBuilders === 1 ? 'builder' : 'builders'}${
         peopleRequired ? `, once ${peopleRequired} people run it` : ''
       }`,
     storage && describeStorage(storage),
+    recycles &&
+      `Destroys ${recycles.perHour.toLocaleString()} of them an hour, with a ${recycles.coinChancePercent}% chance of a coin for each`,
     d.trading && 'Opens trade with other players',
     d.market && 'Opens the commodities market',
     d.bank && `An account for ${d.bank.limit.toLocaleString()} coins, which can be raided`,

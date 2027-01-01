@@ -3,9 +3,10 @@ import type { CatchUpState, CurrentPlayer } from '@vanguard/shared';
 import { SelectionCard } from '../cards/SelectionCard';
 import { EconomyDialog } from '../dialogs/EconomyDialog';
 import { MissionDialog } from '../dialogs/MissionDialog';
+import { ScheduleDialog } from '../dialogs/ScheduleDialog';
 import { TroopsDialog } from '../dialogs/TroopsDialog';
 import { GameBridge } from '../game/bridge';
-import { capitalsOf } from '../game/stores';
+import { capitalsOf, storeAt } from '../game/stores';
 import { FirstStep } from '../hud/FirstStep';
 import { Hud } from '../hud/Hud';
 import { HoverReadout, MapControls } from '../hud/MapControls';
@@ -14,7 +15,7 @@ import { Nav, SECTIONS } from '../hud/Nav';
 import { Overview } from '../hud/Overview';
 import { useAuth } from '../state/auth';
 import { PlayProvider, type Play } from '../state/play';
-import { UiProvider, useUiState, type Ui } from '../state/ui';
+import { UiProvider, useUiState, type Selection, type Ui } from '../state/ui';
 import { useArea } from '../state/useArea';
 import { useGame, type GameState } from '../state/useGame';
 import { useInsets } from '../state/useInsets';
@@ -90,7 +91,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
   useMapView(bridge, game, playerId);
   useArea(world, game.watch, ui);
   useInsets(root, bridge, JSON.stringify([section, selection, !!mode, compact]));
-  useMapEvents(bridge, ui.onMapSelected);
+  useMapEvents(bridge, (next) => ui.onMapSelected(next, shipsTo(ui, game, next)));
   useStartingView(bridge, game, mode?.kind === 'place');
   useShortcuts(ui, game);
 
@@ -116,12 +117,29 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
           <ModeBanner bridge={bridge} />
           {dialog?.kind === 'troops' && <TroopsDialog key={dialog.from.id} dialog={dialog} />}
           {dialog?.kind === 'mission' && <MissionDialog mission={dialog.mission} />}
+          {dialog?.kind === 'schedule' && <ScheduleDialog id={dialog.id} start={dialog.start} />}
           {dialog?.kind === 'economy' && !compact && <EconomyDialog />}
           <Toasts game={game} />
         </div>
       </DragProvider>
     </UiProvider>
   );
+}
+
+/**
+ * While goods are being shipped, a store that is pressed on the map becomes the
+ * place they go to. Says whether it did, because the window then stays open.
+ */
+function shipsTo(ui: Ui, game: GameState, selection: Selection): boolean {
+  if (ui.section !== 'stores' || ui.tab !== 'ship' || !selection || !('tile' in selection)) {
+    return false;
+  }
+  const { x, y } = selection.tile;
+  const building = game.ownBuildings.find((b) => b.x === x && b.y === y);
+  const store = building && storeAt(game.stores, building);
+  if (!store || store.lootOnly || store.id === ui.shipment.from) return false;
+  ui.setShipment({ to: store.id });
+  return true;
 }
 
 function useMapEvents(bridge: GameBridge, select: Ui['onMapSelected']) {

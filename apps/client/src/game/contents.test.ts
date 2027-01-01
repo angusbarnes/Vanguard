@@ -29,6 +29,14 @@ describe('the moment a storage is full', () => {
     expect(fullAt(mine(130))).toBeLessThan(browserNow);
   });
 
+  it('has come for a warehouse without room, and is unknown for any other', () => {
+    const warehouse = (freeSpace: number, status = 'active') =>
+      ({ buildingType: 'warehouse', status, freeSpace }) as unknown as OwnedBuilding;
+    expect(fullAt(warehouse(0))).toBe(-Infinity);
+    expect(fullAt(warehouse(1))).toBeNull();
+    expect(fullAt(warehouse(0, 'under_construction'))).toBeNull();
+  });
+
   it('never comes for a building that damage stopped before', () => {
     expect(fullAt(mine(80, new Date(answeredAt).toISOString()))).toBeNull();
   });

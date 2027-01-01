@@ -32,6 +32,10 @@ export const pursueArmy = (id: string, targetArmyId: string) =>
 export const raidConvoy = (id: string, convoyId: string) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/raid`, { convoyId });
 
+/** Sends an army to an own convoy, to stay with it. */
+export const escortConvoy = (id: string, convoyId: string) =>
+  apiRequest<ArmyResponse>('POST', `/api/armies/${id}/escort`, { convoyId });
+
 /** Whether an army raids every convoy of others that comes close. */
 export const setRaiding = (id: string, raiding: boolean) =>
   apiRequest<ArmyResponse>('POST', `/api/armies/${id}/raiding`, { raiding });

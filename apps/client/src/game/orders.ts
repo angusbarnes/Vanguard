@@ -27,7 +27,7 @@ export type ArmyOrder =
   | { type: 'move' }
   | { type: 'station' | 'attack'; building: PublicBuilding }
   | { type: 'pursue'; army: Army }
-  | { type: 'raid'; convoy: Convoy }
+  | { type: 'raid' | 'escort'; convoy: Convoy }
   /** `side` is null while the player still has to choose one. */
   | { type: 'join'; battle: Battle; side: BattleSide | null };
 
@@ -41,7 +41,7 @@ export interface OrderWorld {
 
 /**
  * The target decides the order: a battle is joined, an army pursued, a convoy
- * raided, an own garrison entered and a rival's building attacked. Anything
+ * raided or, if it is the player's own, escorted, an own garrison entered and a rival's building attacked. Anything
  * else is walked to. An army in a battle can only go away.
  */
 export function orderFor(army: Army, target: MapTarget, world: OrderWorld): ArmyOrder {
@@ -59,7 +59,7 @@ export function orderFor(army: Army, target: MapTarget, world: OrderWorld): Army
   const other = world.armies.find((a) => a.id === target.armyId);
   if (other) return { type: 'pursue', army: other };
   const convoy = world.convoys.find((c) => c.id === target.convoyId);
-  if (convoy) return { type: 'raid', convoy };
+  if (convoy) return { type: convoy.ownerId === army.ownerId ? 'escort' : 'raid', convoy };
   if (building && building.ownerId !== army.ownerId) return { type: 'attack', building };
   return { type: 'move' };
 }
@@ -164,6 +164,13 @@ export function previewOrder(
         verb: 'Raid',
         hostile: true,
       };
+    case 'escort':
+      return {
+        title: 'Escort your convoy',
+        detail: `${order.convoy.size.toLocaleString()} goods. ${journey(armyPosition(order.convoy, now))}`,
+        verb: 'Escort',
+        hostile: false,
+      };
     case 'join':
       return {
         title: order.side ? `Reinforce the ${order.battle.name}` : `Join the ${order.battle.name}`,
@@ -181,6 +188,7 @@ interface OrderCommands {
   attackBuilding: (id: string, buildingId: string) => Promise<void>;
   pursueArmy: (id: string, armyId: string) => Promise<void>;
   raidConvoy: (id: string, convoyId: string) => Promise<void>;
+  escortConvoy: (id: string, convoyId: string) => Promise<void>;
   joinBattle: (id: string, request: { armyId: string; side: BattleSide }) => Promise<void>;
 }
 
@@ -201,6 +209,8 @@ export function giveOrder(
       return game.pursueArmy(armyId, order.army.id);
     case 'raid':
       return game.raidConvoy(armyId, order.convoy.id);
+    case 'escort':
+      return game.escortConvoy(armyId, order.convoy.id);
     case 'join':
       if (!order.side) return Promise.reject(new Error('Choose a side first.'));
       return game.joinBattle(order.battle.id, { armyId, side: order.side });
@@ -218,6 +228,7 @@ export function armyActivity(
   if (army.bombarding) return { label: 'Bombarding', tone: 'danger' };
   if (army.pursuingArmyId) return { label: 'Pursuing', tone: 'busy' };
   if (army.raidingConvoyId) return { label: 'Raiding', tone: 'busy' };
+  if (army.escortingConvoyId) return { label: 'Escorting', tone: 'busy' };
   if (army.joiningBattleId) return { label: 'Joining a battle', tone: 'busy' };
   if (moving) return { label: 'Marching', tone: 'busy' };
   return { label: 'Standing', tone: 'calm' };

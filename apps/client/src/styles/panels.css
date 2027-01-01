@@ -658,3 +658,35 @@ input[aria-invalid='true'] {
 .form-error {
   color: var(--danger);
 }
+
+/* Amounts for several items: limits of a store, goods of a schedule */
+.amount-rows,
+.schedule-goods {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.amount-rows li,
+.schedule-goods header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* The number takes what it needs; the name gets the rest. */
+.amount-rows .quantity {
+  width: auto;
+}
+.amount-rows .line-text,
+.schedule-goods header .muted {
+  flex: 1;
+  min-width: 0;
+}
+.schedule-goods {
+  gap: 10px;
+  margin: 10px 0;
+}
+.schedule-goods > li {
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}

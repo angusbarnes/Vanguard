@@ -1,5 +1,7 @@
 import type {
   BuildingCommandResponse,
+  ConvoyScheduleRequest,
+  ConvoyScheduleResponse,
   ConvoyListResponse,
   ConvoyResponse,
   GoodsSource,
@@ -13,6 +15,7 @@ import type {
   MoveStockRequest,
   OwnedBuildingResponse,
   SendConvoyRequest,
+  SetLinksRequest,
   SetLogisticsRequest,
 } from '@vanguard/shared';
 import { apiRequest } from './http';
@@ -23,6 +26,10 @@ export const setCrop = (buildingId: string, cropId: string) =>
 /** Whether a warehouse collects from the buildings around it, and supplies them. */
 export const setLogistics = (warehouseId: string, settings: SetLogisticsRequest) =>
   apiRequest<OwnedBuildingResponse>('POST', `/api/buildings/${warehouseId}/logistics`, settings);
+
+/** Which stores a building delivers to and draws from. */
+export const setLinks = (buildingId: string, links: SetLinksRequest) =>
+  apiRequest<OwnedBuildingResponse>('POST', `/api/buildings/${buildingId}/links`, links);
 
 /** Between a warehouse and the main inventory, at once. */
 export const moveStock = (warehouseId: string, request: MoveStockRequest) =>
@@ -39,6 +46,15 @@ export const fetchIntelligence = () => apiRequest<IntelligenceResponse>('GET', '
 
 export const sendConvoy = (request: SendConvoyRequest) =>
   apiRequest<ConvoyResponse>('POST', '/api/convoys', request);
+
+/** Makes a convoy schedule, or changes the one with this id. */
+export const saveSchedule = (id: string | null, request: ConvoyScheduleRequest) =>
+  id === null
+    ? apiRequest<ConvoyScheduleResponse>('POST', '/api/convoys/schedules', request)
+    : apiRequest<ConvoyScheduleResponse>('PUT', `/api/convoys/schedules/${id}`, request);
+
+export const deleteSchedule = (id: string) =>
+  apiRequest<void>('DELETE', `/api/convoys/schedules/${id}`);
 
 export const fetchMarket = () => apiRequest<MarketResponse>('GET', '/api/market');
 
