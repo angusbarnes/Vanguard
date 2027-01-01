@@ -6,7 +6,9 @@ import type {
 } from '@vanguard/shared';
 import { apiRequest } from './http';
 
-export const fetchBattles = () => apiRequest<BattleListResponse>('GET', '/api/battles');
+/** What the player may want to see, or only some. */
+export const fetchBattles = (ids?: readonly string[]) =>
+  apiRequest<BattleListResponse>('GET', `/api/battles${ids ? `?ids=${ids.join()}` : ''}`);
 
 export const fetchBattle = (id: string) =>
   apiRequest<BattleDetailResponse>('GET', `/api/battles/${id}`);

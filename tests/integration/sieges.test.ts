@@ -10,6 +10,7 @@ import { foreignArmyName } from '../../apps/server/src/armies/records';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import * as publish from '../../apps/server/src/realtime/publish';
 import { inTurn } from '../../apps/server/src/world/queue';
+import { armiesFor } from './helpers/area';
 import {
   addPlayer,
   capitalAt,
@@ -71,8 +72,7 @@ const view = async (id: string, player = bob): Promise<OwnedBuilding> =>
   (await player.request('GET', `/api/buildings/${id}`)).json().building;
 const row = async (id: string) =>
   (await t.ctx.db.select().from(buildings).where(eq(buildings.id, id)))[0]!;
-const listArmies = async (player = alice): Promise<Army[]> =>
-  (await player.request('GET', '/api/armies')).json().armies;
+const listArmies = (player = alice): Promise<Army[]> => armiesFor(t, player);
 const find = async (army: Army, player = alice) =>
   (await listArmies(player)).find((a) => a.id === army.id);
 const order = (player: TestPlayer, army: Army, name: string, payload: object = {}) =>

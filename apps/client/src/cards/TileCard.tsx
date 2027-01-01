@@ -22,7 +22,7 @@ import { ArmiesHere, Deposits } from './SelectionCard';
 export function TileCard({ tile }: { tile: TileCoordinate }) {
   const { game, world, playerId } = usePlay();
   const { compact, deselect, open, startPlacing } = useUi();
-  const { worldBuildings, ownBuildings, research } = game;
+  const { worldBuildings, claims, ownBuildings, research } = game;
   const known = useKnownTile(tile);
   const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
   const policy = terrainDefinition(terrainId)?.constructionPolicy;
@@ -30,13 +30,13 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
 
   const possible = useMemo(() => {
     if (!known) return [];
-    const situation = { world, worldBuildings, ownBuildings, playerId };
+    const situation = { world, worldBuildings, claims, ownBuildings, playerId };
     return [...definitions.buildings.values()].filter(
       (d) =>
-        refusalOf(d, { worldBuildings, ownBuildings, research }) === null &&
+        refusalOf(d, { claims, ownBuildings, research }) === null &&
         placementChecker(d, situation)(tile).refusal === null,
     );
-  }, [known, world, worldBuildings, ownBuildings, research, playerId, tile]);
+  }, [known, world, worldBuildings, claims, ownBuildings, research, playerId, tile]);
   const canPay = (id: string) =>
     game.freeConstructions.includes(id) ||
     Object.entries(definitions.buildings.get(id)?.construction.cost ?? {}).every(

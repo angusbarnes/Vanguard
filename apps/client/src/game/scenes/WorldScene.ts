@@ -187,6 +187,7 @@ export class WorldScene extends Phaser.Scene {
         this.namePlates.setBuildings(buildings);
         this.builderLayer.setBuildings(buildings);
       }),
+      this.bridge.on('view.settlements', (all) => this.clusterLayer.setSettlements(all)),
       this.bridge.on('view.clock', (clock) => {
         this.clock = clock;
         this.drawProgress();

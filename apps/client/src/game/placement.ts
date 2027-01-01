@@ -6,6 +6,7 @@ import {
 } from '@vanguard/game-engine';
 import type {
   BuildingDefinition,
+  ClaimsResponse,
   DepositRef,
   OwnedBuilding,
   PositionedDeposit,
@@ -13,7 +14,7 @@ import type {
   ResearchResponse,
 } from '@vanguard/shared';
 import type { TileCoordinate } from './bridge';
-import { buildingDefinition, definitions } from './definitions';
+import { definitions } from './definitions';
 import type { Chunk, WorldMapData } from './map/WorldMapData';
 
 /** Where a player could build. For display: the server checks every order again. */
@@ -21,6 +22,7 @@ import type { Chunk, WorldMapData } from './map/WorldMapData';
 export interface PlacementSituation {
   world: WorldMapData;
   worldBuildings: readonly PublicBuilding[];
+  claims: ClaimsResponse;
   ownBuildings: readonly OwnedBuilding[];
   playerId: string;
 }
@@ -32,7 +34,7 @@ const tileKey = (t: TileCoordinate) => `${t.x},${t.y}`;
 export function refusalOf(
   definition: BuildingDefinition,
   game: {
-    worldBuildings: readonly PublicBuilding[];
+    claims: ClaimsResponse;
     ownBuildings: readonly OwnedBuilding[];
     research: ResearchResponse | null;
   },
@@ -44,7 +46,7 @@ export function refusalOf(
       finished: b.status === 'active',
       population: b.population,
     })),
-    inWorld: game.worldBuildings.filter((b) => b.buildingType === definition.id).length,
+    inWorld: game.claims.standing[definition.id] ?? 0,
   });
   return unmet?.message ?? null;
 }
@@ -52,17 +54,12 @@ export function refusalOf(
 /** Checks the placement rules for one building, tile after tile. */
 export function placementChecker(
   definition: BuildingDefinition,
-  { world, worldBuildings, ownBuildings, playerId }: PlacementSituation,
+  { world, worldBuildings, claims, ownBuildings, playerId }: PlacementSituation,
 ) {
   // Rival lumbermills are not known to be using a deposit; the server will say so.
   const inUse = new Set(ownBuildings.flatMap((b) => (b.deposit ? [depositKey(b.deposit)] : [])));
   const occupied = new Set(worldBuildings.map(tileKey));
-  const rivalCapitals = worldBuildings.flatMap((b) => {
-    const effects = buildingDefinition(b.buildingType)?.effects;
-    return effects && b.ownerId !== playerId && b.status === 'active'
-      ? [{ x: b.x, y: b.y, protectionRadius: effects.protectionRadius }]
-      : [];
-  });
+  const rivalCapitals = claims.capitals.filter((c) => c.ownerId !== playerId);
   const rule = definition.placement.deposit;
   return (tile: TileCoordinate) => {
     const nearby = rule

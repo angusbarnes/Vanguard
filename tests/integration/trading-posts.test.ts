@@ -7,6 +7,7 @@ import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { inTurn } from '../../apps/server/src/world/queue';
+import { seenBy } from './helpers/area';
 import {
   addPlayer,
   capitalAt,
@@ -66,8 +67,13 @@ const place = async (player: TestPlayer, buildingType: string, x: number, y: num
   (await player.mustBuild({ buildingType, x, y })).building.id;
 const find = async (player: TestPlayer, id: string): Promise<OwnedBuilding> =>
   (await player.buildings()).buildings.find((b) => b.id === id)!;
-const list = async (player: TestPlayer): Promise<Convoy[]> =>
-  (await player.request('GET', '/api/convoys')).json().convoys;
+/** All convoys as a player sees them. */
+const list = async (player: TestPlayer): Promise<Convoy[]> => {
+  const own: Convoy[] = (await player.request('GET', '/api/convoys')).json().convoys;
+  return [...own, ...(await seenBy(t, player)).convoys.values()].sort((a, b) =>
+    a.id < b.id ? -1 : 1,
+  );
+};
 const code = (res: { json: () => { error: { code: string } } }) => res.json().error.code;
 
 async function fill(buildingId: string, assets: Record<string, number>) {

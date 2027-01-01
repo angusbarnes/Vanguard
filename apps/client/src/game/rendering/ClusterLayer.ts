@@ -1,7 +1,7 @@
 import type * as Phaser from 'phaser';
 import type { MapPoint } from '@vanguard/game-engine';
 import type { MapBuilding } from '../bridge';
-import { clusterBuildings, type BuildingCluster } from '../clusters';
+import { asCluster, clusterBuildings, type BuildingCluster, type Clustered } from '../clusters';
 import { cssColour } from '../colours';
 
 /** Buildings closer together than this on screen become one symbol. */
@@ -20,7 +20,8 @@ const radiusOf = ({ count }: BuildingCluster) => Math.min(30, 9 + 2.5 * Math.log
 export class ClusterLayer {
   private readonly circles: Phaser.GameObjects.Graphics;
   private readonly texts: Phaser.GameObjects.Container;
-  private buildings: readonly MapBuilding[] = [];
+  private own: readonly Clustered[] = [];
+  private others: readonly Clustered[] = [];
   private clusters: readonly BuildingCluster[] = [];
   /** The reach the clusters were made with; null if they have to be made again. */
   private reach: number | null = null;
@@ -36,7 +37,14 @@ export class ClusterLayer {
   }
 
   setBuildings(buildings: readonly MapBuilding[]): void {
-    this.buildings = buildings;
+    // Those of others are only known where the player has looked from nearby.
+    this.own = buildings.filter((b) => b.own).map(asCluster);
+    this.reach = null;
+    this.redraw();
+  }
+
+  setSettlements(settlements: readonly Clustered[]): void {
+    this.others = settlements;
     this.reach = null;
     this.redraw();
   }
@@ -54,7 +62,7 @@ export class ClusterLayer {
     const reach = Math.max(1, Math.round(MERGE_PIXELS / this.tileSize / zoom));
     if (reach !== this.reach) {
       this.reach = reach;
-      this.clusters = clusterBuildings(this.buildings, reach);
+      this.clusters = clusterBuildings([...this.own, ...this.others], reach);
       this.writeTexts();
     }
     const g = this.circles.clear();

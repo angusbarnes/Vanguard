@@ -32,6 +32,7 @@ export async function listPublicBuildings(
   ctx: GameContext,
   worldId: string,
   bounds: TileBounds,
+  ownerPlayerId?: string,
 ): Promise<PublicBuilding[]> {
   return readWorld(ctx, async () => {
     const now = await getGameTime(ctx, ctx.db, worldId);
@@ -40,7 +41,7 @@ export async function listPublicBuildings(
       b.tileX < bounds.x + bounds.width &&
       b.tileY >= bounds.y &&
       b.tileY < bounds.y + bounds.height;
-    const standing = await loadBuildings(ctx.db, { worldId });
+    const standing = await loadBuildings(ctx.db, { worldId, ownerPlayerId });
     return standing.filter(inside).map((b) => toPublicBuilding(b, now));
   });
 }

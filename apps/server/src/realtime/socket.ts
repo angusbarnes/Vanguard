@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import {
   SESSION_COOKIE_NAME,
+  areaRequestSchema,
   socketRooms,
   type ClientToServerEvents,
   type ServerToClientEvents,
@@ -10,6 +11,7 @@ import { resolveSession, type AuthenticatedSession } from '../authentication/ses
 import type { AppContext } from '../context';
 import { getClockState } from '../clock/service';
 import { findWorldByKey } from '../world/service';
+import { AreaFeed } from '../visibility/feed';
 import { markEveryoneAbsent, setPresence } from './presence';
 
 interface SocketData {
@@ -32,6 +34,8 @@ export async function attachRealtime(
   const io: RealtimeServer = new Server(app.server, {
     path: '/socket.io',
     serveClient: false,
+    // The picture of an area is large, and says the same things over and over.
+    perMessageDeflate: { threshold: 1024 },
   });
 
   io.use(async (socket, next) => {
@@ -64,6 +68,11 @@ export async function attachRealtime(
   const hosted = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
   if (hosted) await markEveryoneAbsent(ctx, hosted.id);
 
+  const feed = new AreaFeed(ctx, (error) =>
+    app.log.error({ err: error }, 'Players could not be told what changed'),
+  );
+  const stopFeed = ctx.live.onChanges((changes) => feed.changed(changes));
+
   io.on('connection', (socket) => {
     const { player, sessionId } = socket.data.auth;
     socket.on('disconnect', () => updatePresence(player.id));
@@ -73,7 +82,21 @@ export async function attachRealtime(
       await socket.join([socketRooms.player(player.id), sessionRoom(sessionId)]);
       updatePresence(player.id);
       const world = await findWorldByKey(ctx.db, ctx.config.WORLD_KEY);
-      if (world) await socket.join(socketRooms.world(world.id));
+      if (world && socket.connected) {
+        await socket.join(socketRooms.world(world.id));
+        const { watch, leave } = feed.join(world.id, player.id, {
+          update: (update) => socket.emit('area.changed', update),
+          claimsChanged: () => socket.emit('world.claims.changed', {}),
+        });
+        socket.on('disconnect', leave);
+        socket.on('area.watch', (request) => {
+          const parsed = areaRequestSchema.safeParse(request);
+          if (!parsed.success) return;
+          watch(parsed.data).catch((error: unknown) =>
+            app.log.error({ err: error, playerId: player.id }, 'Area could not be shown'),
+          );
+        });
+      }
       socket.emit('session.ready', {
         player,
         clock: world ? await getClockState(ctx, world.id) : null,
@@ -105,6 +128,7 @@ export async function attachRealtime(
     await io.close();
     await presence;
     unsubscribe();
+    stopFeed();
   });
 
   return io;

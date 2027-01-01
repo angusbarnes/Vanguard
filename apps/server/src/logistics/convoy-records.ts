@@ -30,7 +30,7 @@ import { recordOf, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
 import { byId, loadBuildings } from '../buildings/records';
 import type { GameContext } from '../context';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishChange, publishStocks, publishToPlayer } from '../realtime/publish';
 import { describeCargo } from './stock';
 
 /** Convoys in the database, and what the simulation does with them (spec 8.10). */
@@ -215,14 +215,14 @@ const columnsOf = (state: ConvoyState) => ({
 /** Stores the convoys that have changed, and tells everyone. */
 export async function storeConvoys(
   tx: Transaction,
-  { state, worldId, convoyRecords }: Military,
+  { state, convoyRecords }: Military,
 ): Promise<void> {
   for (const id of state.changedConvoys) {
     const convoy = state.convoys.get(id);
     const record = convoyRecords.get(id);
     if (!record) throw new Error(`Convoy ${id} is not loaded`);
     if (!convoy) {
-      await publishToWorld(tx, worldId, 'world.convoy.removed', { convoyId: id });
+      publishChange(tx, 'convoy', record);
       continue;
     }
     await remember(
@@ -230,7 +230,9 @@ export async function storeConvoys(
       convoys,
       tx.update(convoys).set(columnsOf(convoy)).where(eq(convoys.id, id)).returning(),
     );
-    await publishToWorld(tx, worldId, 'world.convoy.changed', toConvoy(record, convoy, null));
+    publishChange(tx, 'convoy', record);
+    // Room is kept at the destination for what is on its way.
+    if (convoy.destinationId) await publishStocks(tx, record.ownerPlayerId, [convoy.destinationId]);
   }
 }
 

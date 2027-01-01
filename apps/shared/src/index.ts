@@ -31,6 +31,7 @@ export * from './schemas/bank';
 export * from './schemas/settings';
 export * from './schemas/trades';
 export * from './schemas/world';
+export * from './schemas/area';
 
 // Types
 export * from './types/socket';

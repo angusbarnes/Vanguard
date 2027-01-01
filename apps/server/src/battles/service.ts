@@ -64,6 +64,20 @@ export async function listBattles(
   return toBattles(db, [...active, ...recent, ...own.filter((b) => !listed.has(b.id))], playerId);
 }
 
+/** Some battles, without those that do not exist. */
+export async function getBattles(
+  db: DbExecutor,
+  world: WorldRow,
+  playerId: string,
+  ids: readonly string[],
+): Promise<Battle[]> {
+  const rows = await db
+    .select()
+    .from(battles)
+    .where(and(eq(battles.worldId, world.id), inArray(battles.id, [...ids])));
+  return toBattles(db, rows, playerId);
+}
+
 export async function getBattle(
   db: DbExecutor,
   world: WorldRow,

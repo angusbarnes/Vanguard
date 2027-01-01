@@ -3,6 +3,8 @@ import {
   chunksQuerySchema,
   tileBoundsQuerySchema,
   tileCoordinateParamsSchema,
+  worldBuildingsQuerySchema,
+  type ClaimsResponse,
   type ClockTimeline,
   type PublicBuildingListResponse,
   type TileDetail,
@@ -15,6 +17,7 @@ import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import { listPublicBuildings } from '../buildings/service';
 import { getClockState, getClockTimeline } from '../clock/service';
+import { getClaims } from '../visibility/claims';
 import type { AppContext } from '../context';
 import {
   getChunk,
@@ -73,13 +76,18 @@ export async function worldRoutes(app: FastifyInstance, ctx: AppContext): Promis
 
   app.get('/api/world/buildings', async (request) => {
     requireAuth(request);
-    const query = parseInput(tileBoundsQuerySchema, request.query);
+    const { owner, ...area } = parseInput(worldBuildingsQuerySchema, request.query);
     const world = await getWorldByKey(db, config.WORLD_KEY);
+    const bounds = resolveBounds(world, area, Infinity);
     const body: PublicBuildingListResponse = {
-      // Unlike tiles, there are few enough to send them all.
-      buildings: await listPublicBuildings(ctx, world.id, resolveBounds(world, query, Infinity)),
+      buildings: await listPublicBuildings(ctx, world.id, bounds, owner),
     };
     return body;
+  });
+
+  app.get('/api/world/claims', async (request): Promise<ClaimsResponse> => {
+    requireAuth(request);
+    return getClaims(ctx, await getWorldByKey(db, config.WORLD_KEY));
   });
 
   app.get('/api/world/tiles/:x/:y', async (request) => {

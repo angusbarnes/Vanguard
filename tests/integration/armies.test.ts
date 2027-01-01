@@ -5,6 +5,7 @@ import { positionAt } from '@vanguard/game-engine';
 import type { Army, UnitHolder } from '@vanguard/shared';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
+import { armiesFor, openMap } from './helpers/area';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -80,8 +81,7 @@ const transfer = (from: UnitHolder, to: UnitHolder, infantry: number, p = alice)
 const move = (army: Army, x: number, y: number, p = alice) =>
   p.request('POST', `/api/armies/${army.id}/move`, { x, y });
 const stop = (army: Army) => alice.request('POST', `/api/armies/${army.id}/stop`);
-const list = async (p = alice): Promise<Army[]> =>
-  (await p.request('GET', '/api/armies')).json().armies;
+const list = (p = alice): Promise<Army[]> => armiesFor(t, p);
 const ref = (army: Army): UnitHolder => ({ type: 'army', id: army.id });
 const whereIs = (army: Army) =>
   positionAt(
@@ -292,15 +292,17 @@ describe('the name of an army', () => {
 
 describe('other players', () => {
   it('see where an army is and how large, but not what it is made of', async () => {
-    const world = vi.spyOn(publish, 'publishToWorld');
+    const map = await openMap(t, bob);
+    await map.lookEverywhere();
     const army = await mustCreate(barracks, 7);
     await move(army, 20.5, 5.5);
     const [seen] = await list(bob);
     expect(seen).toMatchObject({ size: 7, units: null, destination: { x: 20.5, y: 5.5 } });
-    expect(world).toHaveBeenCalled();
-    for (const [, , , payload] of world.mock.calls) {
-      expect(payload).toMatchObject({ units: null });
-    }
+    expect((await bob.request('GET', '/api/armies')).json().armies).toEqual([]);
+    const told = map.news().flatMap((n) => n.armies);
+    expect(told.length).toBeGreaterThan(1);
+    for (const a of told) expect(a).toMatchObject({ id: army.id, units: null, supplies: null });
+    map.close();
   });
 
   it('cannot give it orders or take its units', async () => {

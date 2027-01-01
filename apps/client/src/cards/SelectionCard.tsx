@@ -5,6 +5,7 @@ import { ArmyIcon } from '../components/links';
 import { AssetIcon } from '../components/Assets';
 import { useNow, usePlay } from '../state/play';
 import { useUi, type Selection } from '../state/ui';
+import { useKnownTile } from '../state/useWorld';
 import { useBattle } from '../state/useBattle';
 import { Group } from '../ui/controls';
 import { ArmyCard } from './ArmyCard';
@@ -16,6 +17,8 @@ import { TileCard } from './TileCard';
 /** The card of whatever is selected on the map. */
 export function SelectionCard({ selection }: { selection: NonNullable<Selection> }) {
   const { game } = usePlay();
+  // From far away the place itself has to be asked for.
+  useKnownTile('tile' in selection ? selection.tile : null);
   const battle = useBattle(game.battles, 'battleId' in selection ? selection.battleId : null);
   if ('armyId' in selection) {
     const army = game.armies.find((a) => a.id === selection.armyId);

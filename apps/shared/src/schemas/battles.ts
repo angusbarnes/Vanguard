@@ -77,6 +77,17 @@ export const battleDetailResponseSchema = z.object({
 
 export const battleIdParamsSchema = z.object({ id: z.string().uuid() });
 
+/** Most battles that GET /api/battles looks up by id at once. */
+export const MAX_BATTLE_IDS = 50;
+/** Query string for GET /api/battles: `ids=a,b` for some battles, or what the player may want to see. */
+export const battlesQuerySchema = z.object({
+  ids: z
+    .string()
+    .transform((s) => s.split(','))
+    .pipe(z.array(z.string().uuid()).min(1).max(MAX_BATTLE_IDS))
+    .optional(),
+});
+
 export const joinBattleRequestSchema = z.object({
   armyId: z.string().uuid(),
   side: battleSideSchema,

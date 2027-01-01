@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { isMoving, plunderCapacity, SUPPLY_RESOURCES } from '@vanguard/game-engine';
 import {
   MAX_ARMY_NAME_LENGTH,
@@ -10,10 +10,16 @@ import { AssetIcon } from '../components/Assets';
 import { ArmyIcon, ArmyLink, BuildingLink } from '../components/links';
 import { OwnedBy } from '../components/PlayerName';
 import { UnitSlots } from '../components/UnitSlots';
-import { formatTile, legOf, speedOf, tileOf } from '../game/armies';
+import { armyPosition, formatTile, legOf, speedOf, tileOf } from '../game/armies';
 import { assetName, definitions } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
-import { bombardmentChoices, effectsNow, gunReach, outOfFuel } from '../game/military';
+import {
+  bombardmentChoices,
+  effectsNow,
+  gunReach,
+  outOfFuel,
+  SEARCH_BEYOND_REACH,
+} from '../game/military';
 import { armyActivity } from '../game/orders';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -207,11 +213,18 @@ function Orders({ army, units }: { army: Army; units: AssetBalances }) {
 
 /** Opens the list of what its guns could fire at. */
 function Fire({ army, units }: { army: Army; units: AssetBalances }) {
-  const { game } = usePlay();
+  const { game, world } = usePlay();
   const now = useNow();
   const { busy, act } = useAct();
   const [open, setOpen] = useState(false);
   const reach = gunReach(units, effectsNow(game.research, now));
+  const from = tileOf(armyPosition(army, now));
+  // Its targets may be off the screen.
+  const range = open && reach !== null ? Math.ceil(reach + SEARCH_BEYOND_REACH) : null;
+  useEffect(
+    () => (range === null ? undefined : world.pin(from.x, from.y, range)),
+    [world, from.x, from.y, range],
+  );
   if (reach === null || army.battleId) return null;
   const choices = open ? bombardmentChoices(army, reach, now, game) : [];
   return (

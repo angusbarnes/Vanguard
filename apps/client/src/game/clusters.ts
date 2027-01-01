@@ -17,10 +17,35 @@ export interface BuildingCluster {
   damaged: boolean;
 }
 
-type Clustered = Pick<
-  MapBuilding,
-  'id' | 'x' | 'y' | 'ownerId' | 'own' | 'colour' | 'name' | 'radius' | 'health'
->;
+/** A building, or several that stand close together already. */
+export interface Clustered {
+  id: string;
+  /** In tiles. */
+  x: number;
+  y: number;
+  ownerId: string;
+  own: boolean;
+  /** As 0xRRGGBB. */
+  colour: number;
+  count: number;
+  isCapital: boolean;
+  /** Of the capital. */
+  name: string | null;
+  damaged: boolean;
+}
+
+export const asCluster = (b: MapBuilding): Clustered => ({
+  id: b.id,
+  x: b.x,
+  y: b.y,
+  ownerId: b.ownerId,
+  own: b.own,
+  colour: b.colour,
+  count: 1,
+  isCapital: b.radius !== null,
+  name: b.radius !== null ? b.name : null,
+  damaged: b.health < 1,
+});
 
 /**
  * Groups buildings: two of one player belong together if they are at most
@@ -64,18 +89,19 @@ export function clusterBuildings(
 
 function describe(members: readonly Clustered[]): BuildingCluster {
   const { ownerId, own, colour } = members[0]!;
-  const [capital] = members.filter((b) => b.radius !== null).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const [capital] = members.filter((b) => b.isCapital).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const count = members.reduce((sum, b) => sum + b.count, 0);
   const mean = (of: (b: Clustered) => number) =>
-    members.reduce((sum, b) => sum + of(b), 0) / members.length;
+    members.reduce((sum, b) => sum + of(b) * b.count, 0) / count;
   return {
     ownerId,
     own,
     colour,
-    count: members.length,
+    count,
     x: (capital?.x ?? mean((b) => b.x)) + 0.5,
     y: (capital?.y ?? mean((b) => b.y)) + 0.5,
     name: capital?.name ?? null,
     hasCapital: capital !== undefined,
-    damaged: members.some((b) => b.health < 1),
+    damaged: members.some((b) => b.damaged),
   };
 }

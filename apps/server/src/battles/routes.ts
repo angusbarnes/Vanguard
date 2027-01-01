@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   battleIdParamsSchema,
+  battlesQuerySchema,
   joinBattleRequestSchema,
   type ArmyResponse,
   type BattleDetailResponse,
@@ -11,7 +12,7 @@ import { joinBattle } from '../armies/orders';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
-import { getBattle, honorGrave, listBattles } from './service';
+import { getBattle, getBattles, honorGrave, listBattles } from './service';
 
 /** Battle routes (spec 20.7). Retreating is a move order: see the army routes. */
 export async function battleRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
@@ -19,7 +20,13 @@ export async function battleRoutes(app: FastifyInstance, ctx: AppContext): Promi
 
   app.get('/api/battles', async (request): Promise<BattleListResponse> => {
     const { player } = requireAuth(request);
-    return { battles: await listBattles(ctx.db, await currentWorld(), player.id) };
+    const { ids } = parseInput(battlesQuerySchema, request.query);
+    const world = await currentWorld();
+    return {
+      battles: ids
+        ? await getBattles(ctx.db, world, player.id, ids)
+        : await listBattles(ctx.db, world, player.id),
+    };
   });
 
   app.get('/api/battles/:id', async (request): Promise<BattleDetailResponse> => {

@@ -1,4 +1,5 @@
 import type {
+  ClaimsResponse,
   ClockTimeline,
   PublicBuildingListResponse,
   WorldChunksResponse,
@@ -24,6 +25,11 @@ export function fetchChunks(at: readonly { x: number; y: number }[]): Promise<Wo
   return apiRequest<WorldChunksResponse>('GET', `/api/world/chunks?at=${query}`);
 }
 
-export function fetchWorldBuildings(): Promise<PublicBuildingListResponse> {
-  return apiRequest<PublicBuildingListResponse>('GET', '/api/world/buildings');
+/** Everything that a player has built, as anybody may see it. */
+export function fetchBuildingsOf(playerId: string): Promise<PublicBuildingListResponse> {
+  return apiRequest<PublicBuildingListResponse>('GET', `/api/world/buildings?owner=${playerId}`);
+}
+
+export function fetchClaims(): Promise<ClaimsResponse> {
+  return apiRequest<ClaimsResponse>('GET', '/api/world/claims');
 }

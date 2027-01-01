@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Transaction } from '@vanguard/db';
 import { AppError } from '../api/errors';
 import type { GameContext } from '../context';
-import { transact } from '../realtime/live';
+import { collect } from '../realtime/live';
 import { attachMemory } from './memory';
 
 /**
@@ -76,18 +76,21 @@ export async function changeWorld<T>(ctx: Turn, work: (tx: Transaction) => Promi
   await memory.load(ctx.db);
   memory.begin();
   let finished = false;
+  let outcome;
   try {
-    const result = await transact(ctx, async (tx) => {
+    outcome = await collect(ctx, async (tx) => {
       attachMemory(tx, () => memory);
       const value = await work(tx);
       finished = true;
       return value;
     });
-    memory.settle();
-    return result;
   } catch (error) {
     if (!finished && error instanceof AppError) memory.undo();
     else memory.forget();
     throw error;
   }
+  memory.settle();
+  ctx.live.send(outcome.messages);
+  await ctx.live.sendChanges(outcome.changes);
+  return outcome.result;
 }

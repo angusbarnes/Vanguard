@@ -8,6 +8,7 @@ import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import { inTurn, readWorld } from '../../apps/server/src/world/queue';
+import { armiesFor } from './helpers/area';
 import {
   addPlayer,
   capitalAt,
@@ -78,8 +79,7 @@ const inside = async (id: string) => {
   const { inventoryAccountId } = await row(id);
   return readWorld(t.ctx, () => getBalances(t.ctx.db, inventoryAccountId));
 };
-const listArmies = async (player: TestPlayer): Promise<Army[]> =>
-  (await player.request('GET', '/api/armies')).json().armies;
+const listArmies = (player: TestPlayer): Promise<Army[]> => armiesFor(t, player);
 const ownArmies = async (player: TestPlayer) =>
   (await listArmies(player)).filter((a) => a.ownerId === player.id);
 const trades = async (player: TestPlayer): Promise<Trade[]> =>

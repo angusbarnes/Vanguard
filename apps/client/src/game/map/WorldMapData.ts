@@ -42,8 +42,12 @@ export class WorldMapData {
   private readonly requested = new Set<number>();
   /** Keys of the chunks that are on screen, and of those that a panel shows. */
   private onScreen: readonly number[] = [];
+  private far = false;
+  /** Everything in the two below. */
+  private needed: ReadonlySet<number> = new Set();
   private readonly pinned = new Map<object, readonly number[]>();
   private readonly listeners = new Set<() => void>();
+  private readonly lookListeners = new Set<() => void>();
   private changes = 0;
 
   constructor(
@@ -109,6 +113,7 @@ export class WorldMapData {
 
   /** What is on screen now, in tiles; null if it is too far away to show tiles. */
   look(area: TileBounds | null): void {
+    this.far = area === null;
     this.onScreen = area ? this.keysIn(area) : [];
     this.update();
   }
@@ -121,11 +126,28 @@ export class WorldMapData {
       this.keysIn({ x: x - range, y: y - range, width: 2 * range + 1, height: 2 * range + 1 }),
     );
     this.update();
-    return () => this.pinned.delete(pin);
+    return () => {
+      this.pinned.delete(pin);
+      this.update();
+    };
+  }
+
+  /** What the server should tell about: these chunks, and settlements if `far`. */
+  watched(): { chunks: ChunkPosition[]; far: boolean } {
+    const chunks = [...this.needed].sort((a, b) => a - b).map((key) => this.positionOf(key));
+    return { chunks, far: this.far };
+  }
+
+  /** Called whenever `watched` may be different. */
+  onLook(listener: () => void): () => void {
+    this.lookListeners.add(listener);
+    return () => this.lookListeners.delete(listener);
   }
 
   private update(): void {
     const needed = new Set([...[...this.pinned.values()].flat(), ...this.onScreen]);
+    this.needed = needed;
+    this.lookListeners.forEach((listener) => listener());
     for (const key of needed) {
       const chunk = this.chunks.get(key);
       if (!chunk) continue;

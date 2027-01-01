@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { CreateTradeRequest, OwnedBuilding, PlayerSummary } from '@vanguard/shared';
+import type {
+  CreateTradeRequest,
+  OwnedBuilding,
+  PlayerSummary,
+  PublicBuilding,
+} from '@vanguard/shared';
 import { fetchPlayers } from '../api/trades';
+import { fetchBuildingsOf } from '../api/world';
 import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon, GOODS_IDS, UNIT_IDS } from '../components/Assets';
 import { StoreSelect } from '../components/StoreSelect';
@@ -65,6 +71,7 @@ export function NewOfferTab() {
   const [firstFrom, setFirstFrom] = useState('');
   const [goodsFrom, setGoodsFrom] = useState('');
   const [goodsTo, setGoodsTo] = useState('');
+  const [theirBuildings, setTheirBuildings] = useState<readonly PublicBuilding[]>([]);
   const { busy, error, run } = useCommand();
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +82,17 @@ export function NewOfferTab() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!to) return;
+    let cancelled = false;
+    fetchBuildingsOf(to)
+      .then((r) => !cancelled && setTheirBuildings(r.buildings))
+      .catch(console.warn);
+    return () => {
+      cancelled = true;
+    };
+  }, [to]);
 
   const recipient = players.find((p) => p.id === to);
   const stores = storesOf(game.balances, game.ownBuildings);
@@ -98,9 +116,7 @@ export function NewOfferTab() {
   const theirs: Choice = {
     goods: { ...anything(GOODS_IDS), [COINS]: MOST_COINS_TO_ASK },
     units: anything(UNIT_IDS),
-    buildings: recipient
-      ? game.worldBuildings.filter((b) => b.ownerId === recipient.id && b.status === 'active')
-      : [],
+    buildings: theirBuildings.filter((b) => b.ownerId === to && b.status === 'active'),
     trophies: [],
   };
   const asksUnits = Object.keys(ask.units).length > 0;

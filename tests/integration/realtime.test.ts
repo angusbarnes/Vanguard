@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
-import type { SessionReadyPayload } from '@vanguard/shared';
+import type { AreaUpdate, SessionReadyPayload } from '@vanguard/shared';
 import {
   loadAbsences,
   markEveryoneAbsent,
@@ -138,16 +138,24 @@ describe('game events', () => {
 
     await alice.mustBuild(capitalAt(5, 3));
     await alice.mustBuild(mineAt(2, 0));
-    const completed = new Promise((resolve) => bobSocket.once('world.building.completed', resolve));
     t.clock.advanceHours(2);
     await runWorker(t, worldId);
-    expect(await completed).toMatchObject({ buildingType: 'mine', status: 'active' });
 
     const seen = (who: string) => log[who]?.filter((e) => e !== 'session.ready');
-    expect(seen('bob')).toEqual([
-      'world.building.created',
-      'world.building.created',
-      'world.building.completed',
+    await vi.waitFor(() => expect(seen('alice')).toContain('player.notification'));
+    // Bob does not look at the map, but where others have a capital he cannot build.
+    expect(new Set(seen('bob'))).toEqual(new Set(['world.claims.changed']));
+    const told = new Promise<AreaUpdate>((resolve) => bobSocket.once('area.changed', resolve));
+    bobSocket.emit('area.watch', {
+      chunks: [{ x: -1, y: 0 }],
+      far: false,
+      follow: [],
+      fresh: true,
+    });
+    bobSocket.emit('area.watch', { chunks: [{ x: 0, y: 0 }], far: false, follow: [], fresh: true });
+    expect((await told).buildings.map((b) => [b.buildingType, b.status]).sort()).toEqual([
+      ['capital', 'active'],
+      ['mine', 'active'],
     ]);
     expect(seen('alice')).toContain('player.assets.changed');
     expect(seen('alice')).toContain('player.notification');

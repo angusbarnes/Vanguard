@@ -10,7 +10,8 @@ import type { GameState } from './useGame';
 
 /** Tells the map what there is to draw, whenever it changes. */
 export function useMapView(bridge: GameBridge, game: GameState, playerId: string): void {
-  const { worldBuildings, ownBuildings, armies, convoys, battles, clock, isHonored } = game;
+  const { worldBuildings, settlements, ownBuildings, armies, convoys, battles, clock, isHonored } =
+    game;
 
   useEffect(() => {
     const own = new Map(ownBuildings.map((b) => [b.id, b]));
@@ -55,6 +56,26 @@ export function useMapView(bridge: GameBridge, game: GameState, playerId: string
       }),
     );
   }, [bridge, worldBuildings, ownBuildings, playerId]);
+
+  useEffect(() => {
+    bridge.emit(
+      'view.settlements',
+      settlements.flatMap((block) =>
+        block.parts.map((p) => ({
+          id: `${p.ownerId}/${block.x},${block.y}`,
+          x: p.x,
+          y: p.y,
+          ownerId: p.ownerId,
+          own: false,
+          colour: playerColour(p.colour),
+          count: p.count,
+          isCapital: p.capital !== undefined,
+          name: p.capital?.name ?? null,
+          damaged: p.damaged === true,
+        })),
+      ),
+    );
+  }, [bridge, settlements]);
 
   useEffect(() => {
     if (clock) bridge.emit('view.clock', clock);

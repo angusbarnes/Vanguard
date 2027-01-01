@@ -8,8 +8,8 @@ import {
 } from '@vanguard/game-engine';
 import { remember } from '../world/memory';
 import type { GameContext } from '../context';
-import { publishToWorld } from '../realtime/publish';
-import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records';
+import { publishChange } from '../realtime/publish';
+import { loadBuildings, type BuildingRecord } from './records';
 
 /**
  * The building projects of a player (spec 7.4). Their times are kept with the
@@ -122,10 +122,6 @@ export async function reassignBuilders(
         .where(eq(buildings.id, building.id))
         .returning(),
     );
-    const [changed] = await loadBuildings(tx, { id: building.id });
-    if (changed) {
-      const view = toPublicBuilding(changed, at);
-      await publishToWorld(tx, owner.worldId, 'world.building.changed', view);
-    }
+    publishChange(tx, 'building', building);
   }
 }

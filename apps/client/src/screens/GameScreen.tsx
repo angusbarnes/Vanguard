@@ -15,6 +15,7 @@ import { Overview } from '../hud/Overview';
 import { useAuth } from '../state/auth';
 import { PlayProvider, type Play } from '../state/play';
 import { UiProvider, useUiState, type Ui } from '../state/ui';
+import { useArea } from '../state/useArea';
 import { useGame, type GameState } from '../state/useGame';
 import { useInsets } from '../state/useInsets';
 import { useMapView } from '../state/useMapView';
@@ -87,6 +88,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
   const { section, selection, mode, dialog, compact } = ui;
   const root = useRef<HTMLDivElement>(null);
   useMapView(bridge, game, playerId);
+  useArea(world, game.watch, ui);
   useInsets(root, bridge, JSON.stringify([section, selection, !!mode, compact]));
   useMapEvents(bridge, ui.onMapSelected);
   useStartingView(bridge, game, mode?.kind === 'place');

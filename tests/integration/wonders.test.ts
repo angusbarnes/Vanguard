@@ -8,6 +8,7 @@ import { createUniqueAsset, postTransaction } from '../../apps/server/src/assets
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
 import { inTurn } from '../../apps/server/src/world/queue';
+import { armiesFor } from './helpers/area';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -290,7 +291,7 @@ describe('at war', () => {
     const army = await deploy(alice, hers, { infantry: 60, armoured_car: 10 });
     await order(alice, army, 'pursue', { targetArmyId: enemy.id });
     await pass(40, 0.5);
-    const armies: Army[] = (await alice.request('GET', '/api/armies')).json().armies;
+    const armies = await armiesFor(t, alice);
     expect(armies.map((a) => a.id)).toEqual([enemy.id]);
     // A quarter, and 15 percent more with antibiotics.
     expect((await find(alice, hospital)).contents).toEqual({ infantry: 24 });

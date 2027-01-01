@@ -52,7 +52,7 @@ export interface BombardmentChoice {
 }
 
 /** How much farther than its guns reach an army offers to march to a target. */
-const SEARCH_BEYOND_REACH = 10;
+export const SEARCH_BEYOND_REACH = 10;
 
 /** What the guns of an army could be sent against, nearest first. */
 export function bombardmentChoices(

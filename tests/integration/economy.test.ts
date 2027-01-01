@@ -540,6 +540,8 @@ describe('shared view of the world', () => {
       expect.objectContaining({ id: building.id, ownerName: 'Alice', x: 2, y: 0 }),
     ]);
     expect(await list(bob, '?x=10&y=10&width=5&height=5')).toEqual([]);
+    expect(await list(bob, `?owner=${alice.id}`)).toHaveLength(1);
+    expect(await list(bob, `?owner=${bob.id}`)).toEqual([]);
     expect((await bob.request('GET', '/api/world/tiles/2/0')).json().building.id).toBe(building.id);
     expect((await bob.request('GET', '/api/world/tiles/9/9')).json().building).toBeNull();
   });

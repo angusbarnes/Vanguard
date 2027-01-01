@@ -35,17 +35,11 @@ import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishChange, publishToPlayer, publishToWorld } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
 import { housesBuilders, planProject, reassignBuilders } from './projects';
-import {
-  loadBuildings,
-  loadOwnedBuildings,
-  statusAt,
-  toPublicBuilding,
-  type BuildingRecord,
-} from './records';
+import { loadBuildings, loadOwnedBuildings, statusAt, type BuildingRecord } from './records';
 
 /**
  * Orders construction (spec 6.5, 7). It starts at once if a builder is free, and
@@ -139,7 +133,7 @@ export async function constructBuilding(
       const [record] = await loadBuildings(tx, { id: buildingId });
       if (!record) throw new Error('New building could not be read back');
       const balances = await getBalances(tx, playerAccountId);
-      await publishToWorld(tx, world.id, 'world.building.created', toPublicBuilding(record, now));
+      publishChange(tx, 'building', record);
       await announceWonder(tx, definition, record, 'has begun to build');
       await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
       const [building] = await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now);
@@ -347,12 +341,7 @@ export async function finishConstruction(
       .returning(),
   );
   const finished = { ...building, ...change };
-  await publishToWorld(
-    tx,
-    building.worldId,
-    'world.building.completed',
-    toPublicBuilding(finished, building.constructionCompletesAt.getTime()),
-  );
+  publishChange(tx, 'building', finished);
   await publishToPlayer(tx, building.ownerPlayerId, 'player.notification', {
     message: `${buildingName(ctx, building)} at (${building.tileX}, ${building.tileY}) is complete.`,
   });

@@ -4,14 +4,14 @@ import { remember } from '../world/memory';
 import { findPlayerAccountId, openBankAccount } from '../assets/accounts';
 import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishChange, publishToPlayer } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { hasIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
 import { closeSurroundings } from './surroundings';
-import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records';
+import { loadBuildings, type BuildingRecord } from './records';
 
 /**
  * Gives a building another owner (spec 10.4). The ledger moves the building's
@@ -93,11 +93,7 @@ export async function changeOwner(
     await openBankAccount(tx, worldId, toPlayerId, id);
   }
 
-  const [changed] = await loadBuildings(tx, { id });
-  if (changed) {
-    const view = toPublicBuilding(changed, now);
-    await publishToWorld(tx, worldId, 'world.building.changed', view);
-  }
+  publishChange(tx, 'building', { ...building, ownerPlayerId: toPlayerId });
   for (const playerId of [fromPlayerId, toPlayerId]) {
     await publishToPlayer(tx, playerId, 'player.building.changed', { buildingId: id });
     // Houses, and so builders, may have changed hands.

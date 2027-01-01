@@ -36,6 +36,11 @@ export const tileBoundsQuerySchema = z.object({
   height: z.coerce.number().int().positive().optional(),
 });
 
+/** Query string for GET /api/world/buildings: an area, or what one player has. */
+export const worldBuildingsQuerySchema = tileBoundsQuerySchema.extend({
+  owner: z.string().uuid().optional(),
+});
+
 export const depositSchema = z.object({
   resourceId: z.string(),
   abundanceGradeId: z.string(),

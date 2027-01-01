@@ -46,7 +46,13 @@ export async function loadArmies(
 export const foreignArmyName = (army: Pick<ArmyRecord, 'name' | 'ownerName'>) =>
   `${army.ownerName}'s ${army.name.replace(/^the (?=.)/i, '')}`;
 
-export const legOf = (army: ArmyRow): MovementLeg => ({
+type Travelling = Pick<
+  ArmyRow,
+  'startX' | 'startY' | 'destinationX' | 'destinationY' | 'departureAt' | 'arrivalAt'
+>;
+
+/** Of an army, or of a convoy. */
+export const legOf = (army: Travelling): MovementLeg => ({
   start: { x: army.startX, y: army.startY },
   destination: { x: army.destinationX, y: army.destinationY },
   departureAt: army.departureAt.getTime(),

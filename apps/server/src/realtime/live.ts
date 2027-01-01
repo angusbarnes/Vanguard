@@ -18,9 +18,20 @@ export interface RealtimeMessage<
   payload: Parameters<ServerToClientEvents[E]>[0];
 }
 
+/** Something on the map is different, new or gone. Who is told, and what, is decided by `visibility/feed.ts`. */
+export interface WorldChange {
+  worldId: string;
+  kind: 'building' | 'army' | 'convoy' | 'battle';
+  id: string;
+  /** Null for a battle. */
+  ownerId: string | null;
+}
+
 type Listener = (message: RealtimeMessage) => void;
+type ChangeListener = (changes: readonly WorldChange[]) => Promise<void>;
 
 export class LiveChannel {
+  private readonly changeListeners = new Set<ChangeListener>();
   private readonly listeners = new Set<Listener>();
 
   /** Returns a function that ends it. */
@@ -29,21 +40,58 @@ export class LiveChannel {
     return () => this.listeners.delete(listener);
   }
 
+  /** Called inside the turn, which waits for it. It must not throw. */
+  onChanges(listener: ChangeListener): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  async sendChanges(changes: readonly WorldChange[]): Promise<void> {
+    if (changes.length === 0) return;
+    for (const listener of this.changeListeners) await listener(changes);
+  }
+
   send(messages: readonly RealtimeMessage[]): void {
     for (const message of messages) for (const listener of this.listeners) listener(message);
   }
 }
 
 /** What each open transaction has published so far. */
-const waiting = new WeakMap<DbExecutor, RealtimeMessage[]>();
+interface Outbox {
+  messages: RealtimeMessage[];
+  changes: WorldChange[];
+}
+const waiting = new WeakMap<DbExecutor, Outbox>();
+
+function outboxOf(tx: DbExecutor, what: string): Outbox {
+  const outbox = waiting.get(tx);
+  if (!outbox)
+    throw new Error(`"${what}" was published outside \`transact\`: nobody would hear it`);
+  return outbox;
+}
 
 /** Keeps a message until the transaction commits. */
 export function announce(tx: DbExecutor, message: RealtimeMessage): void {
-  const messages = waiting.get(tx);
-  if (!messages) {
-    throw new Error(`"${message.event}" was published outside \`transact\`: nobody would hear it`);
-  }
-  messages.push(message);
+  outboxOf(tx, message.event).messages.push(message);
+}
+
+/** Tells whoever can see it that something on the map has changed, once the transaction commits. */
+export function announceChange(tx: DbExecutor, change: WorldChange): void {
+  const { changes } = outboxOf(tx, change.kind);
+  if (!changes.some((c) => c.id === change.id)) changes.push(change);
+}
+
+/** Runs a transaction and returns what it has published, for the caller to send. */
+export async function collect<T>(
+  ctx: Pick<GameContext, 'db'>,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<Outbox & { result: T }> {
+  const outbox: Outbox = { messages: [], changes: [] };
+  const result = await ctx.db.transaction((tx) => {
+    waiting.set(tx, outbox);
+    return work(tx);
+  });
+  return { ...outbox, result };
 }
 
 /**
@@ -57,11 +105,7 @@ export async function transact<T>(
   ctx: Pick<GameContext, 'db' | 'live'>,
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
-  const messages: RealtimeMessage[] = [];
-  const result = await ctx.db.transaction((tx) => {
-    waiting.set(tx, messages);
-    return work(tx);
-  });
+  const { result, messages } = await collect(ctx, work);
   ctx.live.send(messages);
   return result;
 }

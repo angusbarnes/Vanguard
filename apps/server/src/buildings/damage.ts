@@ -29,7 +29,7 @@ import type { Military } from '../battles/military';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishChange, publishToPlayer } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
@@ -40,7 +40,6 @@ import {
   loadBuildings,
   loadCurrentJobs,
   loadOwnedBuildings,
-  toPublicBuilding,
   workedAt,
   type BuildingRecord,
 } from './records';
@@ -74,12 +73,7 @@ export async function damageBuilding(
         .returning(),
     );
   });
-  await publishToWorld(
-    tx,
-    building.worldId,
-    'world.building.changed',
-    toPublicBuilding({ ...building, health, damagedAt }, at),
-  );
+  publishChange(tx, 'building', building);
   if (hit.repairCompletesAt || (hit.damagedAt === null && housesBuilders(ctx, hit))) {
     await reassignBuilders(
       ctx,
@@ -168,12 +162,7 @@ export async function repairBuilding(
     );
 
     const balances = await getBalances(tx, playerAccountId);
-    await publishToWorld(
-      tx,
-      world.id,
-      'world.building.changed',
-      toPublicBuilding({ ...building, ...change }, now),
-    );
+    publishChange(tx, 'building', building);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
     return {
       buildings: await loadOwnedBuildings(ctx, tx, world.id, { id: buildingId }, now),
@@ -254,12 +243,7 @@ async function finishRepair(
     await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, now);
   }
 
-  await publishToWorld(
-    tx,
-    worldId,
-    'world.building.changed',
-    toPublicBuilding({ ...building, ...change }, now),
-  );
+  publishChange(tx, 'building', building);
   await publishToPlayer(tx, ownerPlayerId, 'player.notification', {
     message: `${placeName(ctx, building)} is repaired.`,
   });

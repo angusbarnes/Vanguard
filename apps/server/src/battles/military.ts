@@ -47,7 +47,6 @@ import {
   loadArmies,
   suppliesIn,
   targetOf,
-  toArmy,
   withHoldings,
   type ArmyRecord,
   type Holdings,
@@ -63,7 +62,7 @@ import {
   storeConvoys,
   type ConvoyRecord,
 } from '../logistics/convoy-records';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishBattle, publishChange, publishToPlayer } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
 import { recordFire } from './fire';
 import { newBattleSeed } from './seeds';
@@ -493,12 +492,12 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
           .returning(),
       );
     }
-    await publishToWorld(tx, worldId, 'world.battle.changed', { battleId: id });
+    publishBattle(tx, worldId, id);
   }
 }
 
 async function storeArmies(tx: Transaction, military: Military): Promise<void> {
-  const { state, worldId } = military;
+  const { state } = military;
   for (const id of state.changedArmies) {
     const army = state.armies.get(id);
     const record = recordOf(military, id);
@@ -512,7 +511,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
           .where(eq(armies.id, id))
           .returning(),
       );
-      await publishToWorld(tx, worldId, 'world.army.removed', { armyId: id });
+      publishChange(tx, 'army', record);
       continue;
     }
     const columns = {
@@ -537,8 +536,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
     };
     await remember(tx, armies, tx.update(armies).set(columns).where(eq(armies.id, id)).returning());
     Object.assign(record, columns);
-    const holdings = { units: army.units, supplies: army.supplies };
-    await publishToWorld(tx, worldId, 'world.army.changed', toArmy(record, holdings, null));
+    publishChange(tx, 'army', record);
   }
 }
 

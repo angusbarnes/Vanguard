@@ -13,7 +13,7 @@ import { postTransaction, retireUniqueAsset } from '../assets/ledger';
 import { closeBankAccounts, raidBank } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { loadTrophiesIn } from '../logistics/convoy-records';
-import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { publishChange, publishToPlayer } from '../realtime/publish';
 import { voidOffersFor } from '../trade/escrow';
 import { buildingName } from './construction';
 import { cancelRepair, changingWork } from './damage';
@@ -140,7 +140,7 @@ export async function destroyBuilding(
 
   await reassignBuilders(ctx, tx, { worldId, playerId: ownerPlayerId }, by.at);
 
-  await publishToWorld(tx, worldId, 'world.building.removed', { buildingId: building.id });
+  publishChange(tx, 'building', building);
   await publishToPlayer(tx, ownerPlayerId, 'player.building.changed', { buildingId: building.id });
   if (stolen) {
     const count = `${trophies.length} ${trophies.length === 1 ? 'trophy' : 'trophies'}`;

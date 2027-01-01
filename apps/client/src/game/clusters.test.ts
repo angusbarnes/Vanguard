@@ -9,8 +9,9 @@ const at = (x: number, y: number, more: object = {}) => ({
   own: true,
   colour: 1,
   name: null,
-  radius: null,
-  health: 1,
+  count: 1,
+  isCapital: false,
+  damaged: false,
   ...more,
 });
 const counts = (buildings: ReturnType<typeof at>[], reach: number) =>
@@ -35,7 +36,7 @@ describe('groups of buildings', () => {
 
   it('stands at the capital and has its name', () => {
     const [cluster] = clusterBuildings(
-      [at(0, 0), at(4, 0, { radius: 6, name: 'Rome' }), at(5, 1, { health: 0.5 })],
+      [at(0, 0), at(4, 0, { isCapital: true, name: 'Rome' }), at(5, 1, { damaged: true })],
       5,
     );
     expect(cluster).toMatchObject({

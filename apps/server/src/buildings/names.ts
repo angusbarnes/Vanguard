@@ -5,7 +5,7 @@ import { remember } from '../world/memory';
 import { AppError } from '../api/errors';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
-import { publishToWorld } from '../realtime/publish';
+import { publishChange } from '../realtime/publish';
 import { loadBuildings, toPublicBuilding } from './records';
 
 /**
@@ -40,8 +40,7 @@ export async function nameBuilding(
       buildings,
       tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
     );
-    const named = toPublicBuilding({ ...building, ...change }, now);
-    await publishToWorld(tx, world.id, 'world.building.changed', named);
-    return named;
+    publishChange(tx, 'building', building);
+    return toPublicBuilding({ ...building, ...change }, now);
   });
 }

@@ -3,6 +3,7 @@ import { productionProfile } from '@vanguard/game-engine';
 import type { Army, AssetBalances, BattleSide, BuildingDefinition } from '@vanguard/shared';
 import { AmountList, AssetIcon } from '../components/Assets';
 import { reachOf } from '../game/abilities';
+import { tileOf } from '../game/armies';
 import type { GameBridge, MapTarget, Pointing, TileCoordinate } from '../game/bridge';
 import { sideName } from '../game/battles';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
@@ -100,6 +101,8 @@ function OrderBanner({
   const [aim, setAim] = useState<MapTarget | null>(null);
   useEffect(() => bridge.on('order.aimed', setAim), [bridge]);
 
+  // Chosen from far away, what stands there is not known yet.
+  useKnownTile(target && tileOf(target));
   const at = target ?? aim;
   const order = at && orderFor(army, at, game);
   const preview = at && order && previewOrder(army, units, at, order, now, game.research);
@@ -173,10 +176,10 @@ function PlaceBanner({
   const { setMode, showTile, compact } = useUi();
   const now = useNow();
   const { busy, act } = useAct();
-  const { worldBuildings, ownBuildings } = game;
+  const { worldBuildings, claims, ownBuildings } = game;
   const situation = useMemo(
-    () => ({ world, worldBuildings, ownBuildings, playerId }),
-    [world, worldBuildings, ownBuildings, playerId],
+    () => ({ world, worldBuildings, claims, ownBuildings, playerId }),
+    [world, worldBuildings, claims, ownBuildings, playerId],
   );
   const survey = useMemo(() => new PlacementSurvey(definition, situation), [definition, situation]);
   const mapVersion = useMapVersion();

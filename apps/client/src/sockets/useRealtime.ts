@@ -1,6 +1,11 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import type { ClientToServerEvents, RealtimeEvent, ServerToClientEvents } from '@vanguard/shared';
+import type {
+  AreaRequest,
+  ClientToServerEvents,
+  RealtimeEvent,
+  ServerToClientEvents,
+} from '@vanguard/shared';
 
 type RealtimeSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
@@ -17,13 +22,19 @@ export interface RealtimeHandlers {
  * status. The server authenticates the connection from the session cookie.
  * Sockets carry notifications and state changes, never authoritative decisions.
  */
-export function useRealtime(handlers: RealtimeHandlers): ConnectionStatus {
+export function useRealtime(handlers: RealtimeHandlers): {
+  status: ConnectionStatus;
+  /** Does nothing while there is no connection. */
+  watchArea: (request: AreaRequest) => void;
+} {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const onUnauthenticated = useEffectEvent(handlers.onUnauthenticated);
   const onEvent = useEffectEvent(handlers.onEvent);
+  const connection = useRef<RealtimeSocket | null>(null);
 
   useEffect(() => {
     const socket: RealtimeSocket = io({ path: '/socket.io', withCredentials: true });
+    connection.current = socket;
 
     socket.on('session.ready', () => setStatus('connected'));
     socket.onAny((event: string, payload: unknown) =>
@@ -46,5 +57,8 @@ export function useRealtime(handlers: RealtimeHandlers): ConnectionStatus {
     };
   }, []);
 
-  return status;
+  const watchArea = useCallback((request: AreaRequest) => {
+    if (connection.current?.connected) connection.current.emit('area.watch', request);
+  }, []);
+  return { status, watchArea };
 }

@@ -12,6 +12,7 @@ import { foreignArmyName } from '../../apps/server/src/armies/records';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as publish from '../../apps/server/src/realtime/publish';
+import { armiesFor } from './helpers/area';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -104,7 +105,7 @@ const listBattles = async (p = alice): Promise<Battle[]> =>
 const detail = async (battle: Battle, p = alice): Promise<BattleDetailResponse> =>
   (await p.request('GET', `/api/battles/${battle.id}`)).json();
 const find = async (army: Army, p = alice): Promise<Army | undefined> =>
-  ((await p.request('GET', '/api/armies')).json().armies as Army[]).find((a) => a.id === army.id);
+  (await armiesFor(t, p)).find((a) => a.id === army.id);
 const inBattle = (battle: Battle, army: Army) => battle.armies.find((a) => a.armyId === army.id);
 
 /** Alice marches on Bob, who stands at his barracks, until they meet. */

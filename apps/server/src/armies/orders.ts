@@ -31,12 +31,11 @@ import { commandWorld } from '../world/commands';
 import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
 import { memoryOf } from '../world/memory';
-import { observerOf } from '../visibility/knowledge';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { getGameTime } from '../clock/service';
 import { knownCompletions, loadResearch } from '../research/service';
-import { legOf, loadArmies, toArmy, withHoldings } from './records';
+import { loadArmies, toArmy, withHoldings } from './records';
 
 /**
  * Army queries and orders (spec 12.4, 12.6, 15). An order stores one straight
@@ -47,14 +46,16 @@ import { legOf, loadArmies, toArmy, withHoldings } from './records';
 /** Shorter journeys than this (in tiles) are not worth an order. */
 const MIN_DISTANCE = 0.01;
 
-/** Every army in the world. Composition and supplies are included for the player's own only. */
+/** The player's own armies. Those of others are shown by the area that a client looks at (spec 21.1). */
 export async function listArmies(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
 ): Promise<Army[]> {
   return readWorld(ctx, async () => {
-    const records = await loadArmies(ctx.db, { worldId: world.id });
+    const records = (await loadArmies(ctx.db, { worldId: world.id })).filter(
+      (a) => a.ownerPlayerId === playerId,
+    );
     const research = await loadResearch(ctx.definitions, ctx.db, world.id, [playerId]);
     const now = await getGameTime(ctx, ctx.db, world.id);
     const view = {
@@ -62,13 +63,8 @@ export async function listArmies(
       research: knownCompletions(research.get(playerId)),
       now,
     };
-    const observer = await observerOf(ctx.definitions, ctx.db, {
-      worldId: world.id,
-      playerId,
-      now,
-    });
     return (await withHoldings(ctx.definitions, ctx.db, records)).map(({ army, ...holdings }) =>
-      toArmy(army, holdings, observer.army(army, legOf(army)) === 'everything' ? view : null),
+      toArmy(army, holdings, view),
     );
   });
 }

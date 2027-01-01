@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import {
   AUTOMATIC,
+  type AreaRequest,
+  type AreaUpdate,
   type CatchUpState,
+  type ClaimsResponse,
   type GoodsSource,
   type AcceptTradeRequest,
   type Army,
@@ -30,6 +33,7 @@ import {
   type RealtimeEvent,
   type ResearchResponse,
   type SendConvoyRequest,
+  type SettlementBlock,
   type SetLogisticsRequest,
   type StartJobRequest,
   type Trade,
@@ -42,14 +46,16 @@ import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
 import * as logisticsApi from '../api/logistics';
 import * as tradeApi from '../api/trades';
-import { fetchTimeline } from '../api/world';
+import { fetchClaims, fetchTimeline } from '../api/world';
 import { attackersOf } from '../game/activity';
 import { COINS, spendable } from '../game/bank';
 import { buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn, payingStore, storesOf } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
-import { useOwnBuildings, useWorldBuildings } from './ownBuildings';
+import { applyUpdate, NOTHING_AROUND, type Surroundings } from '../game/surroundings';
+import { useOwnBuildings } from './ownBuildings';
+import { useBattles } from './useBattles';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
 import { usePinnedResources, type PinnedResources } from './usePinnedResources';
 
@@ -92,15 +98,27 @@ export interface GameState {
    * store that is chosen, or in all of them, and the coins that can be spent.
    */
   purse: AssetBalances;
-  /** Every building in the world, as any player sees it. */
+  /**
+   * The player's own buildings, and those of others in the area on screen
+   * (spec 21.1), as anybody sees them.
+   */
   worldBuildings: readonly PublicBuilding[];
+  /** Settlements of others, for looking from far away. */
+  settlements: readonly SettlementBlock[];
+  /** What everybody knows about the whole world, for placing buildings. */
+  claims: ClaimsResponse;
+  /** Says which area is on screen. */
+  watch: (area: Omit<AreaRequest, 'fresh'>) => void;
   ownBuildings: readonly OwnedBuilding[];
   freeConstructions: readonly string[];
   /** Null until loaded. */
   research: ResearchResponse | null;
-  /** Every army in the world; `units` is set for the player's own only. */
+  /**
+   * The player's own, for which `units` is set, and those of others on screen or
+   * on their way to the player's buildings.
+   */
   armies: readonly Army[];
-  /** Every convoy on its way; what it carries is known for the player's own only. */
+  /** The player's own, and those of others on screen without what they carry. */
   convoys: readonly Convoy[];
   /** What the player's radio towers know about others. */
   intelligence: IntelligenceResponse;
@@ -166,29 +184,11 @@ export interface GameState {
   joinBattle: (battleId: string, request: JoinBattleRequest) => Promise<void>;
 }
 
+const NO_CLAIMS: ClaimsResponse = { capitals: [], standing: {} };
 const TOAST_MS = 5_000;
 /** Armies and convoys come and go within reach of a radio tower without any event. */
 const LISTEN_EVERY_MS = 10_000;
 const NOTHING_HEARD: IntelligenceResponse = { armies: {}, garrisons: {}, convoys: {} };
-
-const withPrivateOf = (army: Army, known: Army | undefined): Army =>
-  known?.units
-    ? {
-        ...army,
-        units: known.units,
-        stance: known.stance,
-        wounds: known.wounds,
-        supplies: known.supplies,
-        bombarding: known.bombarding,
-        dugInAt: known.dugInAt,
-        pursuingArmyId: known.pursuingArmyId,
-        joiningBattleId: known.joiningBattleId,
-        safeConductFrom: known.safeConductFrom,
-        raidingConvoyId: known.raidingConvoyId,
-        raiding: known.raiding,
-        target: known.target,
-      }
-    : army;
 
 /** Anchors the server's clock reading to this browser's monotonic timer (spec 5.3). */
 const toLocalClock = (state: ClockState): GameClock => ({
@@ -237,14 +237,16 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [goodsFrom, setGoodsFrom] = useState<GoodsSource>(AUTOMATIC);
   const [bank, setBank] = useState<BankResponse | null>(null);
   const { own, refreshOwn, refreshSome } = useOwnBuildings();
-  const { worldBuildings, refreshWorld, changeWorld } = useWorldBuildings();
+  const [around, setAround] = useState<Surroundings>(NOTHING_AROUND);
+  const [claims, setClaims] = useState<ClaimsResponse>(NO_CLAIMS);
+  const area = useRef<Omit<AreaRequest, 'fresh'> | null>(null);
   const [research, setResearch] = useState<ResearchResponse | null>(null);
-  const [armies, setArmies] = useState<readonly Army[]>([]);
-  const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
+  const [ownArmies, setOwnArmies] = useState<readonly Army[]>([]);
+  const [ownConvoys, setOwnConvoys] = useState<readonly Convoy[]>([]);
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
   const [market, setMarket] = useState<MarketResponse['listings']>([]);
   const [marketSteps, setMarketSteps] = useState(0);
-  const [battles, setBattles] = useState<readonly Battle[]>([]);
+  const { battles, refreshBattles, refreshSomeBattles } = useBattles();
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
@@ -260,9 +262,23 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestConvoys = useLatest();
   const latestHeard = useLatest();
   const latestMarket = useLatest();
-  const latestBattles = useLatest();
+  const latestClaims = useLatest();
   const latestTrophies = useLatest();
   const latestTrades = useLatest();
+
+  const worldBuildings = useMemo(() => {
+    const mine = new Set(own.buildings.map((b) => b.id));
+    return [...own.buildings, ...[...around.buildings.values()].filter((b) => !mine.has(b.id))];
+  }, [own.buildings, around.buildings]);
+  const armies = useMemo(
+    () => [...ownArmies, ...around.armies.values()],
+    [ownArmies, around.armies],
+  );
+  const convoys = useMemo(
+    () => [...ownConvoys, ...around.convoys.values()],
+    [ownConvoys, around.convoys],
+  );
+  const settlements = useMemo(() => [...around.settlements.values()], [around.settlements]);
 
   const dismissToast = useCallback(
     (id: number) => setToasts((all) => all.filter((t) => t.id !== id)),
@@ -323,13 +339,13 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const refreshArmies = useCallback(
-    () => latestArmies(armyApi.fetchArmies, (r) => setArmies(r.armies)).catch(console.warn),
+    () => latestArmies(armyApi.fetchArmies, (r) => setOwnArmies(r.armies)).catch(console.warn),
     [latestArmies],
   );
 
   const refreshConvoys = useCallback(
     () =>
-      latestConvoys(logisticsApi.fetchConvoys, (r) => setConvoys(r.convoys)).catch(console.warn),
+      latestConvoys(logisticsApi.fetchConvoys, (r) => setOwnConvoys(r.convoys)).catch(console.warn),
     [latestConvoys],
   );
 
@@ -338,9 +354,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestMarket],
   );
 
-  const refreshBattles = useCallback(
-    () => latestBattles(battleApi.fetchBattles, (r) => setBattles(r.battles)).catch(console.warn),
-    [latestBattles],
+  const refreshClaims = useCallback(
+    () => latestClaims(fetchClaims, setClaims).catch(console.warn),
+    [latestClaims],
   );
 
   const refreshTrophies = useCallback(
@@ -367,7 +383,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     const timer = setInterval(listen, LISTEN_EVERY_MS);
     return () => clearInterval(timer);
     // Whenever something changes on the map, there may be news.
-  }, [listens, armies, convoys, worldBuildings, latestHeard]);
+  }, [listens, armies, convoys, latestHeard]);
 
   /** Reloads one own building, or all if it has an aura: others then work differently (spec 7.6). */
   const refreshBuilding = (
@@ -378,7 +394,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const reload = () => {
     void refreshTimeline();
     void refreshOwn();
-    void refreshWorld();
+    void refreshClaims();
     void refreshResearch();
     void refreshArmies();
     void refreshConvoys();
@@ -390,6 +406,21 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     void refreshPins();
     void refreshBank();
     void refreshAssets();
+    if (area.current) watchArea({ ...area.current, fresh: true });
+  };
+
+  const onArea = (update: AreaUpdate) => {
+    setAround((known) => applyUpdate(known, update));
+    for (const { id, buildingType } of update.own.buildings) {
+      refreshBuilding(id, buildingType);
+      if (buildingDefinition(buildingType)?.research) void refreshResearch();
+    }
+    if (update.own.armies) void refreshArmies();
+    if (update.own.convoys) {
+      void refreshConvoys();
+      void refreshTrophies(); // One may have brought some.
+    }
+    if (update.battles.length > 0) void refreshSomeBattles(update.battles);
   };
 
   const onEvent = ({ event, payload }: RealtimeEvent) => {
@@ -434,51 +465,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshResearch();
         void refreshOwn(); // Production rates may have changed.
         return;
-      case 'world.building.created':
-      case 'world.building.completed':
-      case 'world.building.changed':
-        changeWorld({ put: payload });
-        if (payload.ownerId === playerId) {
-          refreshBuilding(payload.id, payload.buildingType);
-          if (buildingDefinition(payload.buildingType)?.research) void refreshResearch();
-        } else if (own.buildings.some((b) => b.id === payload.id)) {
-          void refreshOwn(); // It has a new owner.
-        }
+      case 'area.changed':
+        onArea(payload);
         return;
-      case 'world.building.removed':
-        changeWorld({ remove: payload.buildingId });
-        if (own.buildings.some((b) => b.id === payload.buildingId)) {
-          void refreshOwn();
-          void refreshResearch(); // It may have been a university.
-        }
-        return;
-      case 'world.army.changed':
-        // The public view leaves out what only the owner is told. Keep what is
-        // known of an own army until the reload brings the rest.
-        setArmies((all) => [
-          ...all.filter((a) => a.id !== payload.id),
-          withPrivateOf(
-            payload,
-            all.find((a) => a.id === payload.id),
-          ),
-        ]);
-        void refreshArmies();
-        return;
-      case 'world.army.removed':
-        setArmies((all) => all.filter((a) => a.id !== payload.armyId));
-        void refreshArmies();
-        return;
-      case 'world.convoy.changed':
-        void refreshConvoys();
-        // Room is kept at the destination for what is on its way.
-        if (payload.ownerId === playerId && payload.toBuildingId) {
-          void refreshSome([payload.toBuildingId]);
-        }
-        return;
-      case 'world.convoy.removed':
-        setConvoys((all) => all.filter((c) => c.id !== payload.convoyId));
-        void refreshConvoys();
-        void refreshTrophies(); // It may have brought one.
+      case 'world.claims.changed':
+        void refreshClaims();
         return;
       case 'world.market.changed':
         setMarket((all) =>
@@ -488,9 +479,6 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'world.market.moved':
         setMarketSteps((n) => n + 1);
         void refreshMarket();
-        return;
-      case 'world.battle.changed':
-        void refreshBattles();
         return;
       case 'player.trophy.awarded':
         void refreshTrophies();
@@ -511,7 +499,18 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         notify(payload.message);
     }
   };
-  const connection = useRealtime({ onUnauthenticated, onEvent });
+  const { status: connection, watchArea } = useRealtime({ onUnauthenticated, onEvent });
+  const watch = useCallback(
+    (wanted: Omit<AreaRequest, 'fresh'>) => {
+      const before = area.current;
+      area.current = wanted;
+      // The first time nothing is known yet, and if that comes too early `reload` asks.
+      if (JSON.stringify(wanted) !== JSON.stringify(before)) {
+        watchArea({ ...wanted, fresh: before === null });
+      }
+    },
+    [watchArea],
+  );
 
   const commands = useMemo(() => {
     const reportCollection = ({ collected, balances }: CollectResponse) => {
@@ -701,6 +700,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     goodsFrom,
     purse,
     worldBuildings,
+    settlements,
+    claims,
+    watch,
     ownBuildings: own.buildings,
     freeConstructions: own.freeConstructions,
     research,

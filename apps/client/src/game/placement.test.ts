@@ -19,7 +19,13 @@ const world = {
   terrainAt: () => 'hills',
   depositsNear: (x: number, y: number) => iron.filter((d) => d.x === x && d.y === y),
 } as unknown as WorldMapData;
-const situation = { world, worldBuildings: [], ownBuildings: [], playerId: 'alice' };
+const situation = {
+  world,
+  worldBuildings: [],
+  claims: { capitals: [], standing: {} },
+  ownBuildings: [],
+  playerId: 'alice',
+};
 
 describe('placement', () => {
   const chunk = { bounds: { x: 0, y: 0, width: 3, height: 1 } } as Chunk;

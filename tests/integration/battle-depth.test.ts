@@ -8,6 +8,7 @@ import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import * as seeds from '../../apps/server/src/battles/seeds';
 import { inTurn, readWorld } from '../../apps/server/src/world/queue';
+import { armiesFor } from './helpers/area';
 import {
   addPlayer,
   GAME_WORLD_KEY,
@@ -69,8 +70,7 @@ const place = async (player: TestPlayer, buildingType: string, x: number, y: num
   (await player.mustBuild({ buildingType, x, y })).building.id;
 const row = async (id: string) =>
   (await t.ctx.db.select().from(buildings).where(eq(buildings.id, id)))[0]!;
-const listArmies = async (player = alice): Promise<Army[]> =>
-  (await player.request('GET', '/api/armies')).json().armies;
+const listArmies = (player = alice): Promise<Army[]> => armiesFor(t, player);
 const find = async (army: Army, player = alice) =>
   (await listArmies(player)).find((a) => a.id === army.id);
 const order = (player: TestPlayer, army: Army, name: string, payload: object = {}) =>

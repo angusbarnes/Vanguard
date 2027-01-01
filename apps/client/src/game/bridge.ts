@@ -1,4 +1,5 @@
 import type { GameClock, MapPoint, MovementLeg } from '@vanguard/game-engine';
+import type { Clustered } from './clusters';
 import type { PlacementSurvey } from './placement';
 
 /**
@@ -141,6 +142,8 @@ export interface BridgeEvents {
   /** React -> Phaser */
   'view.showResources': boolean;
   'view.buildings': readonly MapBuilding[];
+  /** Buildings of others, for looking from far away. */
+  'view.settlements': readonly Clustered[];
   'view.clock': GameClock;
   'view.armies': readonly MapArmy[];
   'view.convoys': readonly MapConvoy[];
@@ -172,6 +175,7 @@ type Listener<T> = (payload: T) => void;
 const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.showResources',
   'view.buildings',
+  'view.settlements',
   'view.clock',
   'view.armies',
   'view.convoys',

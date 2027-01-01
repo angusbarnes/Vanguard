@@ -1,8 +1,6 @@
-import type { Army } from '../schemas/armies';
+import type { AreaRequest, AreaUpdate } from '../schemas/area';
 import type { AssetBalances } from '../schemas/assets';
 import type { CurrentPlayer } from '../schemas/auth';
-import type { PublicBuilding } from '../schemas/buildings';
-import type { Convoy } from '../schemas/convoys';
 import type { ClockState } from '../schemas/clock';
 import type { MarketListing } from '../schemas/market';
 import type { GoodsSourceChoice } from '../schemas/paying';
@@ -41,23 +39,6 @@ export interface PlayerStocksChangedPayload {
 /** Tells the player to reload their research, which also affects production. */
 export interface PlayerResearchChangedPayload {
   researchId: string;
-}
-
-export interface WorldBuildingRemovedPayload {
-  buildingId: string;
-}
-
-export interface WorldArmyRemovedPayload {
-  armyId: string;
-}
-
-export interface WorldConvoyRemovedPayload {
-  convoyId: string;
-}
-
-/** Tells everyone to reload a battle that began, changed or ended. */
-export interface WorldBattleChangedPayload {
-  battleId: string;
 }
 
 /** Tells players to reload their trades. */
@@ -111,33 +92,24 @@ export interface ServerToClientEvents {
   'world.clock.changed': (payload: ClockState) => void;
   /** The world is catching up, or is done with it: then `state` is null and everything is to be reloaded. */
   'world.catchup.changed': (payload: { state: CatchUpState | null }) => void;
-  'world.building.created': (payload: PublicBuilding) => void;
-  'world.building.completed': (payload: PublicBuilding) => void;
-  /** A building was damaged or repaired, or a capital got another name. */
-  'world.building.changed': (payload: PublicBuilding) => void;
-  /** The building was destroyed. */
-  'world.building.removed': (payload: WorldBuildingRemovedPayload) => void;
-  /** A new army, new orders or another size. `units` is always null: the owner reloads. */
-  'world.army.changed': (payload: Army) => void;
-  /** The army was disbanded or destroyed. */
-  'world.army.removed': (payload: WorldArmyRemovedPayload) => void;
-  /** A convoy set out, turned or was raided. What it carries is left out: the owner reloads. */
-  'world.convoy.changed': (payload: Convoy) => void;
-  /** It has arrived, or nothing is left of it. */
-  'world.convoy.removed': (payload: WorldConvoyRemovedPayload) => void;
+  /** What changed in the area that the client looks at, and of the player's own (spec 21.1). */
+  'area.changed': (payload: AreaUpdate) => void;
+  /** Land is protected by a capital or no longer, or something rare was built: load the claims again. */
+  'world.claims.changed': (payload: Record<string, never>) => void;
   /** Somebody sold something to the market, or bought it. */
   'world.market.changed': (payload: MarketListing) => void;
   /** All prices moved by themselves, or an administrator moved one: reload them. */
   'world.market.moved': (payload: Record<string, never>) => void;
   /** An administrator changed a setting that prices or accounts depend on. */
   'world.settings.changed': (payload: Record<string, never>) => void;
-  'world.battle.changed': (payload: WorldBattleChangedPayload) => void;
   /** Something that everybody should hear about. */
   'world.announcement': (payload: PlayerNotificationPayload) => void;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- no client->server events yet
-export interface ClientToServerEvents {}
+export interface ClientToServerEvents {
+  /** Says what the client looks at. The answer comes as `area.changed`. */
+  'area.watch': (request: AreaRequest) => void;
+}
 
 /** Any server event as a `{ event, payload }` pair, for handling them in one switch. */
 export type RealtimeEvent = {
