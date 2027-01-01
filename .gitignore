@@ -33,3 +33,7 @@ Thumbs.db
 
 # Copies of the database made before a migration that deletes something.
 backups/
+
+# Temp files from productivity software
+docs/~$balance-sheet.xlsx
+*.af~lock~
