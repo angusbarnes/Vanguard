@@ -26,6 +26,8 @@ CREATE INDEX "bank_accounts_player_idx" ON "bank_accounts" USING btree ("world_i
 CREATE UNIQUE INDEX "bank_accounts_one_default" ON "bank_accounts" USING btree ("world_id","player_id") WHERE "bank_accounts"."bank_building_id" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "bank_accounts_one_per_bank" ON "bank_accounts" USING btree ("bank_building_id","player_id") WHERE "bank_accounts"."closed_at" is null;--> statement-breakpoint
 ALTER TABLE "trade_offers" ADD CONSTRAINT "trade_offers_money_account_id_asset_accounts_id_fk" FOREIGN KEY ("money_account_id") REFERENCES "public"."asset_accounts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+-- Coins are money, and not an item that lies in a store. The servers write this too, when they start.
+UPDATE "asset_definitions" SET "category" = 'currency' WHERE "id" = 'coins';--> statement-breakpoint
 -- Worlds from before the banks: everybody gets an account, and another in each of their
 -- banks. The coins move there from the stores, through the ledger: first into the account
 -- that nobody can raid, up to its limit, then into the banks, the oldest first. What is

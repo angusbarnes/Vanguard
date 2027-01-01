@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { BuildingDefinition } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { AmountList, AssetIcon } from '../components/Assets';
 import { abilitiesOf } from '../game/abilities';
+import { COINS } from '../game/bank';
 import { definitions, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
 import { BUILD_CATEGORIES, categoryOf, refusalOf, type BuildCategory } from '../game/placement';
@@ -49,6 +51,7 @@ export function BuildTab() {
         options={[{ id: 'all' as const, label: 'All' }, ...BUILD_CATEGORIES]}
         onChange={setFilter}
       />
+      {possible.some(({ definition: d }) => d.construction.cost[COINS]) && <AccountSelect />}
       <ul className="cards">
         {possible.map(({ definition }) => (
           <Plan key={definition.id} definition={definition} refusal={null} />

@@ -6,6 +6,8 @@ import type {
   ArmyStance,
   BombardmentTarget,
   AssetBalances,
+  BankResponse,
+  BankTransferRequest,
   Battle,
   ClockState,
   ClockTimeline,
@@ -32,12 +34,15 @@ import type {
   TransferUnitsRequest,
 } from '@vanguard/shared';
 import * as armyApi from '../api/armies';
+import * as bankApi from '../api/bank';
 import * as battleApi from '../api/battles';
 import * as gameApi from '../api/game';
 import * as logisticsApi from '../api/logistics';
 import * as tradeApi from '../api/trades';
 import { fetchTimeline } from '../api/world';
-import { buildingDefinition } from '../game/definitions';
+import { attackersOf } from '../game/activity';
+import { COINS, spendable } from '../game/bank';
+import { buildingDefinition, definitions } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
@@ -63,7 +68,14 @@ export interface GameState {
   timeline: Timeline | null;
   /** The main inventory. */
   balances: AssetBalances;
-  /** The main inventory and all warehouses: what construction, repairs and research are paid from. */
+  /** The player's accounts; null until loaded. */
+  bank: BankResponse | null;
+  /** The coins that can be spent: those in the account that pays, unless it is frozen. */
+  coins: number;
+  /**
+   * The main inventory and all warehouses, and the coins that can be spent: what
+   * construction, repairs and research are paid from.
+   */
   purse: AssetBalances;
   /** Every building in the world, as any player sees it. */
   worldBuildings: readonly PublicBuilding[];
@@ -79,12 +91,17 @@ export interface GameState {
   intelligence: IntelligenceResponse;
   /** What the market trades in. */
   market: readonly MarketListing[];
+  /** How much more the market asks than it pays, as a fraction. An admin can change it. */
+  marketSpread: number;
   /** Battles in progress, then finished ones of anyone, newest first. */
   battles: readonly Battle[];
   /** The player's own, the latest first. */
   trophies: readonly Trophy[];
   /** Open offers to and from the player and all open listings, then the last closed ones. */
   trades: readonly Trade[];
+  /** Everything is paid from this account from now on. */
+  chooseAccount: (accountId: string) => Promise<void>;
+  transferMoney: (request: BankTransferRequest) => Promise<void>;
   sendOffer: (request: CreateTradeRequest) => Promise<void>;
   acceptOffer: (tradeId: string, request: AcceptTradeRequest) => Promise<void>;
   closeOffer: (tradeId: string, how: 'cancel' | 'decline') => Promise<void>;
@@ -199,6 +216,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [realTimeOffset, setRealTimeOffset] = useState(0);
   const [balances, setBalances] = useState<AssetBalances>({});
+  const [bank, setBank] = useState<BankResponse | null>(null);
   const { own, refreshOwn, refreshSome } = useOwnBuildings();
   const { worldBuildings, refreshWorld, changeWorld } = useWorldBuildings();
   const [research, setResearch] = useState<ResearchResponse | null>(null);
@@ -206,6 +224,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
   const [market, setMarket] = useState<readonly MarketListing[]>([]);
+  const [marketSpread, setMarketSpread] = useState(definitions.config.market.spread);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
@@ -215,6 +234,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const nextToastId = useRef(0);
   const latestTimeline = useLatest();
   const latestAssets = useLatest();
+  const latestBank = useLatest();
   const latestResearch = useLatest();
   const latestArmies = useLatest();
   const latestConvoys = useLatest();
@@ -248,6 +268,20 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestTimeline],
   );
 
+  const refreshBank = useCallback(
+    () => latestBank(bankApi.fetchBank, setBank).catch(console.warn),
+    [latestBank],
+  );
+  /** Own banks that are not as they should be: their accounts are frozen, or not there yet. */
+  const troubled = own.buildings
+    .filter((b) => buildingDefinition(b.buildingType)?.bank)
+    .filter((b) => b.status !== 'active' || b.damagedAt || attackersOf(armies, b.id).length > 0)
+    .map((b) => b.id)
+    .join();
+  useEffect(() => {
+    void refreshBank();
+  }, [troubled, refreshBank]);
+
   const refreshResearch = useCallback(
     () => latestResearch(gameApi.fetchResearch, setResearch).catch(console.warn),
     [latestResearch],
@@ -265,7 +299,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const refreshMarket = useCallback(
-    () => latestMarket(logisticsApi.fetchMarket, (r) => setMarket(r.listings)).catch(console.warn),
+    () =>
+      latestMarket(logisticsApi.fetchMarket, (r) => {
+        setMarket(r.listings);
+        setMarketSpread(r.spread);
+      }).catch(console.warn),
     [latestMarket],
   );
 
@@ -323,6 +361,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshTrophies();
         void refreshTrades();
         void refreshPins();
+        void refreshBank();
         latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
         return;
       case 'world.clock.changed':
@@ -332,6 +371,13 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'player.assets.changed':
         void latestAssets(async () => payload.balances, setBalances);
+        return;
+      case 'player.bank.changed':
+        void refreshBank();
+        return;
+      case 'world.settings.changed':
+        void refreshMarket();
+        void refreshBank(); // The tariff.
         return;
       case 'player.building.changed':
         refreshBuilding(payload.buildingId);
@@ -537,6 +583,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await armyApi.pursueArmy(id, targetArmyId);
         await refreshArmies();
       },
+      chooseAccount: async (accountId: string) => {
+        const answer = await bankApi.choosePayingAccount(accountId);
+        await latestBank(async () => answer, setBank);
+      },
+      transferMoney: async (request: BankTransferRequest) => {
+        const answer = await bankApi.transferMoney(request);
+        await latestBank(async () => answer, setBank);
+      },
       sendOffer: async (request: CreateTradeRequest) => {
         await tradeApi.createTrade(request);
         await Promise.all([refreshTrades(), refreshOwn(), refreshTrophies()]);
@@ -568,9 +622,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     refreshTrades,
     refreshTrophies,
     latestAssets,
+    latestBank,
   ]);
 
-  const purse = useMemo(() => everythingIn(balances, own.buildings), [balances, own.buildings]);
+  const coins = spendable(bank);
+  const purse = useMemo(
+    () => ({ ...everythingIn(balances, own.buildings), [COINS]: coins }),
+    [balances, own.buildings, coins],
+  );
 
   return {
     connection,
@@ -578,6 +637,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     realTimeOffset,
     timeline,
     balances,
+    bank,
+    coins,
     purse,
     worldBuildings,
     ownBuildings: own.buildings,
@@ -587,6 +648,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     convoys,
     intelligence: listens ? heard : NOTHING_HEARD,
     market,
+    marketSpread,
     battles,
     trophies,
     trades,

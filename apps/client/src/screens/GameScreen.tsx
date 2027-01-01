@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { CurrentPlayer } from '@vanguard/shared';
 import { SelectionCard } from '../cards/SelectionCard';
+import { EconomyDialog } from '../dialogs/EconomyDialog';
 import { MissionDialog } from '../dialogs/MissionDialog';
 import { TroopsDialog } from '../dialogs/TroopsDialog';
 import { GameBridge } from '../game/bridge';
@@ -99,6 +100,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
           <ModeBanner bridge={bridge} />
           {dialog?.kind === 'troops' && <TroopsDialog key={dialog.from.id} dialog={dialog} />}
           {dialog?.kind === 'mission' && <MissionDialog mission={dialog.mission} />}
+          {dialog?.kind === 'economy' && !compact && <EconomyDialog />}
           <Toasts game={game} />
         </div>
       </DragProvider>

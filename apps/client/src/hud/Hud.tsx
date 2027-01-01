@@ -3,6 +3,7 @@ import type { CurrentPlayer } from '@vanguard/shared';
 import { updateClock } from '../api/game';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
 import { PlayerMark } from '../components/PlayerName';
+import { allCoins, COINS, payingAccount, accountName } from '../game/bank';
 import { contentsNow, totalOf } from '../game/contents';
 import { assetName } from '../game/definitions';
 import { formatCompact, formatDuration, formatGameDay } from '../game/format';
@@ -22,6 +23,7 @@ export function Hud({ player }: { player: CurrentPlayer }) {
   const { connection } = game;
   return (
     <header className="hud" data-edge="top">
+      <Coins />
       <Pinned />
       <Builders />
       <span className="spacer" />
@@ -34,6 +36,30 @@ export function Hud({ player }: { player: CurrentPlayer }) {
       <GameDay />
       <PlayerMenu player={player} />
     </header>
+  );
+}
+
+/** What can be spent. The accounts are behind it. */
+function Coins() {
+  const { game } = usePlay();
+  const { open } = useUi();
+  const account = payingAccount(game.bank);
+  if (!account) return null;
+  const all = allCoins(game.bank);
+  const frozen = account.frozen ? ', which is frozen' : '';
+  return (
+    <button
+      type="button"
+      className={account.frozen ? 'hud-chip frozen' : 'hud-chip'}
+      title={`${account.balance.toLocaleString()} coins in the account that pays (${accountName(account)})${frozen}${
+        all > account.balance ? `, ${all.toLocaleString()} in all` : ''
+      }`}
+      onClick={() => open('trade', 'bank')}
+    >
+      <AssetIcon id={COINS} />
+      <span className="visually-hidden">Coins{frozen}</span>
+      {formatCompact(account.balance)}
+    </button>
   );
 }
 
@@ -128,6 +154,7 @@ function PlayerMenu({ player }: { player: CurrentPlayer }) {
   const id = useId();
   const { logout } = useAuth();
   const { game, world } = usePlay();
+  const { compact, setDialog } = useUi();
   const [leaving, setLeaving] = useState(false);
   return (
     <>
@@ -144,6 +171,18 @@ function PlayerMenu({ player }: { player: CurrentPlayer }) {
         </p>
         <GameDay />
         {player.role === 'admin' && <SpeedControls />}
+        {player.role === 'admin' && !compact && (
+          <button
+            type="button"
+            className="btn"
+            popoverTarget={id}
+            popoverTargetAction="hide"
+            onClick={() => setDialog({ kind: 'economy' })}
+          >
+            <Icon name="trade" size={18} />
+            Economy (administrator)
+          </button>
+        )}
         <button
           type="button"
           className="btn"

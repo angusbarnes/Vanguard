@@ -430,6 +430,9 @@
 .order select {
   background: var(--panel);
 }
+.order .fields {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
 .order-total .number {
   font-size: 1.25rem;
 }

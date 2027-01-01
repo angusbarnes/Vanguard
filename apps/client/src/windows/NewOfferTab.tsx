@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CreateTradeRequest, OwnedBuilding, PlayerSummary } from '@vanguard/shared';
 import { fetchPlayers } from '../api/trades';
+import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon, GOODS_IDS, UNIT_IDS } from '../components/Assets';
 import { StoreSelect } from '../components/StoreSelect';
 import { formatTile } from '../game/armies';
+import { COINS, splitCoins } from '../game/bank';
 import { assetName, buildingName, definitions } from '../game/definitions';
 import { storesOf } from '../game/stores';
 import { garrisons, hasTradingPost, sourcesFor, unitHolders, unitsIn } from '../game/trades';
@@ -20,6 +22,9 @@ import { PlaceSelect } from './OffersTab';
 const { trade: TERMS } = definitions.config;
 /** More than anyone will ever have, for the field of what is asked for. */
 const MOST_TO_ASK = 999_999;
+const MOST_COINS_TO_ASK = 99_999_999;
+/** Coins are paid from account to account, and everything else goes by convoy. */
+const TRADED_IDS = [COINS, ...GOODS_IDS];
 const HOURS = [6, 12, 24, 48, 72, 168].filter((h) => h <= TERMS.maxHours);
 
 type Kind = 'goods' | 'units' | 'buildings' | 'trophies';
@@ -83,7 +88,7 @@ export function NewOfferTab() {
     for (const [id, n] of Object.entries(unitsIn(b))) available[id] = (available[id] ?? 0) + n;
   }
   const mine: Choice = {
-    goods: from.goods,
+    goods: { ...from.goods, [COINS]: game.coins },
     units: available,
     buildings: game.ownBuildings.filter((b) => b.status === 'active'),
     trophies: game.trophies.filter((t) => (t.buildingId ?? '') === from.id),
@@ -91,7 +96,7 @@ export function NewOfferTab() {
   const anything = (ids: readonly string[]) =>
     Object.fromEntries(ids.map((id) => [id, MOST_TO_ASK]));
   const theirs: Choice = {
-    goods: anything(GOODS_IDS),
+    goods: { ...anything(GOODS_IDS), [COINS]: MOST_COINS_TO_ASK },
     units: anything(UNIT_IDS),
     buildings: recipient
       ? game.worldBuildings.filter((b) => b.ownerId === recipient.id && b.status === 'active')
@@ -172,9 +177,17 @@ export function NewOfferTab() {
             value={from.id}
             onChange={(id) => {
               setGoodsFrom(id);
-              setGive((g) => ({ ...g, goods: {}, trophies: [] }));
+              setGive((g) => {
+                const { coins } = splitCoins(g.goods);
+                return { ...g, goods: coins > 0 ? { [COINS]: coins } : {}, trophies: [] };
+              });
             }}
           />
+          {give.goods[COINS] ? (
+            <AccountSelect label="Coins out of" />
+          ) : (
+            ask.goods[COINS] && <AccountSelect income />
+          )}
           {Object.keys(give.units).length > 0 && (
             <PlaceSelect
               label="Units first from"
@@ -215,8 +228,9 @@ export function NewOfferTab() {
             <span className="muted with-icon">
               What you give is set aside until the offer is answered.
               <Hint>
-                Goods then travel by convoy, which others can raid. Units march. A building goes
-                with everything inside it.
+                Goods then travel by convoy, which others can raid. Coins are in the other account
+                at once. Units march. A building goes with everything inside it, but a bank has to
+                be empty.
               </Hint>
             </span>
           )}
@@ -311,7 +325,7 @@ function Side({
     )),
   );
   const present = (k: 'goods' | 'units') =>
-    (k === 'goods' ? GOODS_IDS : UNIT_IDS).filter((id) => (choice[k][id] ?? 0) > 0);
+    (k === 'goods' ? TRADED_IDS : UNIT_IDS).filter((id) => (choice[k][id] ?? 0) > 0);
   return (
     <section className="table-side" aria-label={title}>
       <h3>{title}</h3>

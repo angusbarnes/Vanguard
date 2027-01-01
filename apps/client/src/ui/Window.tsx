@@ -84,12 +84,15 @@ export function Tabs({
 export function Dialog({
   title,
   hint,
+  wide = false,
   onClose,
   footer,
   children,
 }: {
   title: string;
   hint?: ReactNode;
+  /** For tables. */
+  wide?: boolean;
   onClose: () => void;
   /** The button that finishes it stays in sight. */
   footer?: ReactNode;
@@ -113,7 +116,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={wide ? 'dialog wide' : 'dialog'}
       aria-label={title}
       onPointerDown={(e) => e.target === ref.current && onClose()}
     >

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { OwnedBuilding, Trade, TradeSideView } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { PlayerMark } from '../components/PlayerName';
 import { StoreSelect } from '../components/StoreSelect';
+import { splitCoins } from '../game/bank';
 import { assetName, buildingName } from '../game/definitions';
 import { formatTile } from '../game/armies';
 import { formatDuration, formatRealTime } from '../game/format';
@@ -179,8 +181,10 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
   const wanted = trade.requested.units;
   const wantsUnits = Object.keys(wanted).length > 0;
   const bringsUnits = Object.keys(trade.offered.units).length > 0;
-  const bringsGoods = Object.keys(trade.offered.goods).length + trade.offered.trophies.length > 0;
-  const wantsGoods = Object.keys(trade.requested.goods).length > 0;
+  const brought = splitCoins(trade.offered.goods);
+  const asked = splitCoins(trade.requested.goods);
+  const bringsGoods = Object.keys(brought.goods).length + trade.offered.trophies.length > 0;
+  const wantsGoods = Object.keys(asked.goods).length > 0;
 
   const holders = unitHolders(game.ownBuildings).filter((b) =>
     Object.keys(unitsIn(b)).some((id) => wanted[id]),
@@ -194,13 +198,15 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
   const from = stores.find((s) => s.id === goodsFrom) ?? stores[0]!;
   const problem = !canTrade
     ? 'You need a trading post that works.'
-    : Object.entries(trade.requested.goods).some(([id, n]) => (from.goods[id] ?? 0) < n)
-      ? `There is not enough for this in the ${from.name}.`
-      : missingUnits(wanted, sources)
-        ? 'You do not have these units in your buildings.'
-        : bringsUnits && !home
-          ? 'You need a garrison for their units to march to.'
-          : null;
+    : asked.coins > game.coins
+      ? 'There are not enough coins in the account that pays.'
+      : Object.entries(asked.goods).some(([id, n]) => (from.goods[id] ?? 0) < n)
+        ? `There is not enough for this in the ${from.name}.`
+        : missingUnits(wanted, sources)
+          ? 'You do not have these units in your buildings.'
+          : bringsUnits && !home
+            ? 'You need a garrison for their units to march to.'
+            : null;
   return (
     <article className="tile-card">
       <header className="between">
@@ -223,12 +229,13 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
           )}
           {wantsGoods && (
             <StoreSelect
-              label="Pay out of"
+              label="Goods out of"
               stores={stores}
               value={from.id}
               onChange={setGoodsFrom}
             />
           )}
+          {asked.coins + brought.coins > 0 && <AccountSelect income={asked.coins === 0} />}
           {wantsUnits && (
             <PlaceSelect
               label="Take units first from"

@@ -3,6 +3,7 @@ import { usePlay } from '../state/play';
 import { useUi, type Section } from '../state/ui';
 import { Window } from '../ui/Window';
 import { ArmiesTab, BattlesTab, UnitsTab } from './ArmyWindow';
+import { BankTab } from './BankTab';
 import { BuildTab } from './BuildWindow';
 import { BuildingsTab, CollectAllButton } from './BuildingsWindow';
 import { ConvoysTab } from './ConvoysTab';
@@ -95,6 +96,7 @@ export function SectionWindow({ section }: { section: Section }) {
           wide
           tabs={[
             { id: 'market', label: 'Market' },
+            { id: 'bank', label: 'Bank' },
             { id: 'offers', label: 'Offers', count: offers },
             { id: 'new', label: 'New offer' },
             { id: 'past', label: 'Past' },
@@ -103,6 +105,7 @@ export function SectionWindow({ section }: { section: Section }) {
           {...common}
         >
           {tab === 'market' && <MarketTab />}
+          {tab === 'bank' && <BankTab />}
           {tab === 'offers' && <OffersTab />}
           {tab === 'new' && <NewOfferTab />}
           {tab === 'past' && <PastOffersTab />}

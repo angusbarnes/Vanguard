@@ -8,10 +8,10 @@ import { usePlay } from '../state/play';
 import { useCommand } from '../state/useCommand';
 import { Failure } from '../ui/controls';
 
-/** The ledger history of the player's main inventory. */
+/** The ledger history of the player's main inventory and accounts. */
 export function HistoryTab() {
   const { game } = usePlay();
-  const { balances, timeline } = game;
+  const { balances, bank, timeline } = game;
   const [transactions, setTransactions] = useState<readonly LedgerTransaction[] | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const { busy, error, run } = useCommand();
@@ -28,7 +28,7 @@ export function HistoryTab() {
     return () => {
       cancelled = true;
     };
-  }, [balances, run]);
+  }, [balances, bank, run]);
 
   const loadMore = () =>
     run(async () => {

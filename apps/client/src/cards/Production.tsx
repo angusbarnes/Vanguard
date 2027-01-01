@@ -7,6 +7,7 @@ import { boostOf } from '../game/abilities';
 import { isStopped } from '../game/contents';
 import { buildingDefinition, definitions, researchName } from '../game/definitions';
 import { formatAmounts, formatDuration } from '../game/format';
+import { COINS } from '../game/bank';
 import { suppliesAt } from '../game/stores';
 import { useAct, usePlay } from '../state/play';
 import type { GameState } from '../state/useGame';
@@ -137,7 +138,10 @@ function Terms({
       </p>
     );
   }
-  const supplies: AssetBalances = suppliesAt(game.balances, game.ownBuildings, building);
+  const supplies: AssetBalances = {
+    ...suppliesAt(game.balances, game.ownBuildings, building),
+    [COINS]: game.coins,
+  };
   const max = definitions.config.maxJobQuantity;
   const affordable = timesAffordable(definitions, recipe.inputs, supplies, max);
   const quantity = repeats ? 1 : Math.max(1, Math.min(wanted, affordable));

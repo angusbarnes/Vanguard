@@ -14,7 +14,7 @@ export const TABS = {
   stores: ['goods', 'ship', 'convoys', 'trophies', 'history'],
   army: ['armies', 'units', 'battles'],
   research: ['tree'],
-  trade: ['market', 'offers', 'new', 'past'],
+  trade: ['market', 'bank', 'offers', 'new', 'past'],
 } as const satisfies Record<Section, readonly string[]>;
 export type TabOf<S extends Section> = (typeof TABS)[S][number];
 
@@ -42,7 +42,10 @@ export type Mission =
   | { type: 'join'; battleId: string; side: BattleSide };
 
 export type Dialog =
-  { kind: 'troops'; from: UnitHolder; to?: string } | { kind: 'mission'; mission: Mission } | null;
+  | { kind: 'troops'; from: UnitHolder; to?: string }
+  | { kind: 'mission'; mission: Mission }
+  | { kind: 'economy' }
+  | null;
 
 /** Goods and trophies that are about to go from one store to another. An empty id is the main inventory. */
 export interface Shipment {

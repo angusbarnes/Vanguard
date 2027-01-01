@@ -85,6 +85,7 @@ export function abilitiesOf(d: BuildingDefinition): string[] {
     storage && describeStorage(storage),
     d.trading && 'Opens trade with other players',
     d.market && 'Opens the commodities market',
+    d.bank && `An account for ${d.bank.limit.toLocaleString()} coins, which can be raided`,
     housing && `Room for ${housing.capacity} people`,
     cover !== undefined && `Your armies beside it take ${cover}% less damage`,
     guns &&

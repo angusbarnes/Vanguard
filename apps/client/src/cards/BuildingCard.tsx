@@ -11,6 +11,7 @@ import {
   type OwnedBuilding,
   type PublicBuilding,
 } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { AmountList, AssetIcon } from '../components/Assets';
 import { ArmyLink } from '../components/links';
 import { OwnedBy } from '../components/PlayerName';
@@ -37,7 +38,7 @@ import {
   resourceName,
   terrainName,
 } from '../game/definitions';
-import { formatAmounts, formatDuration, minutesToMs } from '../game/format';
+import { formatAmounts, formatCompact, formatDuration, minutesToMs } from '../game/format';
 import { effectsNow } from '../game/military';
 import { populationSummary } from '../game/population';
 import { capitalsOf, goodsIn, isServedBy, isWarehouse, suppliesAt } from '../game/stores';
@@ -192,12 +193,15 @@ function RepairCost({ building }: { building: PublicBuilding }) {
   const repairs = repairsOf(building, game.purse);
   return (
     repairs && (
-      <p className="with-icon">
-        Repairs: <AmountList amounts={repairs.cost} balances={game.purse} />
-        <span className="muted">
-          {formatDuration(minutesToMs(definitions.config.construction.repairMinutes))}
-        </span>
-      </p>
+      <>
+        <p className="with-icon">
+          Repairs: <AmountList amounts={repairs.cost} balances={game.purse} />
+          <span className="muted">
+            {formatDuration(minutesToMs(definitions.config.construction.repairMinutes))}
+          </span>
+        </p>
+        <AccountSelect cost={repairs.cost} />
+      </>
     )
   );
 }
@@ -306,6 +310,9 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
       {active && definition?.market && (
         <Action icon="trade" label="Market" onClick={() => open('trade', 'market')} />
       )}
+      {active && definition?.bank && (
+        <Action icon="stores" label="Accounts" onClick={() => open('trade', 'bank')} />
+      )}
       {active && definition?.trading && (
         <Action icon="trade" label="Offers" onClick={() => open('trade', 'offers')} />
       )}
@@ -327,6 +334,7 @@ function ActiveBuilding({ building }: { building: OwnedBuilding }) {
         <Production building={building} />
       )}
       {definition.storage && <Warehouse building={building} />}
+      {definition.bank && <Vault building={building} />}
       {definition.exhibits && <Exhibition building={building} />}
       {definition.effects && <Capital capital={building} />}
       {definition.housing && <Homes building={building} capacity={definition.housing.capacity} />}
@@ -449,6 +457,31 @@ function Output({ building }: { building: OwnedBuilding }) {
           ))}
         </div>
       )}
+    </Group>
+  );
+}
+
+/** The coins in a bank, and whether they can be reached. */
+function Vault({ building }: { building: OwnedBuilding }) {
+  const { game } = usePlay();
+  const account = game.bank?.accounts.find((a) => a.building?.id === building.id);
+  if (!account) return null;
+  const { balance, limit, frozen, paying } = account;
+  return (
+    <Group
+      title="Coins"
+      hint={`Whoever damages this bank takes coins, up to ${definitions.config.money.raidPercent}% by the time it is destroyed. What is left then is lost.`}
+      aside={
+        <span className="number">
+          {balance.toLocaleString()}/{formatCompact(limit)}
+        </span>
+      }
+    >
+      <Meter label="Coins" value={balance / limit} tone={balance >= limit ? 'warn' : 'normal'} />
+      {frozen && (
+        <p className="danger-text">Frozen: nothing goes in or out until it is safe and repaired.</p>
+      )}
+      {paying && !frozen && <p className="muted">Everything you buy is paid from here.</p>}
     </Group>
   );
 }

@@ -155,7 +155,7 @@ export type BuildCategory = (typeof BUILD_CATEGORIES)[number]['id'];
 export function categoryOf(d: BuildingDefinition): BuildCategory {
   if (d.effects) return 'people';
   if (d.production) return 'gather';
-  if (d.storage || d.trading || d.market || d.toll || d.exhibits) return 'trade';
+  if (d.storage || d.trading || d.market || d.bank || d.toll || d.exhibits) return 'trade';
   if (d.auras?.some((a) => a.stat === 'convoy_speed')) return 'trade';
   if (d.housing || d.housesBuilders || d.research) return 'people';
   if (d.garrison || d.guns || d.recovers || d.reveals || d.cover !== undefined) return 'military';

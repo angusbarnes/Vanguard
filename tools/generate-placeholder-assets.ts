@@ -475,7 +475,9 @@ const unitPainters: Record<string, IconPainter> = {
   },
 };
 
-ensureSheet('items', 'icons/items.png', ICON, ids(ITEM_DEFINITIONS), (c, ox, id) =>
+// Coins are money and not an item, but have their icon among them.
+const ITEM_ICONS = [...ids(ITEM_DEFINITIONS), 'coins'];
+ensureSheet('items', 'icons/items.png', ICON, ITEM_ICONS, (c, ox, id) =>
   painterFor(itemPainters, 'item', id)(c, ox),
 );
 ensureSheet('units', 'icons/units.png', ICON, ids(UNIT_DEFINITIONS), (c, ox, id) =>

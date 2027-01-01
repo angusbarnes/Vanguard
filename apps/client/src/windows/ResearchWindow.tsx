@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { missingPrerequisites, researchPointsAt } from '@vanguard/game-engine';
 import type { ResearchDefinition, ResearchResponse } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { AmountList } from '../components/Assets';
 import { assetName, definitions, researchName } from '../game/definitions';
 import { formatDuration } from '../game/format';
@@ -307,6 +308,7 @@ function Details({
       {(state === 'open' || state === 'locked') && (
         <>
           <AmountList amounts={d.cost} balances={game.purse} />
+          <AccountSelect cost={d.cost} />
           <p className="with-icon muted">
             <Icon name="clock" size={14} />
             {d.points} points

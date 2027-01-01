@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { purchaseCost, saleProceeds } from '@vanguard/game-engine';
 import type { MarketListing } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon } from '../components/Assets';
 import { StoreSelect } from '../components/StoreSelect';
+import { COINS } from '../game/bank';
 import { definitions, resourceName } from '../game/definitions';
 import { storesOf } from '../game/stores';
 import { hasBank } from '../game/trades';
@@ -11,8 +13,6 @@ import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
 import { Failure, Hint, Segmented } from '../ui/controls';
 import { Quantity } from '../ui/Quantity';
-
-const { market: TERMS } = definitions.config;
 
 const formatPrice = (price: number) =>
   price.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
@@ -28,15 +28,12 @@ export function MarketTab() {
       <div>
         <div className="between">
           <span className="with-icon">
-            <AssetIcon id={TERMS.currency} />
-            <strong className="number">
-              {(game.balances[TERMS.currency] ?? 0).toLocaleString()}
-            </strong>{' '}
-            coins
+            <AssetIcon id={COINS} />
+            <strong className="number">{game.coins.toLocaleString()}</strong> coins to spend
           </span>
           <Hint label="About the market">
             The more the market has of something, the less it pays. It only sells what players have
-            sold to it. Coins are paid into and out of your main inventory.
+            sold to it. Coins are paid into and out of the account that you choose.
           </Hint>
         </div>
         <table className="data-table selectable">
@@ -90,7 +87,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
   const name = resourceName(assetId);
   const store = stores.find((s) => s.id === storeId) ?? stores[0]!;
   const held = store.goods[assetId] ?? 0;
-  const coins = game.balances[TERMS.currency] ?? 0;
+  const terms = { ...definitions.config.market, spread: game.marketSpread };
   const commodity = definitions.resources.get(assetId)?.market;
   if (!commodity) return null;
 
@@ -100,8 +97,8 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
     quantity < 1
       ? 0
       : side === 'sell'
-        ? saleProceeds(commodity, TERMS, stock, quantity)
-        : purchaseCost(commodity, TERMS, stock, quantity);
+        ? saleProceeds(commodity, terms, stock, quantity)
+        : purchaseCost(commodity, terms, stock, quantity);
   const problem = !allowed
     ? 'You need a finished, undamaged bank to buy or sell.'
     : most < 1
@@ -110,8 +107,8 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
         : stock < 1
           ? 'The market has none.'
           : 'This store is full.'
-      : side === 'buy' && total > coins
-        ? 'You do not have enough coins.'
+      : side === 'buy' && total > game.coins
+        ? 'There are not enough coins in the account that pays.'
         : side === 'sell' && quantity > 0 && total === 0
           ? 'So little is not worth a single coin.'
           : null;
@@ -152,18 +149,21 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
           setWanted(0);
         }}
       />
-      <StoreSelect
-        label={side === 'sell' ? 'Out of' : 'Into'}
-        stores={stores}
-        value={store.id}
-        amountOf={assetId}
-        onChange={setStoreId}
-      />
+      <div className="fields">
+        <StoreSelect
+          label={side === 'sell' ? 'Out of' : 'Into'}
+          stores={stores}
+          value={store.id}
+          amountOf={assetId}
+          onChange={setStoreId}
+        />
+        <AccountSelect income={side === 'sell'} />
+      </div>
       <Quantity label={name} value={quantity} max={most} onChange={setWanted} />
       <p className="between order-total">
         <span>{side === 'sell' ? 'You get' : 'You pay'}</span>
         <span className="with-icon number">
-          <AssetIcon id={TERMS.currency} />
+          <AssetIcon id={COINS} />
           {total.toLocaleString()}
         </span>
       </p>
