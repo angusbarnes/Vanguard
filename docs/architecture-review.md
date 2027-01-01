@@ -152,15 +152,15 @@ How to work:
 
 These are decisions of the owner. Everything else in this plan (limits on how they work, order, technology) is Claude's proposal unless the owner accepted it in 6.5.
 
-- **Coins** leave item storage and are held in banks. A player chooses which bank to pay from. Banks can be raided.
-- **Default account:** not tied to a building, limit 250,000.
-- **Later:** banks can be opened to other players' deposits, so that newcomers have somewhere safe before they can defend a bank. The bank's owner sets a tariff per real day.
-- **Speed:** real time (1x) is the default and preferred. The speed setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers.
+- **Coins** leave item storage and are held in banks. A player chooses which bank to pay from. Banks can be raided. A players coin total sums across all their banks
+- **Default account:** not tied to a building, limit of 250,000 coin balance.
+- **Later:** banks can be opened to other players' deposits, so that newcomers have somewhere safe before they can defend their own bank. The bank's owner sets a tariff per real day.
+- **Speed:** real time (1x) is the default and preferred. The speed mutation setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers.
 - **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings.
 - **Logistics:** producers can be told which store to deliver to and which to draw from, set separately, within reasonable range. Scheduled convoys between warehouses and larger facilities. The inventory view shows the total and can filter by warehouse.
 - **Market:** more volatility than player trading alone gives. Admins can manipulate it (desktop interface only), spreads are configurable, and we trial a commodities API to mirror hourly real-world changes of known commodities, carefully scaled.
 - **Server tariff:** a daily rate set by the admin, default 0, to manage inflation. The aim is mild inflation.
-- **Client:** better levels of detail, with simple icons for clusters. The server sends each client only its share, which also makes fog of war easier.
+- **Client:** better levels of detail, with simple icons for clusters (for example, grouping a dense city of buildings into a single circle at high scales). The server sends each client only its share, which also makes fog of war easier.
 
 ### 6.2 Target design
 
@@ -206,7 +206,7 @@ Trade expiry (`trade/service.ts`) and the offline collection limit (`realtime/pr
 | 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started |
 | 8     | Characters, then detailed units         | XL   | 7     | Not started |
 
-**Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
+**Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world in memory simulation process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
 
 **Suggested model and effort** (judgement, not measured). For any large stage, let Opus write the stage plan even if Sonnet builds it.
 
@@ -230,7 +230,7 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 **Work:**
 
 1. **Purge.** Add a worker task in `workers/tasks.ts` (next to the session purge) that deletes processed `scheduled_events` and finished `production_jobs` older than a few real days, in batches. Keep failed events. Check that nothing reads finished jobs first.
-2. **Free first building.** `countFoundings` in `buildings/construction.ts` counts `FOUNDING` rows in the ledger. Replace it with a player state table (one row per world, player and building type), written in the same transaction as the founding. Not `player_settings`, which players can change. Founding must stay counted when the building is sold or destroyed.
+2. **Free first building.** `countFoundings` in `buildings/construction.ts` counts `FOUNDING` rows in the ledger. Replace it with a player state table (one row per world, player and building type), written in the same transaction as the founding. Not `player_settings`, which players can change. Founding must stay counted when the building is sold or destroyed. Be careful about the nuance that a player may found another free capital if all their capitals have been totally wiped from the map.
 3. **Real time for two timers.** Trade offer expiry and the offline collection limit. The scheduler only knows game time, so it needs a way to hold real-time due dates, which must ignore pause and speed.
 4. **World settings.** A table for values an admin changes while the game runs (tariff, spreads, price factors), with defaults from `apps/shared/src/definitions/game-config.ts`, and an admin route.
 5. Make the two clocks distinct in server code, so that each new timer picks one on purpose.
@@ -250,7 +250,7 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 1. Serve and cache terrain and deposits in chunks (32 x 32 to start). Load those near the camera and drop far ones. Tile rows in the database may stay; chunking is about what is sent.
 2. Make placement previews and tile cards cope with a chunk that has not arrived.
 3. Draw per chunk, and update only the buildings that changed (T10).
-4. Zoomed out: hide icons and sprites, and draw clusters as one symbol with owner colour and counts, worked out in the client for now.
+4. Zoomed out: hide icons and sprites, and draw building clusters as one symbol with owner colour and counts, worked out in the client for now.
 5. Apply changes from events, or fetch the one thing that changed, instead of refetching lists (T23).
 6. Generate a test map ten times the area, and measure frame rate and traffic before and after.
 
