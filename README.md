@@ -17,7 +17,7 @@ TypeScript throughout · React + Phaser 4 + Vite (client) · Fastify 5 + Socket.
 ```text
 apps/
   client/        React UI + Phaser rendering (Vite)
-  server/        Fastify API, Socket.IO, background worker, seed scripts
+  server/        Fastify API, Socket.IO, background tasks, seed scripts
   shared/        Data definitions, Zod schemas, shared types and constants
 packages/
   game-engine/   Pure game rules (no UI, HTTP or database code)
@@ -40,7 +40,7 @@ cp .env.example .env        # development defaults; edit if needed
 docker compose up -d db     # PostgreSQL on localhost:5433
 pnpm db:migrate             # apply migrations
 pnpm db:seed                # create the admin account (admin / admin123) and import Alpha World
-pnpm dev                    # API :3000, worker, client :5173
+pnpm dev                    # server :3000, client :5173
 ```
 
 Open http://localhost:5173 and register a player, or log in as the seeded admin.
@@ -53,7 +53,7 @@ Select a tile to found your free capital, then build mines and lumbermills on ne
 
 | Command                            | Purpose                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------- |
-| `pnpm dev`                         | Run API server, worker and client with reload                                 |
+| `pnpm dev`                         | Run the server and client with reload. Only one server can run a world        |
 | `pnpm test`                        | Unit and integration tests (integration needs the db container)               |
 | `pnpm typecheck`                   | Type-check every package                                                      |
 | `pnpm lint`                        | ESLint (includes game-engine architecture rules)                              |

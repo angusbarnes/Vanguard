@@ -153,13 +153,12 @@ Use a modular monolith.
 
 Do not introduce microservices.
 
-The API server and background worker may run as separate processes, but both should use the same application codebase and domain logic.
+The API, live events and background tasks run in one Node.js process, which is the only one that changes the world (4.3). Until 2027-01-01 the worker was a process of its own.
 
 The suggested deployment is:
 
 - One browser client.
-- One Node.js API server.
-- One Node.js background worker.
+- One Node.js server.
 - One PostgreSQL database.
 
 Initially, all server-side components can run on one VPS.
@@ -266,10 +265,10 @@ The workspace packages are:
 | `@vanguard/shared` | `apps/shared` | Data definitions (terrain, resources, ...), Zod schemas, API/socket types, constants | zod |
 | `@vanguard/game-engine` | `packages/game-engine` | Pure game rules and the definition registry | shared |
 | `@vanguard/db` | `packages/db` | Drizzle schema, migrations, database client | shared |
-| `@vanguard/server` | `apps/server` | Fastify API, Socket.IO, background worker, seed scripts | shared, game-engine, db |
+| `@vanguard/server` | `apps/server` | Fastify API, Socket.IO, background tasks, seed scripts | shared, game-engine, db |
 | `@vanguard/client` | `apps/client` | React UI and Phaser rendering | shared, game-engine (display only) |
 
-- **Database code lives in `packages/db`**, not a top-level `database/` folder. The API server and the worker both import it, and making it a workspace package gives it its own dependencies and typecheck. Seeding lives in `apps/server/src/bootstrap/seed.ts` because seeds should go through the same domain services as players (e.g. account registration), not raw inserts.
+- **Database code lives in `packages/db`**, not a top-level `database/` folder. The server and the command-line tools both import it, and making it a workspace package gives it its own dependencies and typecheck. Seeding lives in `apps/server/src/bootstrap/seed.ts` because seeds should go through the same domain services as players (e.g. account registration), not raw inserts.
 - **The game engine never imports UI, HTTP or database code.** An ESLint `no-restricted-imports` rule enforces this, and a `no-restricted-properties` rule bans `Date.now()` in the engine (rules receive game time from the caller).
 - **The client may run engine rules, for display only (Milestone 3).** It uses them to preview placement and to count production up between server updates. Sharing the code means the preview and the server cannot drift apart. The server still validates every command from its own data, and its answer is the only one that counts.
 - **Rule modules in the server may not read the wall clock.** ESLint bans `Date.now()` and `new Date()` without arguments in the server's assets, buildings, scheduler, clock and world modules. Real time enters only through the injected `WallClock`, so tests can control time.
@@ -299,23 +298,21 @@ The workspace packages are:
               │  Authentication     │
               │  Command handling   │
               │  Validation         │
-              │  Game Engine        │
               │                     │
+              ├─────────────────────┤
+              │    Worker tasks     │
+              │                     │
+              │  Due events         │
+              │  Market prices      │
+              │  Purging            │
+              │                     │
+              ├─────────────────────┤
+              │  Queue of the world │
+              │  one turn at a time │
+              │    Game Engine      │
               └──────────┬──────────┘
                          │
-                  PostgreSQL
-                         │
-              ┌──────────▼──────────┐
-              │                     │
-              │ Background Worker   │
-              │                     │
-              │ Event processing    │
-              │ Movement checks     │
-              │ Battle resolution   │
-              │ Resource collection  │
-              │ Scheduled actions   │
-              │                     │
-              └─────────────────────┘
+                    PostgreSQL
 ```
 
 ## 4.2 Responsibility separation
@@ -350,7 +347,7 @@ The API server is responsible for:
 
 ### Background worker
 
-The background worker is responsible for:
+"The worker" is the set of periodic tasks inside the server (19.3). It is responsible for:
 
 - Processing scheduled game events.
 - Calculating resource production.
@@ -363,6 +360,32 @@ The background worker is responsible for:
 - Performing automatic resource collection.
 
 It must be able to reconstruct what needs processing from the database after a restart.
+
+## 4.3 One process owns the world (transition plan stage 4a, 2027-01-01)
+
+Everything that changes the world happens in one process, one turn at a time. This is the first step towards a world that is kept in memory ([transition plan](architecture-review.md#6-transition-plan), stage 4): memory can only be trusted if nobody else changes what it stands for.
+
+- **The queue** (`world/queue.ts`). Players' commands, due events, market steps, presence, a player's first visit with the starting grant, changes of the clock and of settings all wait in one queue, in the order they came. `runInWorld` (`world/commands.ts`) takes a turn, brings the world up to date and runs a command. `inTurn` takes a turn only. A turn must never wait for another turn: it would wait for ever, so that is refused.
+- **What does not queue:** reading, logging in, preferences, cleared graves, and purging finished rows. They do not change the world. Their transactions use `transact` (`realtime/live.ts`) if they publish events.
+- **One server per world** (`claimWorld` in `app.ts`, `holdLock` in `packages/db`). At start-up the server takes a PostgreSQL advisory lock named after the world, and holds it on a connection of its own. A second server waits 15 seconds, for a restart, and then refuses to start. A crash frees the lock at once.
+- **If that connection breaks** (the database restarts, or `pnpm reset`), another server could take over. So the queue refuses every turn with status 503 until the lock is back, which the server tries four times a second.
+- **Live events wait for the commit** in memory and then go straight to Socket.IO (21).
+
+**Who holds what.** "Now" is after stage 4a. Memory holds nothing yet that cannot be read from the database again.
+
+| State | Before | Now | After 4b and 4c | After stage 5 |
+|---|---|---|---|---|
+| Terrain, definitions | Files and database, cached in memory | Same | Same, and deposits in memory too | Same |
+| Buildings, armies, convoys, battles, jobs, research | Database; loaded for each command and thrown away | Same | Memory; each change is saved at once | Memory; what only time changes is saved every few seconds |
+| Goods in stores | Database, changed by the ledger | Same | Memory and database together, by the ledger | Memory; no ledger |
+| Timers of the world | `scheduled_events` | Same | Read from the world itself | Same |
+| Coins, trades, market | Database | Same | Same | Same; offered goods are set aside in memory |
+| Trophies | Database | Same | Same | To be decided |
+| Accounts of players, settings, history | Database | Same | Same | Same |
+| The right to change the world | Either process, by a row lock in the database | The server, by its queue | Same | Same |
+| Live events before the commit | Database (`NOTIFY`) | Memory | Same | Same |
+
+**The row locks stay until stage 4b** (`lockWorld`, `FOR UPDATE`). The queue makes them unnecessary, but they cost little and guard against a mistake in the move.
 
 # 5. Game clock and progression
 
@@ -3609,6 +3632,10 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 `paying_choices` (migration `0033_paying_choices`) has at most one row per world and player: `any_account` (coins come from every account, 9.8) and `goods_account_id`, the ledger account of the store that orders take their goods from (8.8), null for every store. A player without a row pays from the chosen account and from every store.
 
+## 18.16 Reading many rows (2027-01-01)
+
+Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them (`getBuildingBalances`, `loadJobsInWorld`) a command that does nothing takes 43 ms instead of 225, with 816 buildings. The hourly collection still sends four, out of a thousand.
+
 # 19. Background processing and event scheduler
 
 ## 19.1 General approach
@@ -3670,7 +3697,7 @@ For example:
 
 These can be executed periodically by the worker.
 
-**Implementation (Milestone 1).** The worker is a separate process (`apps/server/src/bootstrap/worker.ts`) built on a `PeriodicTaskRunner`:
+**Implementation (Milestone 1; inside the server since 2027-01-01, 4.3).** The worker is a `PeriodicTaskRunner` that `apps/server/src/bootstrap/server.ts` starts once the server listens:
 
 - Each task has a name, an interval and an optional run-on-start flag.
 - A task never overlaps with itself: if a run is still in progress, the next tick is skipped.
@@ -3681,7 +3708,7 @@ Tasks so far: `advance-market` (below), `purge-expired-sessions` (hourly), `purg
 
 **Purge (2027-01-01).** `purge-finished-work` deletes processed events and finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. Failed events are kept, for somebody to look into. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged. The task also thins out the price history of the market (18.14).
 
-**Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a scheduled event, because one run can catch up on any number of steps, and there would be 288 events a day. It takes the world lock only when there is something to do.
+**Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a scheduled event, because one run can catch up on any number of steps, and there would be 288 events a day. It takes a turn in the world only when there is something to do.
 
 ## 19.4 Recovery
 
@@ -4078,7 +4105,7 @@ Clients can animate movement locally using authoritative timestamps.
 
 - New events: `world.building.created`, `world.building.completed`, `world.clock.changed`, `player.assets.changed` (new balances) and `player.notification`.
 - Sockets now also join `world:{world_id}`. World events carry only public building information; balances go only to `player:{player_id}`.
-- **Events travel through PostgreSQL** (`pg_notify`), because the worker is a separate process with no sockets of its own. They are sent inside the transaction that caused them, so they are delivered only if it commits. The API listens and relays them to Socket.IO rooms. No extra infrastructure such as Redis is needed.
+- **Events wait for the commit** (since 2027-01-01). What a transaction publishes is kept in memory until it has committed and then goes straight to Socket.IO, so clients only hear about what has happened (`realtime/live.ts`). Publishing outside `transact` or `inTurn` is an error. Before, events went through PostgreSQL (`pg_notify`), because the worker was a process without sockets; that also limited them to 8 KB.
 - Events are hints, not a reliable log: a client that was offline reloads its state when it reconnects.
 
 **Implementation (Milestone 4).** Two private events: `player.building.changed` (a job started or finished, or units moved) and `player.research.changed`. They carry only an id, and the client then loads the new state.
@@ -4355,10 +4382,7 @@ services:
         static frontend
 
     server:
-        node.js API
-
-    worker:
-        background processing
+        node.js API and background tasks (exactly one: see 4.3)
 
     database:
         PostgreSQL
@@ -4728,6 +4752,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 3.2, 4.1, 4.2, 4.3 (new), 18.16 (new), 19.3, 21, 25.2 | Transition plan stages 4.0 and 4a: the worker runs inside the server, everything that changes the world takes turns in one queue, one server per world, live events are sent after the commit without PostgreSQL, and requests with hundreds of ids are gone from every command. No rule of the game changed. |
 | 2027-01-01 | After M8 | 10.6 | Orders move prices less: depth is 10 times as large for raw materials and 3 times for food, and their effect halves in 12 hours instead of 24 (owner's decision). |
 | 2027-01-01 | After M8 | 8.8, 9.8, 17.8, 18.13, 18.15 (new), 20.4, 20.13, 21 | Orders can be paid automatically, from the fullest store or account and then the next; or goods from one chosen store (owner's request). |
 | 2027-01-01 | After M8 | 17.8 | The top bar counts coins in all accounts and pinned goods in all stores (owner's request). |

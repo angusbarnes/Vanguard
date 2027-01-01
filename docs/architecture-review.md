@@ -196,17 +196,17 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 
 ### 6.3 Order of stages
 
-| Stage | Content                                 | Size | Needs | Status          |
-| ----- | --------------------------------------- | ---- | ----- | --------------- |
-| 0     | Groundwork                              | S    |       | Done 2027-01-01 |
-| 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01 |
-| 2     | Money and banks                         | L    | 0     | Done 2027-01-01 |
-| 3     | Market                                  | M    | 2     | Done 2027-01-01 |
-| 4     | World process, then sending by area     | L    | 0, 1  | Not started     |
-| 5     | Economy inside the simulation           | XL   | 4     | Not started     |
-| 6     | Storage and logistics                   | L    | 5     | Not started     |
-| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started     |
-| 8     | Characters, then detailed units         | XL   | 7     | Not started     |
+| Stage | Content                                 | Size | Needs | Status           |
+| ----- | --------------------------------------- | ---- | ----- | ---------------- |
+| 0     | Groundwork                              | S    |       | Done 2027-01-01  |
+| 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01  |
+| 2     | Money and banks                         | L    | 0     | Done 2027-01-01  |
+| 3     | Market                                  | M    | 2     | Done 2027-01-01  |
+| 4     | World process, then sending by area     | L    | 0, 1  | 4a done, 4b next |
+| 5     | Economy inside the simulation           | XL   | 4     | Not started      |
+| 6     | Storage and logistics                   | L    | 5     | Not started      |
+| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started      |
+| 8     | Characters, then detailed units         | XL   | 7     | Not started      |
 
 **Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world in memory simulation process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
 
@@ -299,16 +299,29 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 4: world process
 
-**Why:** it removes the world reload and lock, and is the base for everything after. It is risky, so it changes structure and no game rules.
+**4.0 and 4a done 2027-01-01.** As built: spec 4.3, with a table of who holds what before and after each step, 18.16, 19.3 and 21. **4b is next.**
 
-**Starting point:** two processes, the API (`bootstrap/api.ts`) and the worker (`bootstrap/worker.ts`). Commands run through `runInWorld` and events through `withMilitary` (`battles/military.ts`), under `lockWorld` (`world/service.ts`). Live events go through PostgreSQL `NOTIFY` (`realtime/publish.ts`). Presence assumes one API process.
+**Why:** it removes the world reload and lock, and is the base for everything after. It is risky, so it changes structure and no game rules. It is not urgent for speed: most of the 0.47 s of section 2 was the network delay that 4.0 removed (spec 18.16). Characters, pathfinding and simpler mechanics are the reason.
 
-**Work, in order, each playable:**
+**The approach (agreed 2027-01-01): write to memory and the database together, and move the reads one by one.** Some 45 files read world data, but few places write it: goods only change in `postTransaction` (`assets/ledger.ts`), buildings in 20 places, jobs and research in a handful. Each write goes through one world module, which changes the open transaction and memory. A read that still uses SQL stays correct, because the transaction sees the same change. Commands get one handle (time, buildings, contents, events, transaction), which is also the shape that stage 5 moves into the engine.
 
-- **4a.** One process with a command queue. The worker's tasks put their work in the same queue. Behaviour is unchanged.
-- **4b.** Load the world once and keep it. The military state already holds armies, battles, convoys and buildings in one object, so keep it between commands. While economy commands still write to the database directly, reload what they touched. A failed transaction must leave memory unchanged: decide how (copy what a command touches, or reload it after a failure).
-- **4c.** Write back only what changed, under the persistence rules in 6.2. Move the command runner to `world/`. Move world timers out of `scheduled_events` as their owners move.
-- **4d.** Send buildings, armies and convoys by area, from memory: a client subscribes to the chunks it looks at. A player's own things are always known, as compact summaries, and the server sends cluster summaries for far views. Every "what may this player know" decision goes in **one server function**, which filters by area now and by sight in stage 7. Sight rules and decoys exist in `packages/game-engine/src/military/sight.ts`.
+**Work, in order, each playable and merged by itself:**
+
+- **4b. World in memory.** Load buildings and their contents, jobs, research, armies, convoys, active battles, main inventories, presence, clock and deposits once. Money, market, trades, trophies and history stay in the database.
+  - Bring the world up to date in a transaction of its own, then run the command, so that a refused command has little to undo.
+  - After a refusal, put back the values from before. After any other failure, including a commit whose outcome is unknown, load the world again.
+  - Reads wait for the running turn, so nobody sees what is not committed.
+  - Load again when the lock of the world was lost and is back (`claimWorld`). `world:import` and `db:seed` change a world from outside: make them refuse while a server runs, or tell it.
+  - Armies, battles and convoys have the shape of the engine. Buildings keep that of their rows until stage 5 rewrites the code that uses them.
+  - In the integration tests, compare memory with a fresh load after every turn. The same check becomes `pnpm world:verify`. About ten places in the tests edit tables directly and need a helper that loads the world again.
+  - Remove the row locks.
+- **4c. Timers from the world.** Work out what is due next from the entities, in one fixed order, and retire `scheduled_events`. Store the next due time only for the hourly collection and the daily tariff. Set a timer aside that keeps failing, and log it. Everything overdue happens before the next command; after a long downtime players see that the world is catching up.
+- **4d. Send by area.** A client subscribes to the chunks it looks at and gets a snapshot, then changes. Every "what may this player know" decision goes in **one server function**, for the map, building details, battles and radio towers. It filters by area now and by sight in stage 7. Sight rules and decoys exist in `packages/game-engine/src/military/sight.ts`.
+  - A moving army is sent to everyone who watches a chunk on its way, so nothing is tracked per tick before stage 7.
+  - Placement checks and trade offers rely on knowing every building, so they need requests of their own.
+  - The list of a player's own buildings stays as it is: stage 5 changes what is in it.
+
+**Changed from the first plan:** saving every few seconds moves to stage 5, because goods go through the ledger until then, and battles get random ids, so that playing one again after a crash could contradict what players were told.
 
 **Done when:** a command no longer loads the world, traffic does not grow with things that are off screen, and a test kills and restarts the process and finds nothing a player was told had happened to be lost.
 
@@ -370,19 +383,24 @@ Any time after stage 2, best after raids have been played. Owners open a bank to
 
 Unless marked answered, the owner has not answered these. Each has a proposed answer: confirm it when planning the stage.
 
-| Stage | Question                                                                                     | Proposed                                                                    |
-| ----- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                                  |
-| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | Answered: a percentage of a player's total (2027-01-01)                     |
-| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | Answered: at once (2027-01-01)                                              |
-| 2     | How much does a raid take? What if the attacker's account is full?                           | Answered: by damage; what does not fit stays (2027-01-01)                   |
-| 2     | What happens to coin income when the account is full?                                        | It spills into other accounts; then sales are refused, other income is lost |
-| 3     | Live real prices, or delayed or replayed ones?                                               | Answered: none, prices are simulated (2027-01-01)                           |
-| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                                               |
-| 5     | Can the main inventory be raided?                                                            | No, as now                                                                  |
-| 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                                  |
-| 5     | Do units and trophies count towards the cap?                                                 | No                                                                          |
-| 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals                  |
+| Stage | Question                                                                                     | Proposed                                                                                                        |
+| ----- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                                                                      |
+| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | Answered: a percentage of a player's total (2027-01-01)                                                         |
+| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | Answered: at once (2027-01-01)                                                                                  |
+| 2     | How much does a raid take? What if the attacker's account is full?                           | Answered: by damage; what does not fit stays (2027-01-01)                                                       |
+| 2     | What happens to coin income when the account is full?                                        | It spills into other accounts; then sales are refused, other income is lost                                     |
+| 3     | Live real prices, or delayed or replayed ones?                                               | Answered: none, prices are simulated (2027-01-01)                                                               |
+| 4b    | Should the present development world survive?                                                | Answered: yes (2027-01-01)                                                                                      |
+| 4c    | After downtime, may players act before everything overdue has happened?                      | Answered: no, they wait while the world catches up (2027-01-01)                                                 |
+| 4d    | Are players warned of armies that they are not looking at?                                   | Answered: of those whose way enters a chunk with a building of theirs, until fog of war (2027-01-01)            |
+| 4d    | What does the far zoom show of others?                                                       | Answered: groups of buildings with owner and number, and battles, but no armies except those above (2027-01-01) |
+| 4d    | Which world is 4d measured with?                                                             | Answered: 400 x 400 tiles, 16 players, 5,000 buildings, 500 armies (2027-01-01)                                 |
+| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                                                                                   |
+| 5     | Can the main inventory be raided?                                                            | No, as now                                                                                                      |
+| 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                                                                      |
+| 5     | Do units and trophies count towards the cap?                                                 | No                                                                                                              |
+| 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals                                                      |
 
 ### 6.6 Risks
 
