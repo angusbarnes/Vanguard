@@ -10,6 +10,7 @@ import type {
 import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
+import { observerOf } from '../visibility/knowledge';
 import { readWorld } from '../world/queue';
 import { listFreeConstructions } from './construction';
 import {
@@ -74,12 +75,23 @@ export async function getBuilding(
 ): Promise<BuildingDetailResponse> {
   return readWorld(ctx, async () => {
     const { building, now } = await findBuilding(ctx, world, buildingId);
-    if (building.ownerPlayerId !== playerId) {
+    if ((await knowledge(ctx, building, playerId, now)) !== 'everything') {
       return { owned: false, building: toPublicBuilding(building, now) };
     }
     return { owned: true, building: await ownedView(ctx, building, now) };
   });
 }
+
+const knowledge = async (
+  ctx: GameContext,
+  building: BuildingRecord,
+  playerId: string,
+  now: number,
+) => {
+  const { worldId } = building;
+  const observer = await observerOf(ctx.definitions, ctx.db, { worldId, playerId, now });
+  return observer.building(building);
+};
 
 /** What could be collected right now, which excludes units. Owner only. */
 export async function getBuildingInventory(
@@ -90,7 +102,7 @@ export async function getBuildingInventory(
 ): Promise<BuildingInventoryResponse> {
   return readWorld(ctx, async () => {
     const { building, now } = await findBuilding(ctx, world, buildingId);
-    if (building.ownerPlayerId !== playerId) throw buildingNotFound();
+    if ((await knowledge(ctx, building, playerId, now)) !== 'everything') throw buildingNotFound();
     const { contents } = await ownedView(ctx, building, now);
     return {
       accountId: building.inventoryAccountId,

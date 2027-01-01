@@ -18,6 +18,7 @@ import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { transact } from '../realtime/live';
+import { knowledgeOfBattle } from '../visibility/knowledge';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 
@@ -86,7 +87,8 @@ export async function getBattle(
     battle,
     rounds: rounds.map((r) => {
       // Only those who took part learn what the armies fought with.
-      const tookPart = battle.armies.some((a) => a.ownerId === playerId);
+      const owners = battle.armies.map((a) => ({ ownerPlayerId: a.ownerId }));
+      const tookPart = knowledgeOfBattle(playerId, owners) === 'inside';
       const conditions = Object.fromEntries(
         Object.entries(r.conditions).map(([armyId, { supply, ...rest }]) => {
           const own = battle.armies.some((a) => a.armyId === armyId && a.ownerId === playerId);
@@ -141,7 +143,7 @@ async function toBattles(
   );
   return rows.map((b) => {
     const present = participants.filter((p) => p.battleId === b.id);
-    const tookPart = present.some((p) => p.ownerPlayerId === playerId);
+    const tookPart = knowledgeOfBattle(playerId, present) === 'inside';
     return {
       id: b.id,
       name: b.name,

@@ -9,6 +9,8 @@ import { runInWorld } from '../world/commands';
 import { buildingName } from '../buildings/construction';
 import { loadBuildings, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
+import { getGameTime } from '../clock/service';
+import { observerOf } from '../visibility/knowledge';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import {
@@ -17,6 +19,7 @@ import {
   loadConvoyStates,
   loadTrophiesIn,
   toConvoy,
+  type ConvoyRecord,
 } from './convoy-records';
 import { cargoEntries, requireGoods, requireSpace } from './stock';
 
@@ -31,14 +34,19 @@ export async function listConvoys(
   return readWorld(ctx, async () => {
     const records = await loadConvoys(ctx.db, { worldId: world.id });
     const states = await loadConvoyStates(ctx.db, records);
-    const own = records.filter((c) => c.ownerPlayerId === playerId);
+    const now = await getGameTime(ctx, ctx.db, world.id);
+    const observer = await observerOf(ctx.definitions, ctx.db, {
+      worldId: world.id,
+      playerId,
+      now,
+    });
+    const isOwn = (c: ConvoyRecord) => observer.convoy(c, states.get(c.id)!.leg) === 'everything';
+    const own = records.filter(isOwn);
     const trophies = await loadTrophiesIn(
       ctx.db,
       own.map((c) => c.inventoryAccountId),
     );
-    return records.map((c) =>
-      toConvoy(c, states.get(c.id)!, c.ownerPlayerId === playerId ? trophies : null),
-    );
+    return records.map((c) => toConvoy(c, states.get(c.id)!, isOwn(c) ? trophies : null));
   });
 }
 

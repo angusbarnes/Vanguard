@@ -31,11 +31,12 @@ import { commandWorld } from '../world/commands';
 import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
 import { memoryOf } from '../world/memory';
+import { observerOf } from '../visibility/knowledge';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { getGameTime } from '../clock/service';
 import { knownCompletions, loadResearch } from '../research/service';
-import { loadArmies, toArmy, withHoldings } from './records';
+import { legOf, loadArmies, toArmy, withHoldings } from './records';
 
 /**
  * Army queries and orders (spec 12.4, 12.6, 15). An order stores one straight
@@ -55,13 +56,19 @@ export async function listArmies(
   return readWorld(ctx, async () => {
     const records = await loadArmies(ctx.db, { worldId: world.id });
     const research = await loadResearch(ctx.definitions, ctx.db, world.id, [playerId]);
+    const now = await getGameTime(ctx, ctx.db, world.id);
     const view = {
       definitions: ctx.definitions,
       research: knownCompletions(research.get(playerId)),
-      now: await getGameTime(ctx, ctx.db, world.id),
+      now,
     };
+    const observer = await observerOf(ctx.definitions, ctx.db, {
+      worldId: world.id,
+      playerId,
+      now,
+    });
     return (await withHoldings(ctx.definitions, ctx.db, records)).map(({ army, ...holdings }) =>
-      toArmy(army, holdings, army.ownerPlayerId === playerId ? view : null),
+      toArmy(army, holdings, observer.army(army, legOf(army)) === 'everything' ? view : null),
     );
   });
 }

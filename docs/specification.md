@@ -408,6 +408,17 @@ The server loads the world once, when it is first needed, and answers from memor
 
 **To change a table of the world by hand,** stop the server first. It would not notice, and would go on with the old values.
 
+## 4.5 What a player may know (transition plan stage 4d, 2027-01-01)
+
+One module decides how much of something a player is shown: `visibility/knowledge.ts`. Everything that shows a building, army, convoy or battle asks it, so that the fog of war (stage 7) changes one place.
+
+| Answer | When | What is shown |
+|---|---|---|
+| `everything` | It is their own | All of it, orders and contents included |
+| `inside` | A radio tower listens in (12.7), or they fought in the battle | Also what it is made of, with decoys as what they look like |
+| `outside` | Otherwise | Where it is, whose it is and how large |
+| `nothing` | Never yet | Nothing: for the fog of war |
+
 # 5. Game clock and progression
 
 ## 5.1 Clock architecture
@@ -4743,6 +4754,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.5 (new) | Transition plan stage 4d, first step: one module decides what a player may know. No change to what anybody sees. |
 | 2027-01-01 | After M8 | 4.3, 4.4, 5.6, 8.3, 13.2, 18.9, 18.16, 19, 21, 23 | Transition plan stage 4c: timers are read from the world, in one fixed order, and `scheduled_events` is gone. Everything overdue happens before a command, hourly collections too. Players see when the world catches up. A player who returns in time has no last collection. Collecting saves all buildings in one statement. |
 | 2027-01-01 | After M8 | 4.3, 4.4 (new), 10.2, 18.16, 19, 20.9, 23.1, 24.3 | Transition plan stage 4b: the world is in the memory of the server, saved with every change and compared with the database in all integration tests. What is overdue gets a transaction of its own. No row locks. `pnpm world:verify`; seeding and importing refuse while a server runs. No change to the rules of the game. |
 | 2027-01-01 | After M8 | 3.2, 4.1, 4.2, 4.3 (new), 18.16 (new), 19.3, 21, 25.2 | Transition plan stages 4.0 and 4a: the worker runs inside the server, everything that changes the world takes turns in one queue, one server per world, live events are sent after the commit without PostgreSQL, and requests with hundreds of ids are gone from every command. No rule of the game changed. |
