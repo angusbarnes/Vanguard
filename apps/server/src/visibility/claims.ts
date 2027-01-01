@@ -15,6 +15,12 @@ export const getClaims = (ctx: GameContext, world: WorldRow): Promise<ClaimsResp
     claimsIn(ctx.definitions, ctx.db, world.id, await getGameTime(ctx, ctx.db, world.id)),
   );
 
+/** Whether a building of this kind is part of the claims. */
+export function isClaim(definitions: DefinitionRegistry, buildingType: string): boolean {
+  const definition = definitions.buildings.get(buildingType);
+  return definition?.effects != null || definition?.limit?.perWorld !== undefined;
+}
+
 export async function claimsIn(
   definitions: DefinitionRegistry,
   db: DbExecutor,

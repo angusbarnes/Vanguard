@@ -10,7 +10,7 @@ import type { WorldChange } from '../realtime/live';
 import { memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { ChunkGrid } from './chunks';
-import { claimsIn } from './claims';
+import { claimsIn, isClaim } from './claims';
 import { knowledgeOfBattle, observerOf } from './knowledge';
 import { blockKey, blockOf, settlementBlocks } from './settlements';
 
@@ -109,7 +109,12 @@ export class AreaFeed {
     try {
       const scene = await Scene.of(this.ctx, changes[0]!.worldId);
       const viewers = [...this.viewers].filter((v) => v.worldId === scene.worldId);
-      if (changes.some((c) => c.kind === 'building')) {
+      const { buildings } = memoryOf(this.ctx.db);
+      const claimsMatter = changes.some((c) => {
+        const building = c.kind === 'building' && buildings.get(c.id);
+        return building && isClaim(this.ctx.definitions, building.buildingType);
+      });
+      if (claimsMatter) {
         const claims = JSON.stringify(await scene.claims());
         if (claims !== this.claims) viewers.forEach((v) => v.claimsChanged());
         this.claims = claims;
@@ -131,7 +136,7 @@ export class AreaFeed {
 /** The world at the moment of a turn. What several viewers need is worked out once. */
 class Scene {
   private readonly armyViews = new Map<string, Promise<Army>>();
-  private standing: Promise<BuildingRecord[]> | null = null;
+  private standing: BuildingRecord[] | null = null;
   private moving: Promise<ArmyRecord[]> | null = null;
 
   private constructor(
@@ -148,7 +153,10 @@ class Scene {
     return new Scene(ctx, worldId, new ChunkGrid(world), await getGameTime(ctx, ctx.db, worldId));
   }
 
-  buildings = () => (this.standing ??= loadBuildings(this.ctx.db, { worldId: this.worldId }));
+  buildings = () =>
+    (this.standing ??= memoryOf(this.ctx.db)
+      .buildings.by('world', this.worldId)
+      .filter((b) => b.status !== 'destroyed'));
   armies = () => (this.moving ??= loadArmies(this.ctx.db, { worldId: this.worldId }));
   convoys = () => loadConvoys(this.ctx.db, { worldId: this.worldId });
   claims = (): Promise<ClaimsResponse> =>
@@ -209,11 +217,17 @@ async function tell(
     settlements: null,
   };
 
-  // New buildings and orders change what the player has to be told about.
-  const lookAround = how.lookAround || update.own.armies || update.own.buildings.length > 0;
-  if (lookAround) {
+  const { lookAround } = how;
+  const changed = new Set(changes.map((c) => c.id));
+  /** What may have come into view, or left it. */
+  const affected = new Set(changed);
+  const ownBuildings = update.own.buildings.length > 0;
+  if (lookAround || ownBuildings) {
     const mine = await loadBuildings(db, { worldId, ownerPlayerId: playerId });
     viewer.homes = new Set(mine.map((b) => grid.at({ x: b.tileX, y: b.tileY })));
+  }
+  if (lookAround || update.own.armies) {
+    const before = viewer.targets;
     viewer.targets = new Set(
       (await scene.armies())
         .filter((a) => a.ownerPlayerId === playerId)
@@ -225,20 +239,22 @@ async function tell(
         ])
         .filter((id) => id !== null),
     );
+    for (const id of viewer.targets) if (!before.has(id)) affected.add(id);
+    for (const id of before) if (!viewer.targets.has(id)) affected.add(id);
   }
   const { watched, far, homes, targets, followed } = viewer;
   const wanted = (id: string) => targets.has(id) || followed.includes(id);
 
-  const changed = new Set(changes.map((c) => c.id));
   const observer = await observerOf(definitions, db, { worldId, playerId, now });
-  /** Goes through everything that may have come into view, or through what has changed. */
+  /** Tells about those that are seen and new or different, and about those no longer seen. */
   const compare = async <T extends { id: string; ownerPlayerId: string }>(
     things: readonly T[],
+    all: boolean,
     isSeen: (thing: T) => boolean,
     show: (thing: T) => void | Promise<void>,
   ) => {
     for (const thing of things) {
-      if (!lookAround && !changed.has(thing.id)) continue;
+      if (!all && !affected.has(thing.id)) continue;
       const { id } = thing;
       if (thing.ownerPlayerId === playerId || !isSeen(thing)) {
         if (known.delete(id)) update.gone.push(id);
@@ -251,10 +267,11 @@ async function tell(
   /** Only what changed, when that is enough. */
   const ofKind = (kind: WorldChange['kind']) => changes.filter((c) => c.kind === kind);
   const buildings = lookAround
-    ? await scene.buildings()
-    : await loadBuildings(db, { ids: ofKind('building').map((c) => c.id) });
+    ? scene.buildings()
+    : await loadBuildings(db, { ids: [...affected] });
   await compare(
     buildings,
+    lookAround,
     (b) =>
       (watched.has(grid.at({ x: b.tileX, y: b.tileY })) || wanted(b.id)) &&
       observer.building(b) !== 'nothing',
@@ -262,20 +279,24 @@ async function tell(
   );
   const isAttacked = (a: ArmyRecord) =>
     a.nextStrikeAt !== null && memory.buildings.get(a.targetBuildingId)?.ownerPlayerId === playerId;
-  if (lookAround || ofKind('army').length > 0) {
+  // Armies go to the player's buildings, or attack them.
+  const allArmies = lookAround || ownBuildings;
+  if (allArmies || [...affected].some((id) => memory.armies.get(id))) {
     await compare(
       await scene.armies(),
+      allArmies,
       (a) =>
         (crosses(scene.way(legOf(a)), watched, homes) || wanted(a.id) || isAttacked(a)) &&
         observer.army(a, legOf(a)) !== 'nothing',
       async (a) => void update.armies.push(await scene.army(a)),
     );
   }
-  if (lookAround || ofKind('convoy').length > 0) {
+  if (lookAround || [...affected].some((id) => memory.convoys.get(id))) {
     const convoys = await scene.convoys();
     const shown: typeof convoys = [];
     await compare(
       convoys,
+      lookAround,
       (c) =>
         (crosses(scene.way(legOf(c)), watched) || wanted(c.id)) &&
         observer.convoy(c, legOf(c)) !== 'nothing',
@@ -319,7 +340,7 @@ async function tell(
   const touched = ofKind('building').flatMap((c) => memory.buildings.get(c.id) ?? []);
   if (how.allSettlements || (far && touched.length > 0)) {
     const keys = new Map(touched.map((b) => [blockKey(blockOf(b)), blockOf(b)]));
-    const there = await scene.buildings();
+    const there = scene.buildings();
     const blocks = settlementBlocks(
       definitions,
       how.allSettlements ? there : there.filter((b) => keys.has(blockKey(blockOf(b)))),
