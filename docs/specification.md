@@ -361,6 +361,29 @@ The API server is responsible for:
 
 It must be able to reconstruct what needs processing from the database after a restart.
 
+### Who decides, and who carries out (transition plan stage 5d, 2027-01-01)
+
+A decision about the game is a function in `packages/game-engine` that gets plain data and returns plain data: how much a building has made, which store takes it, who eats from where, what pays for an order, what an order at the market comes to, what becomes of the contents of a destroyed building. The server does the same four things around it every time:
+
+1. read what the rule needs from memory (4.4);
+2. call the rule;
+3. write down the result with `postTransaction` and `changeRow`, or turn a refusal into an error message;
+4. tell those who should know.
+
+So a rule can be tested without a server or a database (`economy/rules.test.ts` takes a few milliseconds), and the same rule holds wherever it is used. What stays in the server is what has to do with the order of things: that a building is brought up to date before it is changed, and that auras are closed before they end (7.6). Armies, battles and convoys have worked this way from the start (14, 15).
+
+| Rules | In the engine |
+|---|---|
+| Production, seasonal harvests | `economy/production.ts` |
+| Collection, stores and their room, reach of capitals | `economy/collection.ts`, `economy/storage.ts` |
+| Jobs, and what a building can make | `economy/recipes.ts` |
+| Income, upkeep, people and food | `economy/income.ts`, `economy/upkeep.ts`, `economy/population.ts` |
+| Who pays | `economy/needs.ts`, `economy/banking.ts` |
+| Construction, builders, damage, repair, loot | `buildings/` |
+| Research | `research/research.ts` |
+| Market orders and prices | `economy/market.ts` |
+| Trade terms, and the way of traded goods | `trade/` |
+
 ## 4.3 One process owns the world (transition plan stage 4a, 2027-01-01)
 
 Everything that changes the world happens in one process, one turn at a time. That is what makes it safe to keep the world in memory (4.4): memory can only be trusted if nobody else changes what it stands for.
@@ -4827,6 +4850,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.2 | Transition plan stage 5d: the rules of the economy that were still in the server moved into the engine, as functions without a database. No game rule changed. |
 | 2027-01-01 | After M8 | 4.4, 11.2, 18.16, 19.2, 19.4, 24.3 | Transition plan stage 5c: production and the hourly collection happen in memory alone and are saved every 5 seconds or with the next command. After a crash they happen again. A continuous building uses one job row again and again. No game rule changed. |
 | 2027-01-01 | After M8 | 9.5, 18.3, 18.16, 20.3, 24.3 | Transition plan stage 5b: goods and units leave the journal. There are totals per day, and events are kept for 30 days. The History tab shows both. |
 | 2027-01-01 | After M8 | 4.4, 9.5, 18.16, 24.3 | Transition plan stage 5a: changes happen in memory first, and each turn saves once. `tools/replay-world.ts` shows that two versions of the code play the same world in the same way. No game rule changed. |

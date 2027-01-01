@@ -1,5 +1,5 @@
 import { buildings, type Transaction } from '@vanguard/db';
-import { drawFrom, MINUTE_MS, needName } from '@vanguard/game-engine';
+import { drawFrom, isStillSupplied, MINUTE_MS, needName, supplyFor } from '@vanguard/game-engine';
 import { changeRow } from '../world/memory';
 import { findPlayerAccountId, getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -8,7 +8,7 @@ import { payFrom, suppliesFor } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
-import { loadBuildings, statusAt } from './records';
+import { loadBuildings, statusAt, suppliedTime } from './records';
 import { closeSurroundings } from './surroundings';
 
 /**
@@ -34,11 +34,11 @@ export async function payUpkeep(
     const [building] = await settleBuildings(ctx, tx, locked, now);
     const upkeep = building && needs(building.buildingType);
     if (!upkeep) continue;
-    const { ownerPlayerId, suppliedFrom, suppliedUntil } = building;
+    const { ownerPlayerId } = building;
     const place = `${buildingName(ctx, building)} at (${building.tileX}, ${building.tileY})`;
     // Somebody who has just been supplied goes on without a gap.
-    const goesOn =
-      suppliedFrom !== null && suppliedUntil !== null && suppliedUntil.getTime() >= now;
+    const before = suppliedTime(building);
+    const goesOn = isStillSupplied(before, now);
 
     const sources = await suppliesFor(definitions, tx, building, now, upkeep);
     const [missing] = Object.keys(drawFrom(definitions, upkeep, sources).missing);
@@ -67,9 +67,10 @@ export async function payUpkeep(
     });
     if (!goesOn) await closeSurroundings(ctx, tx, building, now);
     const interval = definitions.config.autoCollectionIntervalMinutes * MINUTE_MS;
+    const supplied = supplyFor(before, now, interval);
     changeRow(tx, buildings, id, {
-      suppliedFrom: goesOn ? suppliedFrom : new Date(now),
-      suppliedUntil: new Date(now + interval),
+      suppliedFrom: new Date(supplied.from),
+      suppliedUntil: new Date(supplied.until),
     });
     const accountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
     if (accountId) {

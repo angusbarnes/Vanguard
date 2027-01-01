@@ -6,7 +6,13 @@ import {
   type Transaction,
   type WorldRow,
 } from '@vanguard/db';
-import { assetName, boostAt, drawFrom, jobTotals, transferEntries } from '@vanguard/game-engine';
+import {
+  assetName,
+  drawFrom,
+  planJob,
+  recipeRefusal,
+  transferEntries,
+} from '@vanguard/game-engine';
 import type { BuildingCommandResponse, RecipeDefinition, StartJobRequest } from '@vanguard/shared';
 import { addRow, changeRow, memoryOf } from '../world/memory';
 import { AppError } from '../api/errors';
@@ -149,22 +155,23 @@ async function requireAvailable(
   recipe: RecipeDefinition,
   now: number,
 ): Promise<void> {
-  if (!recipe.madeAt.includes(building.buildingType)) {
+  const { worldId, ownerPlayerId } = building;
+  const research = await loadResearch(ctx.definitions, tx, worldId, [ownerPlayerId]);
+  const completed = completedAt(research.get(ownerPlayerId), now);
+  const refusal = recipeRefusal(recipe, building.buildingType, completed);
+  if (refusal === 'RECIPE_NOT_AVAILABLE') {
     throw new AppError(
       409,
-      'RECIPE_NOT_AVAILABLE',
+      refusal,
       `${recipe.name} is not made at a ${buildingName(ctx, building)}.`,
     );
   }
-  if (!recipe.requiresResearch) return;
-  const { worldId, ownerPlayerId } = building;
-  const research = await loadResearch(ctx.definitions, tx, worldId, [ownerPlayerId]);
-  if (!completedAt(research.get(ownerPlayerId), now).has(recipe.requiresResearch)) {
-    const required = ctx.definitions.research.get(recipe.requiresResearch);
+  if (refusal) {
+    const id = recipe.requiresResearch ?? '';
     throw new AppError(
       409,
-      'RESEARCH_REQUIRED',
-      `${recipe.name} requires research: ${required?.name ?? recipe.requiresResearch}.`,
+      refusal,
+      `${recipe.name} requires research: ${ctx.definitions.research.get(id)?.name ?? id}.`,
     );
   }
 }
@@ -187,10 +194,8 @@ async function beginJob(
 ): Promise<ProductionJobRow> {
   const { worldId } = building;
   const { quantity, at } = job;
-  // How fast it works is decided when it starts, whatever happens around it later (spec 7.6).
   const boosts = (await loadBoosts(ctx.definitions, tx, worldId, [building])).get(building.id);
-  const speed = boostAt(boosts ?? [], 'work_speed', at);
-  const { inputs, outputs, durationMs } = jobTotals(recipe, quantity, speed);
+  const { inputs, outputs, completesAt } = planJob(recipe, quantity, boosts ?? [], at);
   const jobId = job.after?.id ?? randomUUID();
   const payment = payFrom(
     ctx.definitions,
@@ -209,7 +214,6 @@ async function beginJob(
       entries: payment,
     });
   }
-  const completesAt = at + durationMs;
   const row = {
     recipeId: recipe.id,
     quantity,

@@ -1,4 +1,7 @@
-import type { GameConfig } from '@vanguard/shared';
+import type { AssetAmounts, GameConfig } from '@vanguard/shared';
+import type { DefinitionRegistry } from '../definitions/registry';
+import { subtractUnits } from '../military/combat';
+import { drawFrom, type Source } from './needs';
 
 /**
  * People and their food (spec 7.5). Each house holds its own number of people,
@@ -62,4 +65,39 @@ export function feedHouseholds(
     );
   }
   return { people, eaten: total };
+}
+
+/** A meal, and what was taken for it from where. */
+export interface ServedMeal extends Meal {
+  taken: { accountId: string; amounts: AssetAmounts }[];
+}
+
+/**
+ * The same with food from stores. Each house has its own, in the order in which
+ * they are used. Where several eat from the same store, the first come first.
+ */
+export function feedFromStores(
+  registry: DefinitionRegistry,
+  houses: readonly Household[],
+  /** By house id. */
+  storesOf: ReadonlyMap<string, readonly Source[]>,
+): ServedMeal {
+  const rules = registry.config.population;
+  /** What is left in each store that somebody has eaten from. */
+  const left = new Map<string, Source['holds']>();
+  const taken: ServedMeal['taken'] = [];
+  const meal = feedHouseholds(rules, houses, (house, wanted) => {
+    const stores = (storesOf.get(house.id) ?? []).map(({ accountId, holds }) => ({
+      accountId,
+      holds: left.get(accountId) ?? holds,
+    }));
+    const draw = drawFrom(registry, { [rules.eats]: wanted }, stores);
+    for (const [accountId, amounts] of draw.taken) {
+      taken.push({ accountId, amounts });
+      const { holds } = stores.find((s) => s.accountId === accountId)!;
+      left.set(accountId, subtractUnits(holds, amounts));
+    }
+    return wanted - (draw.missing[rules.eats] ?? 0);
+  });
+  return { ...meal, taken };
 }

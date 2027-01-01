@@ -9,6 +9,7 @@ import {
   distanceBetween,
   MINUTE_MS,
   positionAt,
+  productionAfterRepair,
   repairCost,
   tileCentre,
   transferEntries,
@@ -207,13 +208,9 @@ async function finishRepair(
     ...NO_REPAIR,
     health: definition.health,
     damagedAt: null,
-    // Time spent on an unfinished unit still counts.
     ...(production && {
       lastProductionAt: new Date(
-        Math.max(
-          production.lastProductionAt, // Damaged before it was finished.
-          now - Math.max(0, stoppedAt - production.lastProductionAt),
-        ),
+        productionAfterRepair(production.lastProductionAt, stoppedAt, now),
       ),
     }),
   };

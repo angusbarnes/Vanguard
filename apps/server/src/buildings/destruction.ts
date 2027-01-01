@@ -1,8 +1,8 @@
 import { buildings, productionJobs, type Transaction } from '@vanguard/db';
 import {
+  addUnits,
+  divideContents,
   instanceTransferEntries,
-  spoilsOf,
-  subtractUnits,
   transferEntries,
 } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
@@ -56,10 +56,10 @@ export async function destroyBuilding(
 
   // What it had produced before the damage is part of the contents.
   const output = productionAt(ctx.definitions, building, state, by.at)?.made ?? {};
-  const contents = { ...state.inventory };
-  for (const [id, n] of Object.entries(output)) contents[id] = (contents[id] ?? 0) + n;
-  const goods = by.loot ? spoilsOf(ctx.definitions, contents).goods : {};
-  const lost = subtractUnits(subtractUnits(contents, goods), by.captured);
+  const { loot: goods, lost } = divideContents(ctx.definitions, addUnits(state.inventory, output), {
+    captured: by.captured,
+    canLoot: by.loot,
+  });
 
   // Trophies in a warehouse are nobody's loot: their owner gets them back. On display
   // in a museum, they are what the destroyer has come for (spec 8.12).

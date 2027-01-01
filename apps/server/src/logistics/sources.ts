@@ -1,11 +1,11 @@
 import { type Transaction } from '@vanguard/db';
 import {
   drawFrom,
-  fullestFirst,
   fullestVaults,
   isMoney,
   isWarehouse,
   needName,
+  payingStores,
   transferEntries,
   warehousesAround,
   type DefinitionRegistry,
@@ -102,14 +102,13 @@ export async function payForOrder(
   cost: Readonly<Needs>,
   toAccountId: string,
 ): Promise<JournalEntry[]> {
-  const stores = await storesOf(registry, tx, worldId, playerId, now);
   const { goodsAccountId } = await loadPayingChoice(tx, worldId, playerId);
-  const chosen = stores.filter((s) => s.accountId === goodsAccountId);
+  const paying = payingStores(await storesOf(registry, tx, worldId, playerId, now), goodsAccountId);
   const sources = [
-    ...(chosen.length > 0 ? chosen : fullestFirst(stores)),
+    ...paying.stores,
     ...(await moneyFor(registry, tx, { worldId, playerId }, now, cost, true)),
   ];
-  const where = chosen.length > 0 ? ' in the store that you pay from' : '';
+  const where = paying.isChosen ? ' in the store that you pay from' : '';
   return payFrom(registry, sources, cost, toAccountId, where);
 }
 

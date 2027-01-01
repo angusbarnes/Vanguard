@@ -1,10 +1,10 @@
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
+  capitalReaches,
   countOf,
   instanceTransferEntries,
   isWarehouse,
-  isWithinRadius,
   serviceRadius,
   transferEntries,
   type DefinitionRegistry,
@@ -157,18 +157,7 @@ const isInReach = (
   capital: BuildingRecord,
   place: BuildingRecord,
   now: number,
-) => {
-  const radius = registry.buildings.get(capital.buildingType)?.effects?.collectionRadius;
-  return (
-    radius !== undefined &&
-    statusAt(capital, now) === 'active' &&
-    isWithinRadius(
-      { x: capital.tileX, y: capital.tileY },
-      { x: place.tileX, y: place.tileY },
-      radius,
-    )
-  );
-};
+) => statusAt(capital, now) === 'active' && capitalReaches(registry, capital, place);
 
 /** Refuses anything that is not a good, and nothing at all. */
 export function requireGoods(registry: DefinitionRegistry, { goods, trophyIds }: Cargo): void {

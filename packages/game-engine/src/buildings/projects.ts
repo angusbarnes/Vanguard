@@ -1,3 +1,4 @@
+import type { BuildingDefinition } from '@vanguard/shared';
 import type { DefinitionRegistry } from '../definitions/registry';
 
 /**
@@ -82,4 +83,38 @@ export function rescheduleProjects<T extends Project>(
     if (startsAt !== p.startsAt) moved.push({ ...p, startsAt, completesAt });
   }
   return moved;
+}
+
+/** When a building is or was worked on, in game time (ms). */
+export interface WorkTimes {
+  construction: Project | null;
+  repair: Project | null;
+}
+
+/** The projects of a building that are at work or waiting at a moment. */
+export const projectsAt = (
+  { construction, repair }: WorkTimes,
+  at: number,
+): (Project & { kind: keyof WorkTimes })[] => [
+  ...(construction && construction.completesAt > at
+    ? [{ ...construction, kind: 'construction' as const }]
+    : []),
+  ...(repair && repair.completesAt > at ? [{ ...repair, kind: 'repair' as const }] : []),
+];
+
+/**
+ * Whether the next building of a type costs a player nothing (spec 7.3): the first
+ * one, and for some types also the one that follows when the last was destroyed.
+ */
+export function isFreeBuilding(
+  { construction }: BuildingDefinition,
+  /** How many the player has had for free. */
+  founded: number,
+  /** All of this type that the player has or had. */
+  own: readonly { destroyed: boolean }[],
+): boolean {
+  if (!construction.freeFirst) return false;
+  if (founded === 0) return true;
+  // Each one lost earns at most one, and only for those who have none left.
+  return !!construction.freeAfterLoss && own.every((b) => b.destroyed) && founded <= own.length;
 }

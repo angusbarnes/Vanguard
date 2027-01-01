@@ -91,6 +91,37 @@ export const purchaseCost = (
   return Math.ceil(market.basePrice * Math.exp(drift) * area * (1 + spread) - EPSILON);
 };
 
+export type Quote =
+  | { ok: true; coins: number; /** The state of the price afterwards. */ pressure: number }
+  | { ok: false; code: 'WORTH_NOTHING' | 'MARKET_SOLD_OUT' }
+  | { ok: false; code: 'PRICE_CHANGED'; coins: number };
+
+/** What an order comes to, and what it does to the price (spec 10.6). */
+export function quoteOrder(
+  market: Commodity,
+  terms: Terms,
+  price: Pick<PriceState, 'drift' | 'pressure'> & { spread: number | null },
+  order: {
+    side: 'buy' | 'sell';
+    quantity: number;
+    /** The least that a seller wants, or the most that a buyer pays. */
+    limit?: number | undefined;
+  },
+  stock: number,
+): Quote {
+  const { side, quantity, limit } = order;
+  if (side === 'sell') {
+    const coins = saleProceeds(market, terms, price, quantity);
+    if (coins === 0) return { ok: false, code: 'WORTH_NOTHING' };
+    if (limit !== undefined && coins < limit) return { ok: false, code: 'PRICE_CHANGED', coins };
+    return { ok: true, coins, pressure: price.pressure + quantity };
+  }
+  if (quantity > stock) return { ok: false, code: 'MARKET_SOLD_OUT' };
+  const coins = purchaseCost(market, terms, price, quantity, price.spread ?? market.spread);
+  if (limit !== undefined && coins > limit) return { ok: false, code: 'PRICE_CHANGED', coins };
+  return { ok: true, coins, pressure: price.pressure - quantity };
+}
+
 /** The normal price at this moment of the real year compared to the base price, as a logarithm. */
 export function seasonalDrift({ season }: Commodity, at: number): number {
   if (!season) return 0;

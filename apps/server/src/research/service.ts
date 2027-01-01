@@ -6,9 +6,9 @@ import {
   type WorldRow,
 } from '@vanguard/db';
 import {
+  bankProgress,
   missingPrerequisites,
   researchCompletesAt,
-  researchProgressAt,
   type CompletedResearch,
   type DefinitionRegistry,
   type ResearchProject,
@@ -298,11 +298,11 @@ export async function interruptResearch(
     await finishProject(ctx, tx, project);
   } else if (project) {
     const counted = toProject(ctx.definitions, project.row);
-    const from = Math.max(at, project.row.countedFrom.getTime());
     if (counted) {
+      const { banked, countedFrom } = bankProgress(counted, universities, at);
       changeRow(tx, playerResearch, project.row.id, {
-        bankedProgress: researchProgressAt(counted, universities, from),
-        countedFrom: new Date(from),
+        bankedProgress: banked,
+        countedFrom: new Date(countedFrom),
       });
     }
   }

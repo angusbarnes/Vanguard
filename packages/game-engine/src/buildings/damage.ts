@@ -1,6 +1,6 @@
 import type { AssetAmounts, BuildingDefinition } from '@vanguard/shared';
 import type { DefinitionRegistry } from '../definitions/registry';
-import type { UnitCounts } from '../military/combat';
+import { subtractUnits, type UnitCounts } from '../military/combat';
 
 /** Damage to buildings, and what follows from it (spec 16). Times are game time in ms. */
 
@@ -66,4 +66,37 @@ export function spoilsOf(registry: DefinitionRegistry, contents: UnitCounts): Sp
     if (taken > 0) spoils[unit ? 'units' : 'goods'][id] = taken;
   }
   return spoils;
+}
+
+/**
+ * From when production counts once a building is whole again. It stood still
+ * meanwhile, but time spent on an unfinished unit before that still counts.
+ */
+export const productionAfterRepair = (
+  /** Up to when its production has been written down. */
+  lastProductionAt: number,
+  stoppedAt: number,
+  now: number,
+): number =>
+  Math.max(
+    lastProductionAt, // Damaged before it was finished.
+    now - Math.max(0, stoppedAt - lastProductionAt),
+  );
+
+/** What becomes of the contents of a destroyed building. */
+export interface Fall {
+  /** Goods for the player who destroyed it. */
+  loot: Record<string, number>;
+  /** Everything else, apart from the units that were captured. */
+  lost: Record<string, number>;
+}
+
+/** Divides the contents of a destroyed building (spec 16.7). Only who is there can take something. */
+export function divideContents(
+  registry: DefinitionRegistry,
+  contents: UnitCounts,
+  { captured, canLoot }: { captured: UnitCounts; canLoot: boolean },
+): Fall {
+  const loot = canLoot ? spoilsOf(registry, contents).goods : {};
+  return { loot, lost: subtractUnits(subtractUnits(contents, loot), captured) };
 }

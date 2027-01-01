@@ -80,6 +80,19 @@ export function researchCompletesAt(
   return null;
 }
 
+/**
+ * The project as it goes on after one of the universities stops or starts again:
+ * everything so far is put aside, and counting starts anew.
+ */
+export function bankProgress(
+  project: ResearchProject,
+  sources: readonly ResearchSource[],
+  at: number,
+): ResearchProject {
+  const from = Math.max(at, project.countedFrom);
+  return { ...project, banked: researchProgressAt(project, sources, from), countedFrom: from };
+}
+
 /** Extra output of a resource, in percent, from research completed by `time`. */
 export function productionBonusAt(
   registry: DefinitionRegistry,

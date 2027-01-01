@@ -1,5 +1,6 @@
 import type { DefinitionRegistry } from '../definitions/registry';
 import { isWithinRadius } from '../buildings/range';
+import { subtractUnits } from '../military/combat';
 
 /**
  * Warehouses (spec 8.9): what fits into them, and which of them looks after a
@@ -64,4 +65,57 @@ export function warehousesAround<T extends StoreSite>(
       return radius !== null && isWithinRadius({ x: w.tileX, y: w.tileY }, at, radius);
     })
     .sort((a, b) => distance(a) - distance(b) || (a.id < b.id ? -1 : 1));
+}
+
+/** How much more a store takes. Room is kept for everything that is on its way there. */
+export const freeSpace = (capacity: number, held: number, expected: number): number =>
+  Math.max(0, capacity - held - expected);
+
+/** Somewhere that goods can go. */
+export interface Destination {
+  accountId: string;
+  /** How much more fits. It goes down as things arrive. */
+  room: number;
+}
+
+/**
+ * Puts goods into the first place as far as they fit, the rest into the next,
+ * and so on. What is in no part of the result stays where it was.
+ */
+export function distribute(
+  goods: Amounts,
+  destinations: readonly Destination[],
+): { to: string; goods: Record<string, number> }[] {
+  const parts: { to: string; goods: Record<string, number> }[] = [];
+  let left: Amounts = goods;
+  for (const destination of destinations) {
+    const part = fitInto(left, destination.room);
+    const size = countOf(part);
+    if (size === 0) continue;
+    destination.room -= size;
+    left = subtractUnits(left, part);
+    parts.push({ to: destination.accountId, goods: part });
+  }
+  return parts;
+}
+
+/** How far a type of building collects for the main inventory; null if it is no capital. */
+export const capitalRadius = (registry: DefinitionRegistry, buildingType: string): number | null =>
+  registry.buildings.get(buildingType)?.effects?.collectionRadius || null;
+
+/** Whether the main inventory can be reached from a place through this capital (spec 8.3). */
+export function capitalReaches(
+  registry: DefinitionRegistry,
+  capital: StoreSite,
+  place: Pick<StoreSite, 'tileX' | 'tileY'>,
+): boolean {
+  const radius = capitalRadius(registry, capital.buildingType);
+  return (
+    radius !== null &&
+    isWithinRadius(
+      { x: capital.tileX, y: capital.tileY },
+      { x: place.tileX, y: place.tileY },
+      radius,
+    )
+  );
 }

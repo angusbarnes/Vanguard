@@ -11,6 +11,7 @@ import {
 } from '@vanguard/db';
 import {
   instanceTransferEntries,
+  isFreeBuilding,
   MINUTE_MS,
   unmetRequirement,
   validatePlacement,
@@ -237,25 +238,21 @@ async function checkPlacement(
   );
 }
 
-/**
- * Whether the next building of a type costs the player nothing: the first one,
- * and for some types also the one that follows when the last was destroyed.
- */
+/** Whether the next building of a type costs the player nothing. */
 async function isFree(
   db: DbExecutor,
   worldId: string,
   playerId: string,
-  { id, construction }: BuildingDefinition,
+  definition: BuildingDefinition,
 ): Promise<boolean> {
-  if (!construction.freeFirst) return false;
-  const founded = await countFoundings(db, worldId, playerId, id);
-  if (founded === 0) return true;
-  if (!construction.freeAfterLoss) return false;
+  // Most types are never free, and then there is nothing to look up.
+  if (!definition.construction.freeFirst) return false;
+  const founded = await countFoundings(db, worldId, playerId, definition.id);
   const own = memoryOf(db)
     .buildings.by('owner', playerId)
-    .filter((b) => b.worldId === worldId && b.buildingType === id);
-  // Each one lost earns at most one, and only for those who have none left.
-  return own.every((b) => b.status === 'destroyed') && founded <= own.length;
+    .filter((b) => b.worldId === worldId && b.buildingType === definition.id)
+    .map((b) => ({ destroyed: b.status === 'destroyed' }));
+  return isFreeBuilding(definition, founded, own);
 }
 
 /** How many buildings of a type the player has had for free. */

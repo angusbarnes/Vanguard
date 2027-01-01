@@ -2,6 +2,7 @@ import { buildings, type Transaction } from '@vanguard/db';
 import {
   builderCount,
   nextProjectStart,
+  projectsAt,
   rescheduleProjects,
   type Project,
 } from '@vanguard/game-engine';
@@ -24,32 +25,28 @@ async function loadProjects(
   owner: { worldId: string; playerId: string },
   at: number,
 ): Promise<BuildingProject[]> {
-  const time = new Date(at);
   const records = await loadBuildings(tx, {
     worldId: owner.worldId,
     ownerPlayerId: owner.playerId,
   });
   return records.flatMap((building) => {
-    const { constructionStartedAt, constructionCompletesAt, repairStartedAt, repairCompletesAt } =
-      building;
-    const projects: BuildingProject[] = [];
-    if (building.status === 'under_construction' && constructionCompletesAt > time) {
-      projects.push({
-        building,
-        kind: 'construction',
-        startsAt: constructionStartedAt.getTime(),
-        completesAt: constructionCompletesAt.getTime(),
-      });
-    }
-    if (repairStartedAt && repairCompletesAt && repairCompletesAt > time) {
-      projects.push({
-        building,
-        kind: 'repair',
-        startsAt: repairStartedAt.getTime(),
-        completesAt: repairCompletesAt.getTime(),
-      });
-    }
-    return projects;
+    const { repairStartedAt, repairCompletesAt } = building;
+    return projectsAt(
+      {
+        construction:
+          building.status === 'under_construction'
+            ? {
+                startsAt: building.constructionStartedAt.getTime(),
+                completesAt: building.constructionCompletesAt.getTime(),
+              }
+            : null,
+        repair:
+          repairStartedAt && repairCompletesAt
+            ? { startsAt: repairStartedAt.getTime(), completesAt: repairCompletesAt.getTime() }
+            : null,
+      },
+      at,
+    ).map((project) => ({ ...project, building }));
   });
 }
 

@@ -3,8 +3,7 @@ import {
   assetName,
   commoditiesOf,
   marketPrice,
-  purchaseCost,
-  saleProceeds,
+  quoteOrder,
   transferEntries,
   type DefinitionRegistry,
 } from '@vanguard/game-engine';
@@ -111,27 +110,23 @@ export async function placeOrder(
     const stock = (await getBalances(tx, stockAccountId))[assetId] ?? 0;
 
     const goods = { [assetId]: quantity };
-    let coins: number;
-    /** Goods that the market gains, or loses. */
-    const gained = side === 'sell' ? quantity : -quantity;
-    if (side === 'sell') {
-      coins = saleProceeds(market, terms, price, quantity);
-      if (coins === 0) {
-        throw new AppError(409, 'WORTH_NOTHING', 'So little of it is not worth a single coin.');
+    const quote = quoteOrder(market, terms, price, { side, quantity, limit }, stock);
+    if (!quote.ok) {
+      switch (quote.code) {
+        case 'WORTH_NOTHING':
+          throw new AppError(409, quote.code, 'So little of it is not worth a single coin.');
+        case 'MARKET_SOLD_OUT':
+          throw new AppError(
+            409,
+            quote.code,
+            `The market only has ${stock.toLocaleString('en')} × ${name}.`,
+          );
+        case 'PRICE_CHANGED':
+          throw priceChanged(quote.coins);
       }
-      if (limit !== undefined && coins < limit) throw priceChanged(coins);
-    } else {
-      if (quantity > stock) {
-        throw new AppError(
-          409,
-          'MARKET_SOLD_OUT',
-          `The market only has ${stock.toLocaleString('en')} × ${name}.`,
-        );
-      }
-      coins = purchaseCost(market, terms, price, quantity, price.spread ?? market.spread);
-      if (limit !== undefined && coins > limit) throw priceChanged(coins);
-      if (store) await requireSpace(ctx, tx, store, { goods, trophyIds: [] });
     }
+    const { coins, pressure } = quote;
+    if (side === 'buy' && store) await requireSpace(ctx, tx, store, { goods, trophyIds: [] });
     const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
     const payment =
       side === 'sell'
@@ -148,9 +143,14 @@ export async function placeOrder(
           ? [...transferEntries(goodsAccountId, stockAccountId, goods), ...payment]
           : [...payment, ...transferEntries(stockAccountId, goodsAccountId, goods)],
     });
-    const moved = { ...price, pressure: price.pressure + gained };
+    const moved = { ...price, pressure };
     await savePrice(tx, moved);
-    const listing = listingOf(terms, commodity, moved, stock + gained);
+    const listing = listingOf(
+      terms,
+      commodity,
+      moved,
+      side === 'sell' ? stock + quantity : stock - quantity,
+    );
     const balances = await getBalances(tx, playerAccountId);
     await publishToWorld(tx, world.id, 'world.market.changed', listing);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });

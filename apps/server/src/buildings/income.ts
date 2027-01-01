@@ -1,12 +1,5 @@
 import { buildings, type Transaction } from '@vanguard/db';
-import {
-  addUnits,
-  exhibitIncome,
-  incomeBetween,
-  transferEntries,
-  unitTotal,
-  type JournalEntry,
-} from '@vanguard/game-engine';
+import { hasIncome, incomeDue, transferEntries, type JournalEntry } from '@vanguard/game-engine';
 import { changeRow } from '../world/memory';
 import { getBalances, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -18,17 +11,15 @@ import { buildingName } from './construction';
 import { workedAt, type BuildingRecord } from './records';
 
 /** Whether a finished building supplies its owner by itself (spec 8.6). */
-export const hasIncome = (ctx: GameContext, b: BuildingRecord) => {
-  const definition = ctx.definitions.buildings.get(b.buildingType);
-  return b.status === 'active' && (!!definition?.incomePerDay || !!definition?.exhibits);
-};
+export const paysIncome = (ctx: GameContext, b: BuildingRecord) =>
+  b.status === 'active' && hasIncome(ctx.definitions.buildings.get(b.buildingType));
 
 /**
  * Pays the income of one player's buildings up to `now`, as one ledger
  * transaction. `last_production_at` records until when a building has paid. A
  * museum earns according to the trophies in it now (spec 8.12). Money that no account
  * has room for is lost.
- * The buildings must be locked and pass `hasIncome`.
+ * The buildings must be finished and have an income.
  */
 export async function payIncome(
   ctx: GameContext,
@@ -57,16 +48,13 @@ export async function payIncome(
     if (!definition) continue;
     const start = b.constructionCompletesAt.getTime();
     const shown = trophies.filter((t) => t.accountId === b.inventoryAccountId).length;
-    const { [currency]: money = 0, ...goods } = incomeBetween(
-      addUnits(definition.incomePerDay ?? {}, exhibitIncome(definition, shown)),
-      {
-        start,
-        from: b.lastProductionAt?.getTime() ?? start,
-        until: workedAt(ctx.definitions, b, now),
-      },
-    );
-    // Still owed: the next run counts it. But an empty museum must not be paid for this time later.
-    if (money + unitTotal(goods) === 0 && !definition.exhibits) continue;
+    const due = incomeDue(definition, shown, {
+      start,
+      from: b.lastProductionAt?.getTime() ?? start,
+      until: workedAt(ctx.definitions, b, now),
+    });
+    if (!due) continue;
+    const { [currency]: money = 0, ...goods } = due;
     paying.push(b);
     entries.push(...transferEntries(source, playerAccountId, goods));
     earned += money;

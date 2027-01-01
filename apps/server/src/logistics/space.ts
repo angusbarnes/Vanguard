@@ -1,5 +1,5 @@
 import { type DbExecutor } from '@vanguard/db';
-import { countOf, type DefinitionRegistry } from '@vanguard/game-engine';
+import { countOf, freeSpace, type DefinitionRegistry } from '@vanguard/game-engine';
 import { getBalancesByAccount } from '../assets/accounts';
 import type { BuildingRecord } from '../buildings/records';
 import { memoryOf } from '../world/memory';
@@ -36,7 +36,7 @@ export async function loadFreeSpace(
       const expected = coming
         .filter((c) => c.buildingId === b.id)
         .reduce((sum, c) => sum + held(c.accountId), 0);
-      return [b.id, Math.max(0, capacity - held(b.inventoryAccountId) - expected)];
+      return [b.id, freeSpace(capacity, held(b.inventoryAccountId), expected)];
     }),
   );
 }

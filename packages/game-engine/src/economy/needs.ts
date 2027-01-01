@@ -37,6 +37,21 @@ export function fullestFirst(sources: readonly Source[]): Source[] {
   return [...sources].sort((a, b) => total(b) - total(a));
 }
 
+/**
+ * The stores that pay for an order, in the order in which they do (spec 8.8): the
+ * one that the player has chosen and no other, or all of them, the fullest first.
+ * A chosen store that they no longer have does not count.
+ */
+export function payingStores(
+  stores: readonly Source[],
+  chosenAccountId: string | null,
+): { stores: Source[]; isChosen: boolean } {
+  const chosen = stores.filter((s) => s.accountId === chosenAccountId);
+  return chosen.length > 0
+    ? { stores: chosen, isChosen: true }
+    : { stores: fullestFirst(stores), isChosen: false };
+}
+
 export interface Draw {
   /** What to take from each account; accounts that give nothing are left out. */
   taken: Map<string, AssetAmounts>;

@@ -1,4 +1,5 @@
 import type { AssetAmounts, BuildingDefinition, Needs, RecipeDefinition } from '@vanguard/shared';
+import { boostAt, type Boost } from '../buildings/auras';
 import { MINUTE_MS } from '../clock/game-clock';
 import type { DefinitionRegistry } from '../definitions/registry';
 
@@ -55,4 +56,31 @@ export function jobTotals(
       (recipe.durationMinutes * MINUTE_MS * quantity * 100) / (100 + speedPercent),
     ),
   };
+}
+
+/**
+ * A batch that starts at a moment in game time (ms). How fast the building works
+ * is decided then, whatever happens around it later (spec 7.6).
+ */
+export function planJob(
+  recipe: RecipeDefinition,
+  quantity: number,
+  boosts: readonly Boost[],
+  at: number,
+): Pick<JobTotals, 'inputs' | 'outputs'> & { completesAt: number } {
+  const speed = boostAt(boosts, 'work_speed', at);
+  const { inputs, outputs, durationMs } = jobTotals(recipe, quantity, speed);
+  return { inputs, outputs, completesAt: at + durationMs };
+}
+
+/** Why a building cannot make something; null if it can. */
+export function recipeRefusal(
+  recipe: RecipeDefinition,
+  buildingType: string,
+  /** Research that its owner has completed. */
+  completed: ReadonlySet<string>,
+): 'RECIPE_NOT_AVAILABLE' | 'RESEARCH_REQUIRED' | null {
+  if (!recipe.madeAt.includes(buildingType)) return 'RECIPE_NOT_AVAILABLE';
+  const { requiresResearch } = recipe;
+  return requiresResearch && !completed.has(requiresResearch) ? 'RESEARCH_REQUIRED' : null;
 }

@@ -2,11 +2,9 @@ import { buildings, type Transaction } from '@vanguard/db';
 import {
   assetsMeeting,
   builderCount,
-  drawFrom,
-  feedHouseholds,
+  feedFromStores,
   foodDemand,
   populationOf,
-  subtractUnits,
   transferEntries,
   yieldsAny,
   type Household,
@@ -79,29 +77,17 @@ async function feedPlayer(
   const playerAccountId = await findPlayerAccountId(tx, worldId, playerId);
   if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
   const farms = await openFarms(ctx, tx, worldId, owned, now);
-  // Where each house eats from. A place that several share is one object in all of them.
   const larders = new Map<string, Source[]>();
-  const places = new Map<string, Source>();
   for (const house of houses) {
     const supplies = await suppliesFor(ctx.definitions, tx, house, now);
-    larders.set(
-      house.id,
-      [...supplies, ...farms].map((s) => places.get(s.accountId) ?? s),
-    );
-    for (const s of larders.get(house.id) ?? []) places.set(s.accountId, s);
+    larders.set(house.id, [...supplies, ...farms]);
   }
   const sink = await getSystemAccountId(tx, worldId, 'consumption');
   const entries: JournalEntry[] = [];
-  const meal = feedHouseholds(rules, households, (house, wanted) => {
-    const larder = larders.get(house.id) ?? [];
-    const { taken, missing } = drawFrom(ctx.definitions, { [rules.eats]: wanted }, larder);
-    for (const [accountId, amounts] of taken) {
-      entries.push(...transferEntries(accountId, sink, amounts));
-      const source = larder.find((s) => s.accountId === accountId);
-      if (source) source.holds = subtractUnits(source.holds, amounts);
-    }
-    return wanted - (missing[rules.eats] ?? 0);
-  });
+  const meal = feedFromStores(ctx.definitions, households, larders);
+  for (const { accountId, amounts } of meal.taken) {
+    entries.push(...transferEntries(accountId, sink, amounts));
+  }
   const before = builderCountOf(ctx, owned, now);
   const changed: string[] = [];
   for (const house of houses) {

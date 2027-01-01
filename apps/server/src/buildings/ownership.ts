@@ -5,7 +5,7 @@ import { closeBankAccounts } from '../bank/accounts';
 import type { GameContext } from '../context';
 import { publishChange, publishToPlayer } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
-import { hasIncome, payIncome } from './income';
+import { paysIncome, payIncome } from './income';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
@@ -35,7 +35,7 @@ export async function closeAccounts(
   const { worldId, ownerPlayerId } = settled;
 
   await writeDownProduction(ctx, tx, settled, now, 'Produced before changing hands');
-  if (hasIncome(ctx, settled)) {
+  if (paysIncome(ctx, settled)) {
     const playerAccountId = await findPlayerAccountId(tx, worldId, ownerPlayerId);
     if (!playerAccountId) throw new Error(`Player ${ownerPlayerId} has no account`);
     await payIncome(ctx, tx, {
