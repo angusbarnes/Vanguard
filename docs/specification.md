@@ -1207,14 +1207,21 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 
 | Who needs something | Takes it from |
 |---|---|
-| Construction, repairs, research | The main inventory, then every warehouse, the oldest first |
+| Construction, repairs, research | *Automatic*: the store that holds the most goods, then the next. Or only the store the player chose |
 | Jobs, houses, guns, armies beside a building | Warehouses around the building that are set to supply, the nearest first, then the main inventory |
 | Trade offers and the market | The one store the player chooses |
-| Anything that costs coins | The one account the player chose (9.8) |
+| Anything that costs coins | *Automatic*: the fullest account, then the next. Or only the account the player chose (9.8) |
 
 `drawFrom` in `economy/needs.ts` is the one place that decides this. A need can be met from several stores, and by several goods if it names a tag (9.7): the goods are used in the order in which they are defined, not the cheapest or the most plentiful.
 
-Without the first row, a warehouse beside a capital would lock the player's own wood away, because it collects before the capital does.
+**Automatic or chosen (2027-01-01).** For the first row, the stores are the main inventory and every finished warehouse, wherever it is. The choice is remembered by the server (18.15) and holds for all three kinds of order, on every device.
+
+- **Automatic** is the default, so that nobody's own goods are locked away: a warehouse beside a capital collects before the capital does. "The most" counts all goods in a store, not only those that are needed: whoever pays sees at a glance which store that is. What the fullest store lacks comes from the next, good by good.
+- **A chosen store** pays alone. If it has too little, the order is refused, whatever the others hold.
+- If the chosen store is destroyed or sold, the choice is automatic again.
+- Market orders and trade offers still name one store each. Goods of an offer have to come back to somewhere, and a sale out of many stores would hide where they went.
+
+`payForOrder` in `apps/server/src/logistics/sources.ts` applies the choice; `fullestFirst` in `economy/needs.ts` is the order.
 
 ## 8.9 Warehouses (2026-12-31)
 
@@ -1476,9 +1483,12 @@ Coins are money, not goods: they lie in accounts, never in a store, a building o
 | Own account: every player has one, tied to no building | 250,000 | No |
 | One in each finished bank that the player owns | 10,000,000 | Yes (16.7) |
 
-**Paying.** Everything that costs coins is paid from one account, the *paying account*: the one the player chose last, on any screen. The server remembers the choice, so commands do not name an account and all devices agree. Without enough in it the command is refused, whatever there is in the others. If its bank is gone, the own account pays.
+**Paying.** The player chooses on any screen what everything that costs coins is paid from. The server remembers the choice, so commands do not name an account and all devices agree.
 
-**Being paid.** Coins go into the paying account, then the own account, then the banks, the oldest first, as far as there is room and nothing is frozen. If some still do not fit:
+- **One account**, the *paying account*. Without enough in it the command is refused, whatever there is in the others. If its bank is gone, the own account pays. This is the default, with the own account.
+- **Automatic** (2027-01-01): the account with the most coins, and then the next, as far as needed. Frozen accounts are passed over. It applies to every payment: orders, the market, trades and upkeep.
+
+**Being paid.** Coins go into the paying account (with automatic payment there is none), then the own account, then the banks, the oldest first, as far as there is room and nothing is frozen. If some still do not fit:
 
 | Coins from | What happens to the rest |
 |---|---|
@@ -1486,6 +1496,8 @@ Coins are money, not goods: they lie in accounts, never in a store, a building o
 | Income, such as a museum's | Lost |
 | A refund, a returned offer, or an admin | Paid anyway, above the limit |
 | A raid | Stays in the raided bank |
+
+With automatic payment, sales thus go where nobody can raid them first. The coins of an offer that several accounts paid for come back into the one that gave the most, as far as it has room.
 
 **Moving coins** between own accounts is instant, from anywhere to anywhere.
 
@@ -1553,7 +1565,7 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 - **What can be offered:** goods and trophies from one store, the main inventory or a warehouse, units from own finished buildings, and buildings. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
 - **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
 - **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
-- **Coins** (9.8) come out of the paying account into escrow when the offer is made. The offer remembers the account: that is where they return to, and where the seller is paid. They are in the other player's account the moment the offer is accepted, without a convoy.
+- **Coins** (9.8) come out of the paying account (or several, 9.8) into escrow when the offer is made. The offer remembers the account: that is where they return to, and where the seller is paid. They are in the other player's account the moment the offer is accepted, without a convoy.
 - **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
 - **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a real-time `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
 - **Offers are never deleted.** The closed ones are each player's trade history.
@@ -1665,7 +1677,7 @@ Volatility is about twice that of the real world, so that something happens with
 **Coins** are the money (9.8). The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, and lose them to raids on their banks. Since prices recover, steady sellers earn more than they did when sales pressed a price down for good; the tariff (9.8) is there to take out what is too much.
 
 - **An order is carried out at once,** from or into any store of the player at any distance. The market has no place on the map, so there is no road for a convoy to take.
-- Coins are paid out of the paying account, and into the player's accounts (9.8).
+- Coins are paid out of the paying account (or several), and into the player's accounts (9.8).
 - The client sends the total it showed as a `limit`. If the price has become worse in between, by an order or a step, the order is refused (`PRICE_CHANGED`).
 - Every world has one market, shared by all players. Its stock is the balance of an asset account, so the ledger guarantees that it cannot sell what it does not have.
 - An admin can set a price, a target, a spread and the stock, and stop the random movement (22.5, 22.6).
@@ -2869,7 +2881,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.8 Economy and building client (Milestone 3)
 
-- **Top bar:** pinned goods, builders and the game clock (17.18). Coins and pinned goods are the full totals, over all accounts and all stores; the tooltip says what is in the account that pays, and in warehouses. Administrators get speed and pause controls in the player menu until there is an administration interface.
+- **Top bar:** pinned goods, builders and the game clock (17.18). Coins and pinned goods are the full totals, over all accounts and all stores; the tooltip says what can be spent, and what is in warehouses. Beside a cost, *Goods from* and *Coins from* choose what pays; what it lacks is red. Administrators get speed and pause controls in the player menu until there is an administration interface.
 - **Building card:** an own building shows construction progress, or its rate, contents and Collect; a capital collects from everything in range. Another player's building shows only its type, owner and construction progress.
 - **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
@@ -3575,7 +3587,7 @@ Migration `0027_wonders` adds `supplied_from` and `supplied_until` to `buildings
 
 ## 18.13 Bank accounts (2027-01-01)
 
-`bank_accounts` (migration `0031_bank_accounts`) has a row for every account: its ledger account (type `BANK`, which holds the balance), world, holder, the bank it is in (null for a player's own account), and when it was last chosen to pay. The latest choice pays. `closed_at` is set when the bank is destroyed or sold; the row stays, because the journal refers to it. Two partial unique indexes allow one own account per player, and one open account per bank and holder.
+`bank_accounts` (migration `0031_bank_accounts`) has a row for every account: its ledger account (type `BANK`, which holds the balance), world, holder, the bank it is in (null for a player's own account), and when it was last chosen to pay. The latest choice pays, unless payment is automatic (18.15). `closed_at` is set when the bank is destroyed or sold; the row stays, because the journal refers to it. Two partial unique indexes allow one own account per player, and one open account per bank and holder.
 
 `trade_offers.money_account_id` is the seller's account that the coins of an offer came from, or go to.
 
@@ -3591,6 +3603,10 @@ Migration `0032_market_prices`. Both tables are in real time.
 - `market_price_history` is what the market paid at each step. Every step is kept for two days and then one an hour for 31 days, which is what the charts show (19.3).
 
 Prices are not assets, so they are not in the ledger. Changes by an admin are recorded in `world_setting_changes` with the key `market:<commodity>`.
+
+## 18.15 Paying choices (2027-01-01)
+
+`paying_choices` (migration `0033_paying_choices`) has at most one row per world and player: `any_account` (coins come from every account, 9.8) and `goods_account_id`, the ledger account of the store that orders take their goods from (8.8), null for every store. A player without a row pays from the chosen account and from every store.
 
 # 19. Background processing and event scheduler
 
@@ -3834,6 +3850,8 @@ Players should only be able to inspect accounts they own or are authorised to vi
 
 **Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account. Since 2027-01-01 the history covers all of their money accounts as well (9.8), and leaves out what only moved between them.
 
+`GET /api/assets` also says which store orders are paid from, as `goodsFrom`: `automatic`, `main` or the id of a warehouse. `PUT /api/stores/paying` with `{ goodsFrom }` changes it (8.8). Refusal: `STORE_NOT_FOUND`.
+
 ## 20.5 Trading
 
 ```text
@@ -3995,8 +4013,8 @@ Own buildings also list `boosts` (the auras that help them now) and `supplied` (
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/bank` | Own accounts with balance, limit and whether they are frozen, the one that pays first; the server tariff and when it is next due |
-| `PUT /api/bank/paying` | `{ accountId }`: pay from this one from now on |
+| `GET /api/bank` | Own accounts with balance, limit, whether they are frozen and whether they pay; whether payment is `automatic`; the server tariff and when it is next due |
+| `PUT /api/bank/paying` | `{ accountId }`: pay from this one from now on, or from any with `automatic` |
 | `POST /api/bank/transfers` | `{ fromId, toId, amount }`, between own accounts |
 
 All three answer with the accounts. Refusals: `ACCOUNT_NOT_FOUND`, `SAME_ACCOUNT`, `ACCOUNT_FROZEN`, `ACCOUNT_FULL`, `INSUFFICIENT_ASSETS`.
@@ -4076,7 +4094,7 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
-**Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, and `world.settings.changed` tells everybody that an admin changed the tariff or whether prices move. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
+**Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, `player.store.chosen` which store their orders are paid from, and `world.settings.changed` tells everybody that an admin changed the tariff or whether prices move. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
 
 # 22. Administration and debugging
 
@@ -4709,6 +4727,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 8.8, 9.8, 17.8, 18.13, 18.15 (new), 20.4, 20.13, 21 | Orders can be paid automatically, from the fullest store or account and then the next; or goods from one chosen store (owner's request). |
 | 2027-01-01 | After M8 | 17.8 | The top bar counts coins in all accounts and pinned goods in all stores (owner's request). |
 | 2027-01-01 | After M8 | 10.6, 17.16, 18.11, 18.14 (new), 19.3, 20.11, 21, 22.5, 22.6 | Transition plan stage 3: market prices drift by themselves, recover from orders and have charts; spreads per commodity; merchants; admin controls. No outside price service (owner's decision). |
 | 2027-01-01 | After M8 | 5.6, 7.2, 8.1, 8.8, 8.12, 9.8 (new), 10.2, 10.4, 10.6, 16.7, 18.13 (new), 20.4, 20.9, 20.11, 20.13 (new), 21, 22.5, 22.6 (new) | Transition plan stage 2: coins are in accounts and no longer an item; banks hold and lose money; the server tariff; the economy page. |

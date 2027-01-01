@@ -58,6 +58,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
 Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process) is next.
 Coins are in bank accounts, never in a store: pay and receive them with `payOut` and `deposit` in apps/server/src/bank/accounts.ts.
+Construction, repairs and research are paid with `payForOrder` (apps/server/src/logistics/sources.ts), which follows the player's choice of store and account (spec 8.8).
 Market prices step in real time in the worker (`advanceMarket`). Keep every spread above `maxStepPercent`, or trading back and forth pays.
 Architecture findings and the staged transition plan (section 6): docs/architecture-review.md.
 The logistics and commerce overhaul (warehouses, convoys, trading posts, market, crops and animals; spec 8.7 to 8.10, 9.7, 10.6) is complete, 2026-12-31.
