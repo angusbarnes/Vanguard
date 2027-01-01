@@ -203,8 +203,8 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 | 2     | Money and banks                         | L    | 0     | Done 2027-01-01 |
 | 3     | Market                                  | M    | 2     | Done 2027-01-01 |
 | 4     | World process, then sending by area     | L    | 0, 1  | Done 2027-01-01 |
-| 5     | Economy inside the simulation           | XL   | 4     | Not started     |
-| 6     | Storage and logistics                   | L    | 5     | Not started     |
+| 5     | Economy inside the simulation           | XL   | 4     | Done 2027-01-01 |
+| 6     | Storage and logistics                   | L    | 5     | Done 2027-01-02 |
 | 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started     |
 | 8     | Characters, then detailed units         | XL   | 7     | Not started     |
 
@@ -346,6 +346,8 @@ Then:
 3. The inventory view keeps the total of everything, with a filter per store. Check 375 px.
 
 **Done when:** a supply chain from producer through warehouse to factory runs without anyone touching it.
+
+**Done (2027-01-02).** The rules are in spec 8.14 (links), 8.15 (schedules), 8.10 (escorts), 8.9 (limits) and 8.16 (the recovery centre). `tests/integration/supply-chains.test.ts` runs the whole chain. The inventory view already had a total and a filter per store; what is in a recovery centre is left out of the total.
 
 #### Stage 7: military, paths and fog of war
 

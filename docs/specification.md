@@ -966,6 +966,7 @@ To let another building house guards, give its definition `garrison: { defensive
 | Field | Meaning | Who has it |
 |---|---|---|
 | `storage.capacity` | Stores goods (8.9) | Storage hut 10,000, warehouse 100,000, keep 1,000,000, fulfillment centre 10,000,000 |
+| `recycles` | Destroys `perHour` of the goods in it, each with a chance of `coinChancePercent` of a coin (8.16). Needs storage that neither collects nor supplies | Resource recovery centre: 1,000 an hour, 10% |
 | `storage.collects`, `storage.supplies`, `storage.radius` | Whether its owner can have it collect from, and supply, what is within the radius (8.9). Without either there is no radius | Storage hut: both, 3 tiles. Warehouse: both, 5 tiles. Fulfillment centre and keep: neither |
 | `storage.lootOnly` | Takes what its owner has taken from others, and nothing else (8.13). Excludes the two above | Keep |
 | `market` | Its owner can use the commodities market while it stands whole (10.6) | Bank |
@@ -1202,6 +1203,7 @@ The worker should check eligible buildings periodically.
 - **It stops 12 real hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31, on the real clock since 2027-01-01, 5.6). A last collection takes place exactly then, by the timer `OFFLINE_COLLECTION`. If they return before it, there is none. After that buildings fill up; at speed 1 a player who is away therefore finds at most 24 hours of goods, 12 collected and 12 in store. It resumes with the first hourly run after they return. In a fast world the 12 real hours cover many more game hours of collecting (720 at speed 60).
 - **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the real time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
 - **Income (8.6) is not affected,** because it is not collected from anywhere.
+- **A building that delivers to a store of its choice** brings everything there, and nowhere else (8.14).
 - **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
 - **What fits nowhere stays in the building** (8.13), which fills up as if nobody collected from it.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
@@ -1298,7 +1300,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 | Who needs something | Takes it from |
 |---|---|
 | Construction, repairs, research | *Automatic*: the store that holds the most goods, then the next. Or only the store the player chose |
-| Jobs, houses, guns, armies beside a building | Warehouses around the building that are set to supply, the nearest first, then the main inventory |
+| Jobs, houses, guns, armies beside a building | The store that the building draws from, and no other (8.14). Without one: warehouses around the building that are set to supply, the nearest first, then the main inventory |
 | Trade offers and the market | The one store the player chooses |
 | Anything that costs coins | *Automatic*: the fullest account, then the next. Or only the account the player chose (9.8) |
 
@@ -1307,6 +1309,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 **Automatic or chosen (2027-01-01).** For the first row, the stores are the main inventory and every finished warehouse, wherever it is. The choice is remembered by the server (18.15) and holds for all three kinds of order, on every device.
 
 - **Automatic** is the default, so that nobody's own goods are locked away: a warehouse beside a capital collects before the capital does. "The most" counts all goods in a store, not only those that are needed: whoever pays sees at a glance which store that is. What the fullest store lacks comes from the next, good by good.
+- **A recovery centre never pays** (8.16), and cannot be chosen.
 - **A chosen store** pays alone. If it has too little, the order is refused, whatever the others hold.
 - If the chosen store is destroyed or sold, the choice is automatic again.
 - Market orders and trade offers still name one store each. Goods of an offer have to come back to somewhere, and a sale out of many stores would hide where they went.
@@ -1327,6 +1330,8 @@ Two switches, both off at first, for those that have them:
 **Supplying is drawing, not pushing.** Goods stay in the warehouse until the moment they are used. Nothing has to be stocked twice, and nothing gets stuck in a building. What a building needs follows from its definition, so new buildings are supplied without new code.
 
 - **Moving goods by hand** between the main inventory and a warehouse is instant, but only within the collection radius of a capital. Anywhere else it takes a convoy; otherwise the main inventory would be a free convoy to everywhere.
+- **Limits for single items (2027-01-02, owner's request).** The owner can set how much of an item a store takes, so that one overproduced good does not fill it. The limit counts what is there and what is on its way. It holds for everything that brings goods: by hand, by convoy and by itself. Nothing is taken away when a limit is set below what is there. A producer whose goods are refused fills up and stops, which is the purpose. A keep has no limits, because what arrives there is loot. They are in `buildings.item_limits`.
+- **A full store shows the alert of a full producer** on the map and in the list of buildings (17.10).
 - **Room is reserved** for convoys on their way to it. Goods that come back, such as from a cancelled offer, are let in even without room: nothing is lost to a full warehouse.
 - **Damage** stops both switches until it is repaired. Its goods can still be used and moved.
 - **Destroying it** works like any building (16.7): half of the goods go to the destroyer and the rest is lost. This is the risk of keeping everything in one place.
@@ -1339,7 +1344,8 @@ Rules: `economy/storage.ts`; server: `apps/server/src/logistics/`.
 
 Goods travel between **stores**: warehouses, and capitals, which stand for the main inventory. Nobody builds or owns a convoy as a unit. One appears when goods are sent, by a player or by a trade (10.5), and disappears when it arrives.
 
-- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. Railways add 10%, and railway stations at both ends make it three times as fast (7.6). The speed is fixed when it leaves. A player can have 10 of their own on the way at a time; deliveries of trades and plunder do not count.
+- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. Railways add 10%, and railway stations at both ends make it three times as fast (7.6). The speed is fixed when it leaves. Research makes convoys faster too (11.1).
+- **A player can have 10 convoys**; Dispatch Offices and Freight Network add 5 and 10 (`convoyLimit`, 11.1). Every schedule counts as one, whether its convoy is on the way or not, and also while it is paused (8.15). Every other convoy counts while it travels. Deliveries of trades and plunder do not count.
 - **It cannot be recalled or redirected** by its owner. If its store is destroyed or changes hands, it turns to the owner's nearest other store. Without any, the goods reach the main inventory at once.
 - **Everybody sees convoys** and how much each carries. What it carries and what it is for is known to its owner only.
 
@@ -1348,9 +1354,16 @@ Goods travel between **stores**: warehouses, and capitals, which stand for the m
 - It takes **20 goods per unit** from the convoy. The rest travels on, and nobody can raid that convoy for the next 30 minutes.
 - **The plunder becomes a convoy** to the raider's nearest store, and can be raided in turn after the same pause. A raider with a keep gets them there instead, however far it is (8.13). A raider without any store gets the goods in the main inventory at once, as far as they fit.
 - **Trophies cannot be plundered.**
-- **An escort is an army nearby.** An army of the owner that comes within 2 tiles of the raider fights it by the ordinary rules (13), and armies in battle do not raid.
+- **Any army nearby protects.** An army of the owner that comes within 2 tiles of the raider fights it by the ordinary rules (13), and armies in battle do not raid.
 - Raiding gives up a truce (15.1), like attacking a building does.
 - The other party of a trade leaves its delivery alone (10.5).
+
+**Escorts (2027-01-02, owner's request).** An army can be attached to one convoy, and a convoy can have several.
+
+- **Two ways to begin.** When goods are sent, an own army that stands idle beside the store (within the interaction range) can leave with them. Or an army is sent after a convoy that is already on the road, and joins it where their ways meet.
+- **They travel together, at the speed of the slower one.** Otherwise the escort of a fast convoy would protect nothing. If the army is not beside the convoy yet, the convoy does not wait for it.
+- **Whoever wants the goods has to beat the escort first.** It is always within 2 tiles, so the rule above is enough, and there is no second kind of battle. During the battle the convoy travels on at its own speed. If the escort wins, it catches up; if it loses or retreats, the convoy is alone.
+- The escort stays where the convoy arrives. Any other order takes it away from the convoy.
 
 **Convoys are part of the military simulation** (`military/convoys.ts`, 13.2), because raids, arrivals and battles must happen in the right order, however late the worker is. The goods are in an asset account of the convoy, so the ledger always says where they are.
 
@@ -1406,6 +1419,62 @@ The difference between "the rest stays" and "refused" is whether somebody is the
 - A damaged keep still takes loot. Destroying one works like any store: half of what is in it is loot again.
 
 **In the code.** The room of a store is one of two kinds (`Room` in `economy/storage.ts`): so many things of any kind, or so many of each. `distribute` fills a list of stores in order and says what is left; where only a part fits, items go by their ids, so that the same collection comes out the same after a crash (4.4); collection, income and loot all use it, and differ only in what they do with the rest. The server finds the room in `logistics/space.ts`, refuses in `requireRoom` (`logistics/stock.ts`) and stores loot in `logistics/loot.ts`.
+
+## 8.14 Links to stores (transition plan stage 6, 2027-01-02)
+
+A building can name one store that it **delivers to** and one that it **draws from**. The two are independent. Without them everything works as before (8.3, 8.8).
+
+- **Who can have one.** Delivering: whatever makes goods that are collected. Drawing: whatever uses goods, such as factories, houses and guns that need shells (`canLink`).
+- **Which stores.** The player's own finished storage buildings within 10 tiles (`storeLinkRange`). This is further than any warehouse reaches by itself, because it is a deliberate choice, but still a distance: longer ways are for convoys. A store needs no `collects` or `supplies` of its own, so the fulfillment centre and the recovery centre can be linked.
+  - A keep takes no deliveries (8.13). Nothing is drawn from a recovery centre.
+  - The main inventory cannot be named. It remains the automatic choice near a capital.
+- **A link wins, alone.** No other warehouse and no capital takes the goods or helps out. A chain that quietly fell back to something else would be hard to understand and to rely on.
+- **Delivering** is part of the hourly collection (8.3), with the same 12 hours after the player has left. Collecting by hand near a capital still brings goods to the main inventory.
+- **Drawing** happens at the moment of use, as with a supplying warehouse (8.9). Coins still come from the accounts (9.8).
+
+| The store is | What happens |
+|---|---|
+| Full, or at its limit for the item | What fits is delivered. The rest waits in the producer, which stops when it is full itself |
+| Damaged | Nothing goes in or out until it is repaired. The building waits |
+| Destroyed, sold or traded | The link is removed, and the owner is told how many buildings it concerned. They are automatic again |
+
+A building that is sold loses its own links.
+
+Columns: `buildings.deliver_to_id` and `draw_from_id`. Rules: `economy/logistics.ts`; server: `logistics/links.ts`.
+
+## 8.15 Convoy schedules (transition plan stage 6, 2027-01-02)
+
+A schedule sends a convoy from one store to another again and again. Together with links (8.14) it lets a supply chain run from mine to warehouse to factory without anyone touching it.
+
+- **Only between stores for 100,000 goods or more** (`convoy.scheduleMinCapacity`; owner's decision). Capitals do not count, and neither do storage huts. Nothing goes to a keep. A recovery centre can be at either end.
+- **For each item: how much, and how much to leave behind.** Each time the convoy takes the smallest of the amount, what is there above the minimum, and what there is room for. A part of the load is enough to leave.
+- **How often:** every hour to every 30 days, in game time. The first leaves at once. Changing a schedule does not move its next departure.
+- **One convoy at a time.** While the last one is on the road, a departure is skipped. Otherwise a short interval would be a way around the limit.
+- **It counts as one convoy of the limit for as long as it exists** (8.10; owner's decision), paused or not. So nobody has more than 10 without research. A convoy that is still on the road when its schedule is deleted counts by itself until it arrives.
+
+**If it cannot leave,** the departure is skipped and tried again at the next one. The reason is kept as `last_outcome` and shown with the schedule, without a notification, because it may happen every hour: nothing to send, no room, one of the stores damaged, the last one still on the road, or the escort not there.
+
+**If one of the stores is destroyed or changes hands,** the schedule ends and the player is told. A convoy on the road finds another store (8.10).
+
+**Escorts work for schedules too.** One army is assigned, to one schedule at most. It leaves with each convoy, and walks back after it arrives. If it is not back in time, the departure is skipped, because the player has decided that these goods do not travel alone. An army that stands idle elsewhere when a convoy is due is called back. Orders of the player always come first. If the army is lost, the schedule goes on without one, and the player is told.
+
+- Practical consequence: the interval must leave time for the way there and back.
+
+It is a timer of the world (`CONVOY_SCHEDULE`, 19.2), after the hourly collection of the same moment, so that it takes along what was just brought. Scheduled convoys arrive without a notification.
+
+Rules: `scheduledLoad` and `canSchedule` in `economy/logistics.ts`; server: `logistics/schedules.ts`.
+
+## 8.16 The resource recovery centre (2027-01-02, owner's request)
+
+A tip for 1,000,000 goods. What is sent there is destroyed, 1,000 things an hour. Each has a 10% chance to return a coin. Both numbers are in `recycles` of the definition (7.2).
+
+- **A way out for overproduction.** It is filled like any store: by hand near a capital, by convoy, on a schedule, or by a building that delivers to it.
+- **What is in it is waste.** It pays for nothing, supplies nothing and does not count in the total of the player's goods. Until it is destroyed, it can be taken out by hand or by convoy.
+- **Trophies are refused.** They cannot be replaced.
+- **Damage** stops it until it is repaired. It works on while the player is away, since it only takes.
+- **The coins** go to the player's accounts as far as there is room (9.8).
+
+**How it works.** It is part of the hourly collection, not a timer of its own. So it is saved with the routine work (4.4) and costs one transaction per centre and hour (`RECYCLING`). Routine work must give the same result if it happens again after a crash, so the luck is not drawn freely: it follows from the building and the hour (`economy/recycling.ts`). Goods go in the order of their definitions, and only what is destroyed earns coins.
 
 # 9. Asset and ownership system
 
@@ -1891,6 +1960,13 @@ Avoid a complicated research tree.
 
 A research definition can now change fighting as well as production: `digInMinutes`, `rangeBonus`, `supplyCapacityPercent` and `defenceBonusPercent`.
 
+**Research for convoys (2027-01-02).** A definition can raise the number of convoys with `convoyLimit`; several add up.
+
+| Research | Requires | Gives |
+|---|---|---|
+| Dispatch Offices | Military Logistics | 5 more convoys |
+| Freight Network | Dispatch Offices, Railways | 10 more convoys |
+
 **Research added with the wonders (2026-12-31).** Each opens a building of 7.2.
 
 | Research | Points | Requires | Gives |
@@ -2202,6 +2278,8 @@ A movement order is always server-authoritative.
 - It is carried out by the military simulation, so it happens at the right game time however late the worker is.
 - If the building is gone when the army gets there, it stands where it is.
 - In a battle, choosing a rival's building is an ordinary retreat to that place.
+
+**Escort (2027-01-02).** Choosing an own convoy attaches the army to it until the convoy arrives or the army gets another order (8.10).
 
 ## 12.7 Sight and decoys (2026-12-31)
 
@@ -3039,7 +3117,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Orders** are described in 17.18. Clicking a tile with a building aims at its centre, and means going inside or attacking (17.13).
 - **Army card:** name, status, orders, units, speed and time left. One dialog deploys, splits, merges and stations. Other players' armies show owner, size and route.
 - **Resource bar:** three resources that the player pins in Stores, starting with wood, iron and copper. Clicking one opens it there. Showing the largest three instead would reshuffle the bar as amounts change, and hide the scarce ones. Pins are part of the player's preferences on the server (20.1), so they are the same on every device.
-- **Full storage** shows a small amber mark on the building on the map, and nowhere else. The browser works out the moment from the production rate, so no messages are needed. The mark stays until the storage is emptied: once the server reports a full storage, the clock of the browser no longer matters.
+- **Full storage** shows a small amber mark on the building on the map, for producers and, since 2027-01-02, for stores without any room. The browser works out the moment from the production rate, so no messages are needed. The mark stays until the storage is emptied: once the server reports a full storage, the clock of the browser no longer matters.
 
 ## 17.11 Battles and capital names (Milestone 6)
 
@@ -3090,6 +3168,12 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Stores** section: every warehouse with what is in it, shipping between them, and own convoys with their load and time left (17.18).
 - **Warehouse card:** contents, room, name, the two switches, and Ship and Fill, which open the shipping tab with this warehouse on one side.
 - **The warehouse's circle** is drawn only while it is selected.
+- **Added with stage 6 (2027-01-02).**
+  - The card of a building has "Deliver to" and "Draw from", if there is a store in range to choose. It says when that store is full or damaged.
+  - The card of a store has its limits. They are changed together and then saved.
+  - **The destination of a shipment follows the map:** pressing an own store while the shipping tab is open makes it "To" (owner's request). The window stays open.
+  - "Repeat" in the shipping tab makes a schedule of the shipment. The Convoys tab lists the schedules with their next departure and what went wrong last, and says how many convoys are in use.
+  - An escort is chosen when goods are sent, if an army stands beside the store; or with "Escort" on the card of a convoy, or by ordering an army to it on the map.
 - **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army card has the switch for raiding whatever comes close.
 - **Market tab:** prices, their change in 24 hours, stock and holdings; a chart of the chosen commodity over 24 hours, 7 or 30 days, which ends at the price of this moment; and an order form that lists every store with what it has. On phones, the chart and the order come above the list. The chart is plain SVG (`components/PriceChart.tsx`), not a library. The client works out the total with the same rules as the server.
 - **Trade offers:** open listings of other players, "Anyone" as the recipient, and the store on each side.
@@ -3684,6 +3768,8 @@ All manual changes should create an auditable record.
 
 `convoys` (migration `0025_convoys`) holds one row per convoy: world, owner, `kind` (`transfer`, `trade`, `plunder`), `status` (`travelling`, `arrived`, `plundered`), its asset account, start, destination and times, the building it goes to, `raidable_from`, and the player who leaves it alone. Rows are kept after arrival as a record.
 
+**Stage 6 (2027-01-02, migration `0036_storage_and_logistics`).** `convoy_schedules` holds the schedules (8.15): owner, both stores, `goods` (amount and minimum for each item), interval, `paused`, `next_departure_at`, `last_outcome` and the army that escorts. It is part of the world in memory (4.4). `convoys.schedule_id` says which schedule a convoy belongs to. `armies.escort_convoy_id` is the convoy an army goes along with. `buildings` adds `deliver_to_id`, `draw_from_id` and `item_limits`.
+
 The stock of the market is the balances of one account of type `MARKET` per world. Its prices are in 18.14.
 
 `pnpm ledger:verify` also checks that travelling convoys carry something and others are empty.
@@ -3801,7 +3887,8 @@ Instead, a task of the server asks every two seconds of real time (`EVENT_POLL_I
 | 6 | `TRADE_EXPIRY` (real time) | Open offers |
 | 7 | `OFFLINE_COLLECTION` (real time) | Players who are away (8.3) |
 | 8 | `AUTO_COLLECTION` | `worlds.next_collection_at` |
-| 9 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
+| 9 | `CONVOY_SCHEDULE` | Schedules that are not paused (8.15) |
+| 10 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
 
 - **A real-time timer** is placed by the game time of its moment (5.6).
 - **One turn per timer** changes the very thing that the timer was read from. After a crash it has therefore either happened or is still due. Routine ones are saved a little later (4.4).
@@ -3985,8 +4072,9 @@ Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
 | Route | Purpose |
 |---|---|
 | `POST /api/buildings/:id/crop` | `{ cropId }`: what a farm grows (8.7) |
-| `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply? }`: the switches of a warehouse (8.9). Refusals: `NOT_A_WAREHOUSE`, `NOT_AUTOMATIC` for turning on what this type does not do |
-| `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `INSUFFICIENT_ASSETS` |
+| `POST /api/buildings/:id/logistics` | `{ autoCollect?, autoSupply?, itemLimits? }`: the switches and limits of a warehouse (8.9). The limits replace the ones before. Refusals: `NOT_A_WAREHOUSE`, `NOT_AUTOMATIC` for turning on what this type does not do, `LOOT_ONLY` for limits of a keep |
+| `POST /api/buildings/:id/links` | `{ deliverToId?, drawFromId? }`: the stores it uses (8.14). `null` removes one, and what is left out stays. Refusals: `NOTHING_TO_LINK`, `STORE_NOT_FOUND`, `BUILDING_NOT_READY`, `NOT_A_WAREHOUSE`, `LOOT_ONLY`, `TO_BE_DESTROYED`, `STORE_TOO_FAR` |
+| `POST /api/buildings/:id/stock` | `{ direction: 'in' or 'out', goods, trophyIds }`: moves goods between a warehouse and the main inventory. Refusals: `NO_CAPITAL_NEARBY`, `ITEM_LIMIT_REACHED`, `GOODS_ONLY`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `INSUFFICIENT_ASSETS` |
 
 ## 20.4 Assets
 
@@ -4136,12 +4224,16 @@ Clock changes are written to the server log with the administrator's id, but not
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/convoys` | The player's own convoys on their way. Those of others come by area (21.1), with `kind`, `toBuildingId`, `goods` and `trophies` null |
-| `POST /api/convoys` | `{ fromBuildingId, toBuildingId, goods, trophyIds }` → 201. A capital stands for the main inventory |
+| `GET /api/convoys` | The player's own convoys on their way, their `schedules`, and the `limit` (8.10). Those of others come by area (21.1), with `kind`, `toBuildingId`, `goods` and `trophies` null |
+| `POST /api/convoys` | `{ fromBuildingId, toBuildingId, goods, trophyIds, escortArmyId? }` → 201. A capital stands for the main inventory |
+| `POST /api/convoys/schedules` | `{ fromBuildingId, toBuildingId, goods: { id: { amount, keep } }, intervalMinutes, paused, escortArmyId }` → 201 (8.15) |
+| `PUT /api/convoys/schedules/:id` | The same body: changes a schedule |
+| `DELETE /api/convoys/schedules/:id` | Ends it |
+| `POST /api/armies/:id/escort` | `{ convoyId }`: sends an army to an own convoy |
 | `POST /api/armies/:id/raid` | `{ convoyId }`: sends an army after a convoy |
 | `POST /api/armies/:id/raiding` | `{ raiding }`: raid whatever comes close |
 
-Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `CONVOY_LIMIT_REACHED`, `INSUFFICIENT_ASSETS`; for raids `CONVOY_NOT_FOUND`, `OWN_CONVOY` and `TRADE_CONVOY`.
+Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `INVENTORY_FULL`, `LOOT_ONLY`, `CONVOY_LIMIT_REACHED`, `INSUFFICIENT_ASSETS`; for raids `CONVOY_NOT_FOUND`, `OWN_CONVOY` and `TRADE_CONVOY`; for escorts `ESCORT_NOT_READY`; for schedules `NOT_FOR_SCHEDULES`, `INVALID_INTERVAL`, `ESCORT_TAKEN` and `SCHEDULE_NOT_FOUND`. `player.schedules.changed` tells the owner to ask again.
 
 ## 20.11 Market (2026-12-31)
 
@@ -4909,6 +5001,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 7.2, 8.3, 8.8, 8.9, 8.10, 8.14 to 8.16 (new), 11.1, 12.6, 17.10, 17.16, 18.11, 19.2, 20.3, 20.10 | Transition plan stage 6: links from buildings to stores, convoy schedules, escorts, limits for single items, the recovery centre, and research for more convoys (owner's requests). |
 | 2027-01-01 | After M8 | 18.16 | Measurements after stage 5. Two shortcuts in the military simulation make a world with many armies five times as fast. No game rule changed. |
 | 2027-01-01 | After M8 | 7.2, 8.1, 8.3, 8.4, 8.6, 8.10, 8.13 (new), 10.5, 16.7, 20 | Transition plan stage 5e: the main inventory takes at most 20,000 of each item, and the new keep stores loot (owner's decisions). Stage 5 is complete. |
 | 2027-01-01 | After M8 | 4.2 | Transition plan stage 5d: the rules of the economy that were still in the server moved into the engine, as functions without a database. No game rule changed. |
@@ -5022,6 +5115,8 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 ## 30.1 Open questions
 
+- **Links to capitals (8.14).** Only storage buildings can be linked, so a building outside every collection radius cannot deliver to the main inventory, which would reach across the map for free. Should one within 10 tiles of a capital be able to?
+- **Escorts that are late (8.15).** A scheduled convoy is skipped until the next departure if its escort is not back. It could instead leave the moment the army returns.
 This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
 
 - **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](architecture-review.md), section 6.5.
