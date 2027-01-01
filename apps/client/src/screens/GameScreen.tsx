@@ -92,7 +92,8 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
   useArea(world, game.watch, ui);
   useInsets(root, bridge, JSON.stringify([section, selection, !!mode, compact]));
   useMapEvents(bridge, (next) => ui.onMapSelected(next, storesFollow(ui, game, next)));
-  useStartingView(bridge, game, mode?.kind === 'place');
+  const linking = mode?.kind === 'link' ? mode.buildingId : null;
+  useStartingView(bridge, game, mode?.kind === 'place', linking);
   useShortcuts(ui, game);
 
   return (
@@ -160,7 +161,13 @@ function useMapEvents(bridge: GameBridge, select: Ui['onMapSelected']) {
 }
 
 /** Starts at the player's capital, and comes back to it when a tile has to be chosen from afar. */
-function useStartingView(bridge: GameBridge, game: GameState, placing: boolean) {
+function useStartingView(
+  bridge: GameBridge,
+  game: GameState,
+  placing: boolean,
+  /** The building that a store is chosen for: the stores are around it. */
+  linkingId: string | null,
+) {
   const [zoom, setZoom] = useState<number | null>(null);
   const started = useRef(false);
   useEffect(() => bridge.on('camera.zoomed', setZoom), [bridge]);
@@ -180,6 +187,14 @@ function useStartingView(bridge: GameBridge, game: GameState, placing: boolean) 
   useEffect(() => {
     if (placing) comeCloser();
   }, [placing]);
+  const showAround = useEffectEvent((id: string) => {
+    const building = game.ownBuildings.find((b) => b.id === id);
+    if (!building) return;
+    bridge.emit('view.focus', { tile: { x: building.x, y: building.y }, minZoom: PLACING_ZOOM });
+  });
+  useEffect(() => {
+    if (linkingId !== null) showAround(linkingId);
+  }, [linkingId]);
 }
 
 /** 1 to 6 open the sections, M gives the selected army an order, Escape goes one step back. */

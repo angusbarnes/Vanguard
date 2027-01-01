@@ -172,6 +172,23 @@
   border-width: 1px 0;
 }
 
+/* The store of a building. The button has the colour of the line on the map. */
+.link-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.link-choice select {
+  flex: 1;
+  min-width: 0;
+}
+.link-choice.deliver .icon {
+  color: var(--ok);
+}
+.link-choice.draw .icon {
+  color: var(--danger);
+}
+
 /* Shipping, and moving units */
 .ship,
 .barter {

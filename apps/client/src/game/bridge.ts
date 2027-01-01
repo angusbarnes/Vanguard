@@ -44,6 +44,18 @@ export interface MapBuilding extends TileCoordinate {
   reach: number | null;
   /** When its storage is full and production stops (game time, ms); own producers only. */
   fullAt: number | null;
+  /** What it is making at the moment, if the player can choose that; own buildings only. */
+  makes: string | null;
+}
+
+/** A way that goods take between two of the player's own buildings. */
+export interface MapLink {
+  /** To the store of a building, from the store of a building, or by a convoy schedule. */
+  kind: 'deliver' | 'draw' | 'schedule';
+  from: TileCoordinate;
+  to: TileCoordinate;
+  /** The player did not choose it: a warehouse collects or supplies what is around it. */
+  automatic: boolean;
 }
 
 /** What the map needs to draw an army. */
@@ -114,6 +126,16 @@ export type MapMode =
       reach: number | null;
       tile: TileCoordinate | null;
     }
+  | {
+      kind: 'link';
+      link: 'deliver' | 'draw';
+      /** The building that a store is chosen for. */
+      from: TileCoordinate;
+      /** How far away the store can be, in tiles. */
+      range: number;
+      /** Those that can be chosen. */
+      stores: readonly TileCoordinate[];
+    }
   | null;
 
 /** How much of the map is covered on each side, in screen pixels. */
@@ -138,9 +160,13 @@ export interface BridgeEvents {
   'order.targeted': { armyId: string; target: MapTarget; how: Pointing };
   /** While placing a building: the player chose a tile. */
   'place.chosen': TileCoordinate;
+  /** While choosing a store for a building: the player chose a tile. */
+  'link.chosen': TileCoordinate;
   'camera.zoomed': number;
   /** React -> Phaser */
-  'view.showResources': boolean;
+  /** The detail view: deposits, the ways that goods take, and what is being made. */
+  'view.showDetails': boolean;
+  'view.links': readonly MapLink[];
   'view.buildings': readonly MapBuilding[];
   /** Buildings of others, for looking from far away. */
   'view.settlements': readonly Clustered[];
@@ -173,7 +199,8 @@ type Listener<T> = (payload: T) => void;
  * is ready first.
  */
 const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
-  'view.showResources',
+  'view.showDetails',
+  'view.links',
   'view.buildings',
   'view.settlements',
   'view.clock',

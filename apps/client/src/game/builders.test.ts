@@ -26,6 +26,7 @@ function building(id: string, x: number, change: Partial<MapBuilding> = {}): Map
     defensiveRadius: null,
     reach: null,
     fullAt: null,
+    makes: null,
     ...change,
   };
 }

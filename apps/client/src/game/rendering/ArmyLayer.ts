@@ -2,6 +2,7 @@ import type * as Phaser from 'phaser';
 import { isMoving, positionAt, type MapPoint } from '@vanguard/game-engine';
 import { armyFrame, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapArmy } from '../bridge';
+import { drawAim } from './aim';
 
 const SPRITE = 32;
 /** The front row stands on the army's position. */
@@ -86,7 +87,11 @@ export class ArmyLayer {
       if (selected) {
         const r = Math.max(9, 8 / zoom);
         g.lineStyle(2 / zoom, 0xffffff, 0.95).strokeEllipse(x, y, r * 2, r * 1.1);
-        if (aim) this.drawAim(x, y, aim, aim.hostile ? HOSTILE : FRIENDLY);
+        if (aim) {
+          const t = this.manifest.tileSize;
+          const end = { x: aim.x * t, y: aim.y * t };
+          drawAim(g, zoom, { x, y }, end, aim.hostile ? HOSTILE : FRIENDLY);
+        }
       }
     }
   }
@@ -97,37 +102,6 @@ export class ArmyLayer {
     this.lines.lineStyle(2 / zoom, colour, alpha);
     this.lines.lineBetween(x, y, to.x * t, to.y * t);
     this.lines.strokeCircle(to.x * t, to.y * t, 5 / zoom);
-  }
-
-  /** A dashed line to a target, with a reticle that a finger does not cover. */
-  private drawAim(x: number, y: number, to: MapPoint, colour: number): void {
-    const zoom = this.scene.cameras.main.zoom;
-    const t = this.manifest.tileSize;
-    const g = this.lines;
-    const end = { x: to.x * t, y: to.y * t };
-    const length = Math.hypot(end.x - x, end.y - y);
-    const dash = 9 / zoom;
-    const at = (d: number) => {
-      const f = length === 0 ? 0 : Math.min(1, d / length);
-      return [x + (end.x - x) * f, y + (end.y - y) * f] as const;
-    };
-    g.lineStyle(3 / zoom, colour, 0.95);
-    for (let d = 0; d < length; d += dash * 2) g.lineBetween(...at(d), ...at(d + dash));
-    const r = 13 / zoom;
-    g.strokeCircle(end.x, end.y, r);
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      g.lineBetween(
-        end.x + dx * r * 0.6,
-        end.y + dy * r * 0.6,
-        end.x + dx * r * 1.6,
-        end.y + dy * r * 1.6,
-      );
-    }
   }
 
   /** Armies whose picture is under a world position (pixels), the closest first. */

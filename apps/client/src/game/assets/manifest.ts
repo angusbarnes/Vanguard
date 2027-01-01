@@ -19,7 +19,7 @@ export const assetManifestSchema = z.object({
   tileSize: z.number().int().positive(),
   terrain: sheetSchema,
   resources: sheetSchema,
-  /** Icons for the interface; the map does not draw these yet. */
+  /** Icons for the interface. The map shows them over the buildings that make them. */
   items: sheetSchema,
   units: sheetSchema,
   /** One frame per building type, plus CONSTRUCTION_FRAME. */
@@ -56,6 +56,8 @@ export const MANIFEST_KEY = 'asset-manifest';
 export const TEXTURES = {
   terrain: 'terrain-tiles',
   resources: 'resource-icons',
+  items: 'item-icons',
+  units: 'unit-icons',
   buildings: 'building-sprites',
   armies: 'army-sprites',
   convoys: 'convoy-sprites',

@@ -27,8 +27,10 @@ import { ClusterLayer } from '../rendering/ClusterLayer';
 import { ConvoyLayer } from '../rendering/ConvoyLayer';
 import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
+import { LinkLayer } from '../rendering/LinkLayer';
 import { NamePlates } from '../rendering/NamePlates';
 import { PlacementLayer } from '../rendering/PlacementLayer';
+import { ProductLayer } from '../rendering/ProductLayer';
 import { TerrainLayer } from '../rendering/TerrainLayer';
 
 export const REGISTRY_WORLD = 'world-map-data';
@@ -53,7 +55,9 @@ const DEPTH = {
   progress: 17,
   alerts: 18,
   builders: 19,
+  products: 19.5,
   hover: 20,
+  links: 29,
   selection: 30,
   graves: 33,
   /** Below the armies, which often stand beside a capital. */
@@ -69,7 +73,7 @@ const DEFENCE_COLOUR = 0x9fc4e8;
 const REACH_COLOUR = 0xf2d58a;
 /**
  * The world map: terrain and deposits in chunks, buildings or whole settlements, capital
- * regions, builders, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
+ * regions, builders, the ways of goods, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
  */
@@ -92,6 +96,8 @@ export class WorldScene extends Phaser.Scene {
   private battleLayer!: BattleLayer;
   private builderLayer!: BuilderLayer;
   private graveLayer!: GraveLayer;
+  private linkLayer!: LinkLayer;
+  private productLayer!: ProductLayer;
   private selectedBattle: string | null = null;
   private selectedArmy: string | null = null;
   private selectedConvoy: string | null = null;
@@ -101,7 +107,8 @@ export class WorldScene extends Phaser.Scene {
   private mode: MapMode = null;
   /** What the pointer is on, while it gives an order or drags an army. */
   private aim: MapTarget | null = null;
-  private showResources = false;
+  /** The detail view: deposits, the ways that goods take, and what is being made. */
+  private showDetails = false;
   /** What the layers were last told is in view. */
   private view = '';
   private buildings: readonly MapBuilding[] = [];
@@ -133,6 +140,8 @@ export class WorldScene extends Phaser.Scene {
     this.battleLayer = new BattleLayer(this, manifest, DEPTH.battles);
     this.builderLayer = new BuilderLayer(this, manifest, DEPTH.builders);
     this.graveLayer = new GraveLayer(this, manifest, DEPTH.graves);
+    this.linkLayer = new LinkLayer(this, this.tileSize, DEPTH.links);
+    this.productLayer = new ProductLayer(this, manifest, DEPTH.products);
     this.namePlates = new NamePlates(this, this.tileSize, DEPTH.names);
     this.placement = new PlacementLayer(this, manifest, this.world, {
       shade: DEPTH.shade,
@@ -160,7 +169,7 @@ export class WorldScene extends Phaser.Scene {
     });
     this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
       // Right-click sends the selected army, without pressing Move first.
-      if (!pointer.rightButtonDown() || this.mode?.kind === 'place') return;
+      if (!pointer.rightButtonDown() || (this.mode && this.mode.kind !== 'order')) return;
       const army = this.armyLayer.get(this.selectedArmy);
       if (army?.own) {
         this.order(army.id, this.cameraController.pointerToWorld(pointer), 'click');
@@ -174,10 +183,12 @@ export class WorldScene extends Phaser.Scene {
         this.terrainLayer.update();
         this.placement.paint();
       }),
-      this.bridge.on('view.showResources', (show) => {
-        this.showResources = show;
-        this.updateDeposits();
+      this.bridge.on('view.showDetails', (show) => {
+        this.showDetails = show;
+        this.linkLayer.setShowAll(show);
+        this.updateDetails();
       }),
+      this.bridge.on('view.links', (links) => this.linkLayer.setLinks(links)),
       this.bridge.on('view.buildings', (buildings) => {
         this.buildings = buildings;
         this.buildingLayer.setBuildings(buildings);
@@ -186,6 +197,7 @@ export class WorldScene extends Phaser.Scene {
         this.drawProgress();
         this.namePlates.setBuildings(buildings);
         this.builderLayer.setBuildings(buildings);
+        this.productLayer.setBuildings(buildings);
       }),
       this.bridge.on('view.settlements', (all) => this.clusterLayer.setSettlements(all)),
       this.bridge.on('view.clock', (clock) => {
@@ -267,6 +279,7 @@ export class WorldScene extends Phaser.Scene {
     this.world.look(area);
     this.terrainLayer.setArea(area);
     this.buildingLayer.setArea(area);
+    this.productLayer.setArea(area);
     this.drawProgress();
   }
 
@@ -309,6 +322,7 @@ export class WorldScene extends Phaser.Scene {
     if (sameTile(tile, this.hovered)) return;
     this.hovered = tile;
     this.placement.setHovered(tile);
+    this.linkLayer.setHovered(tile);
     this.drawBox(this.hoverBox, tile, 0xffffff, 0.6, 1);
     this.bridge.emit('tile.hovered', tile);
   }
@@ -330,6 +344,11 @@ export class WorldScene extends Phaser.Scene {
     if (this.mode?.kind === 'place') {
       const tile = this.tileAt(p.x, p.y);
       if (tile) this.bridge.emit('place.chosen', tile);
+      return;
+    }
+    if (this.mode?.kind === 'link') {
+      const tile = this.tileAt(p.x, p.y);
+      if (tile) this.bridge.emit('link.chosen', tile);
       return;
     }
     const battle = this.battleLayer.at(p);
@@ -364,7 +383,8 @@ export class WorldScene extends Phaser.Scene {
     this.setAim(mode?.kind === 'order' ? mode.target : null);
     if (mode?.kind === 'order') this.selectArmy(mode.armyId, false);
     this.placement.setPlacing(placing);
-    this.updateDeposits();
+    this.linkLayer.setLinking(mode?.kind === 'link' ? mode : null);
+    this.updateDetails();
     this.input.setDefaultCursor(mode ? 'crosshair' : 'default');
   }
 
@@ -489,6 +509,7 @@ export class WorldScene extends Phaser.Scene {
     if (!sameTile(tile, this.selected) || hadOther) {
       this.selected = tile;
       this.drawBox(this.selectionBox, tile, SELECTION_COLOUR, 1, 3);
+      this.linkLayer.setSelected(tile);
       this.drawRegions();
     }
     // Also when it is pressed again: what the interface shows may have moved on.
@@ -521,7 +542,8 @@ export class WorldScene extends Phaser.Scene {
     this.clusterLayer.setVisible(detailAt(zoom) === 'far');
     this.clusterLayer.redraw();
     this.updateView();
-    this.updateDeposits();
+    this.updateDetails();
+    this.linkLayer.redraw();
     this.buildingLayer.redraw();
     this.drawRegions();
     this.drawProgress();
@@ -532,13 +554,14 @@ export class WorldScene extends Phaser.Scene {
     this.bridge.emit('camera.zoomed', zoom);
   }
 
-  private updateDeposits(): void {
+  private updateDetails(): void {
     const near = detailAt(this.cameras.main.zoom) === 'near';
     // While placing a mine, its deposits are shown from further away.
     const wanted = this.mode?.kind === 'place' ? this.mode.resources : [];
     this.terrainLayer.setDeposits(
-      wanted.length > 0 ? wanted : this.showResources && near ? 'all' : 'none',
+      wanted.length > 0 ? wanted : this.showDetails && near ? 'all' : 'none',
     );
+    this.productLayer.setVisible(this.showDetails && near);
   }
 
   private onResize(): void {

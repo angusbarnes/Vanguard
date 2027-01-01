@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
+import type { StoreLink } from '@vanguard/game-engine';
 import type { BattleSide, UnitHolder } from '@vanguard/shared';
 import type { GameBridge, MapTarget, TileCoordinate } from '../game/bridge';
 import { hasRoomForBoth, useIsCompact } from './useLayout';
@@ -32,6 +33,7 @@ export type Selection =
 export type Mode =
   | { kind: 'order'; armyId: string; target: MapTarget | null }
   | { kind: 'place'; buildingType: string; tile: TileCoordinate | null }
+  | { kind: 'link'; buildingId: string; link: StoreLink }
   | null;
 
 /** What to send an army to do; the dialog asks which one. */
@@ -84,6 +86,9 @@ export interface Ui {
   startOrder: (armyId: string) => void;
   /** Without a tile the player chooses one on the map. */
   startPlacing: (buildingType: string, tile?: TileCoordinate) => void;
+
+  /** The player chooses the store of a building on the map. */
+  startLinking: (buildingId: string, link: StoreLink) => void;
 
   dialog: Dialog;
   setDialog: (dialog: Dialog) => void;
@@ -187,6 +192,10 @@ export function useUiState(bridge: GameBridge): Ui {
       startPlacing: (buildingType, tile) => {
         setDialog(null);
         setMode({ kind: 'place', buildingType, tile: tile ?? null });
+      },
+      startLinking: (buildingId, link) => {
+        setDialog(null);
+        setMode({ kind: 'link', buildingId, link });
       },
       dialog,
       setDialog,

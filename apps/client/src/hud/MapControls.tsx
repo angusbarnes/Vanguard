@@ -7,28 +7,60 @@ import { useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { Icon } from '../ui/Icon';
 
-const PROSPECTING = 'vanguard.prospecting';
+const DETAILS = 'vanguard.prospecting';
+const DETAILS_LABEL = 'Detail view: deposits, supply lines and products (Alt)';
 
-/** Buttons over the map: the way home, zooming, and what lies in the ground. */
+/**
+ * The detail view: what lies in the ground, which way goods go and what is being
+ * made. Pressing Alt alone turns it on and off. Together with another key or a
+ * click, or to go to another window, Alt does what it always does.
+ */
+function useDetails(bridge: GameBridge) {
+  const [shown, setShown] = useState(() => localStorage.getItem(DETAILS) === 'on');
+  useEffect(() => {
+    bridge.emit('view.showDetails', shown);
+    localStorage.setItem(DETAILS, shown ? 'on' : 'off');
+  }, [bridge, shown]);
+  useEffect(() => {
+    let alone = false;
+    const spoil = () => (alone = false);
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt') return spoil();
+      // Or the browser goes to its menu.
+      e.preventDefault();
+      if (!e.repeat) alone = !e.ctrlKey && !e.shiftKey && !e.metaKey;
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && alone) setShown((on) => !on);
+      alone = false;
+    };
+    const stop = new AbortController();
+    const { signal } = stop;
+    window.addEventListener('keydown', onDown, { signal });
+    window.addEventListener('keyup', onUp, { signal });
+    window.addEventListener('pointerdown', spoil, { signal });
+    window.addEventListener('blur', spoil, { signal });
+    return () => stop.abort();
+  }, []);
+  return { shown, toggle: () => setShown((on) => !on) };
+}
+
+/** Buttons over the map: the way home, zooming, and the detail view. */
 export function MapControls({ bridge }: { bridge: GameBridge }) {
   const { game } = usePlay();
   const { showTile } = useUi();
-  const [prospecting, setProspecting] = useState(() => localStorage.getItem(PROSPECTING) === 'on');
-  useEffect(() => {
-    bridge.emit('view.showResources', prospecting);
-    localStorage.setItem(PROSPECTING, prospecting ? 'on' : 'off');
-  }, [bridge, prospecting]);
+  const details = useDetails(bridge);
   const capital = capitalsOf(game.ownBuildings)[0];
   return (
     <div className="map-controls" role="group" aria-label="Map">
       <button
         type="button"
-        aria-pressed={prospecting}
-        title="Show resource deposits"
-        onClick={() => setProspecting((on) => !on)}
+        aria-pressed={details.shown}
+        title={DETAILS_LABEL}
+        onClick={details.toggle}
       >
         <Icon name="prospect" />
-        <span className="visually-hidden">Show resource deposits</span>
+        <span className="visually-hidden">{DETAILS_LABEL}</span>
       </button>
       {capital && (
         <button

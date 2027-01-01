@@ -6,12 +6,14 @@ import type { GameBridge } from '../game/bridge';
 import { playerColour } from '../game/colours';
 import { fullAt, healthOf } from '../game/contents';
 import { buildingDefinition } from '../game/definitions';
+import { productOf, supplyLines } from '../game/links';
 import type { GameState } from './useGame';
 
 /** Tells the map what there is to draw, whenever it changes. */
 export function useMapView(bridge: GameBridge, game: GameState, playerId: string): void {
   const { worldBuildings, settlements, ownBuildings, armies, convoys, battles, clock, isHonored } =
     game;
+  const { schedules } = game;
 
   useEffect(() => {
     const own = new Map(ownBuildings.map((b) => [b.id, b]));
@@ -21,6 +23,7 @@ export function useMapView(bridge: GameBridge, game: GameState, playerId: string
       return {
         fullAt: b ? fullAt(b) : null,
         defensiveRadius: garrison ? garrison.defensiveRadius : null,
+        makes: b ? productOf(b) : null,
       };
     };
     bridge.emit(
@@ -56,6 +59,10 @@ export function useMapView(bridge: GameBridge, game: GameState, playerId: string
       }),
     );
   }, [bridge, worldBuildings, ownBuildings, playerId]);
+
+  useEffect(() => {
+    bridge.emit('view.links', supplyLines(ownBuildings, schedules));
+  }, [bridge, ownBuildings, schedules]);
 
   useEffect(() => {
     bridge.emit(

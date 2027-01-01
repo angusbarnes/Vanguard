@@ -1,6 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { productionProfile } from '@vanguard/game-engine';
-import type { Army, AssetBalances, BattleSide, BuildingDefinition } from '@vanguard/shared';
+import { productionProfile, type StoreLink } from '@vanguard/game-engine';
+import type {
+  Army,
+  AssetBalances,
+  BattleSide,
+  BuildingDefinition,
+  OwnedBuilding,
+} from '@vanguard/shared';
 import { AmountList, AssetIcon } from '../components/Assets';
 import { reachOf } from '../game/abilities';
 import { tileOf } from '../game/armies';
@@ -8,8 +14,10 @@ import type { GameBridge, MapTarget, Pointing, TileCoordinate } from '../game/br
 import { sideName } from '../game/battles';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
+import { linkableStores } from '../game/links';
 import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
 import { depositKey, placementChecker, PlacementSurvey, refusalOf } from '../game/placement';
+import { placeName } from '../game/stores';
 import { builderStatus } from '../game/projects';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi, type Mode } from '../state/ui';
@@ -26,7 +34,8 @@ export function ModeBanner({ bridge }: { bridge: GameBridge }) {
   const { game } = usePlay();
   useOrderEvents(bridge);
   useEffect(() => {
-    if (mode?.kind !== 'place') bridge.emit('view.mode', mode);
+    // The others say what there is to choose from as well.
+    if (!mode || mode.kind === 'order') bridge.emit('view.mode', mode);
   }, [bridge, mode]);
 
   if (!mode) return null;
@@ -35,6 +44,10 @@ export function ModeBanner({ bridge }: { bridge: GameBridge }) {
     return army?.units ? (
       <OrderBanner army={army} units={army.units} target={mode.target} bridge={bridge} />
     ) : null;
+  }
+  if (mode.kind === 'link') {
+    const building = game.ownBuildings.find((b) => b.id === mode.buildingId);
+    return building ? <LinkBanner building={building} link={mode.link} bridge={bridge} /> : null;
   }
   const definition = buildingDefinition(mode.buildingType);
   return (
@@ -154,6 +167,87 @@ function OrderBanner({
             onClick={() => give(target, order)}
           >
             {preview.verb}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Chooses the store that a building delivers to or draws from (spec 8.14). */
+function LinkBanner({
+  building,
+  link,
+  bridge,
+}: {
+  building: OwnedBuilding;
+  link: StoreLink;
+  bridge: GameBridge;
+}) {
+  const { game } = usePlay();
+  const { setMode, compact } = useUi();
+  const { busy, act } = useAct();
+  const [missed, setMissed] = useState(false);
+  const { ownBuildings } = game;
+  const stores = useMemo(
+    () => linkableStores(ownBuildings, building, link),
+    [ownBuildings, building, link],
+  );
+  const range = definitions.config.storeLinkRange;
+  const { x, y } = building;
+  useEffect(() => {
+    bridge.emit('view.mode', {
+      kind: 'link',
+      link,
+      from: { x, y },
+      range,
+      stores: stores.map((s) => ({ x: s.x, y: s.y })),
+    });
+  }, [bridge, link, x, y, range, stores]);
+
+  const choose = (id: string | null) =>
+    void act(async () => {
+      await game.setLinks(
+        building.id,
+        link === 'deliver' ? { deliverToId: id } : { drawFromId: id },
+      );
+      setMode(null);
+    });
+  const onChosen = useEffectEvent((tile: TileCoordinate) => {
+    const store = stores.find((s) => s.x === tile.x && s.y === tile.y);
+    setMissed(!store);
+    if (store && !busy) choose(store.id);
+  });
+  useEffect(() => bridge.on('link.chosen', (t) => onChosen(t)), [bridge]);
+
+  const delivers = link === 'deliver';
+  const current = delivers ? building.deliverToId : building.drawFromId;
+  return (
+    <section
+      className="mode-banner"
+      aria-label={delivers ? 'Choose where it delivers to' : 'Choose where it draws from'}
+      data-edge={compact ? 'bottom' : 'top'}
+    >
+      <AssetIcon id={building.buildingType} size={32} />
+      <div className="mode-text" aria-live="polite">
+        <strong>
+          {delivers
+            ? `Where should ${placeName(building)} deliver to?`
+            : `Where should ${placeName(building)} draw from?`}
+        </strong>
+        <span className={missed ? 'warn' : 'muted'}>
+          {missed
+            ? 'That is not a store it can use. Choose one of the marked ones.'
+            : `Choose one of the marked stores, up to ${range} tiles away`}
+        </span>
+      </div>
+      <div className="mode-actions">
+        <button type="button" className="btn" onClick={() => setMode(null)}>
+          Cancel
+        </button>
+        {current !== null && (
+          <button type="button" className="btn" disabled={busy} onClick={() => choose(null)}>
+            Automatic
           </button>
         )}
       </div>

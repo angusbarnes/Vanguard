@@ -36,6 +36,8 @@ export class BootScene extends Phaser.Scene {
     for (const sheet of [
       'terrain',
       'resources',
+      'items',
+      'units',
       'buildings',
       'armies',
       'convoys',
