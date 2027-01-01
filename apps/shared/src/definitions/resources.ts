@@ -15,7 +15,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'mineral',
     market: {
       basePrice: 10,
-      depth: 5000,
+      depth: 50_000,
       spread: 0.02,
       volatility: 0.035,
       reversionDays: 10,
@@ -28,7 +28,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'mineral',
     market: {
       basePrice: 12,
-      depth: 5000,
+      depth: 50_000,
       spread: 0.015,
       volatility: 0.025,
       reversionDays: 10,
@@ -41,7 +41,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'mineral',
     market: {
       basePrice: 100,
-      depth: 500,
+      depth: 5000,
       spread: 0.01,
       volatility: 0.015,
       reversionDays: 20,
@@ -54,7 +54,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'organic',
     market: {
       basePrice: 6,
-      depth: 5000,
+      depth: 50_000,
       spread: 0.02,
       volatility: 0.035,
       reversionDays: 10,
@@ -67,7 +67,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'organic',
     market: {
       basePrice: 15,
-      depth: 4000,
+      depth: 40_000,
       spread: 0.02,
       volatility: 0.05,
       reversionDays: 10,
@@ -89,7 +89,7 @@ export const RESOURCE_DEFINITIONS = [
     tags: ['food'],
     market: {
       basePrice: 4,
-      depth: 8000,
+      depth: 24_000,
       spread: 0.015,
       volatility: 0.008,
       reversionDays: 5,
@@ -104,7 +104,7 @@ export const RESOURCE_DEFINITIONS = [
     tags: ['food'],
     market: {
       basePrice: 5,
-      depth: 8000,
+      depth: 24_000,
       spread: 0.015,
       volatility: 0.012,
       reversionDays: 5,
@@ -119,7 +119,7 @@ export const RESOURCE_DEFINITIONS = [
     tags: ['animal_feed'],
     market: {
       basePrice: 3,
-      depth: 8000,
+      depth: 24_000,
       spread: 0.015,
       volatility: 0.02,
       reversionDays: 7,
@@ -134,7 +134,7 @@ export const RESOURCE_DEFINITIONS = [
     tags: ['animal_feed'],
     market: {
       basePrice: 3,
-      depth: 8000,
+      depth: 24_000,
       spread: 0.015,
       volatility: 0.02,
       reversionDays: 7,
@@ -148,7 +148,7 @@ export const RESOURCE_DEFINITIONS = [
     category: 'organic',
     market: {
       basePrice: 30,
-      depth: 1000,
+      depth: 3000,
       spread: 0.02,
       volatility: 0.025,
       reversionDays: 7,
@@ -163,7 +163,7 @@ export const RESOURCE_DEFINITIONS = [
     tags: ['food'],
     market: {
       basePrice: 14,
-      depth: 3000,
+      depth: 9000,
       spread: 0.015,
       volatility: 0.01,
       reversionDays: 7,

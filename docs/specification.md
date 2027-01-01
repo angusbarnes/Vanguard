@@ -1637,7 +1637,8 @@ pressure factor = floor + (1 - floor) * depth / (depth + p)   for p >= 0
 
 - Every order moves it at once and without any limit: an order always comes before the model. With `p` = `depth`, the price is a little over half. Selling never takes it below `floor`, 10%; buying can raise it without end.
 - **An order pays the area under this curve,** as if it were made one piece at a time. Selling 1,000 at once brings the same as ten sales of 100, except for rounding.
-- **It is forgotten,** half of it every 24 hours (`pressureHalfLifeHours`), so a commodity that was dumped recovers without anybody having to buy it back.
+- **It is forgotten,** half of it every 12 hours (`pressureHalfLifeHours`), so a commodity that was dumped recovers without anybody having to buy it back.
+- **`depth` is the lever for how hard orders hit** (raised 2027-01-01). Set it against what players produce: with 5,000 for iron, of which two players made over a million a day, every sale was a crash. The half-life only decides how long a hit lasts. A higher floor would also soften crashes, but the market buys without limit there, so it would create many more coins.
 - Pressure is kept apart from the stock. What merchants bring does not change a price, and a large stock does not hold it down for ever.
 
 **The drift is the rest of the world.** Every five minutes (`stepMinutes`) it moves by the sum of:
@@ -1656,17 +1657,17 @@ pressure factor = floor + (1 - floor) * depth / (depth + p)   for p >= 0
 
 | Commodity | Base | Depth | Spread | Volatility per day | Reversion, days | Season: peak, size |
 |---|---|---|---|---|---|---|
-| Iron | 10 | 5,000 | 2% | 3.5% | 10 | |
-| Copper | 12 | 5,000 | 1.5% | 2.5% | 10 | |
-| Gold | 100 | 500 | 1% | 1.5% | 20 | |
-| Wood | 6 | 5,000 | 2% | 3.5% | 10 | |
-| Crude oil | 15 | 4,000 | 2% | 5% | 10 | |
-| Potatoes | 4 | 8,000 | 1.5% | 0.8% | 5 | June, 5% |
-| Fish | 5 | 8,000 | 1.5% | 1.2% | 5 | February, 5% |
-| Wheat | 3 | 8,000 | 1.5% | 2% | 7 | May, 6% |
-| Corn | 3 | 8,000 | 1.5% | 2% | 7 | June, 6% |
-| Sunflowers | 30 | 1,000 | 2% | 2.5% | 7 | August, 8% |
-| Honey | 14 | 3,000 | 1.5% | 1% | 7 | March, 5% |
+| Iron | 10 | 50,000 | 2% | 3.5% | 10 | |
+| Copper | 12 | 50,000 | 1.5% | 2.5% | 10 | |
+| Gold | 100 | 5,000 | 1% | 1.5% | 20 | |
+| Wood | 6 | 50,000 | 2% | 3.5% | 10 | |
+| Crude oil | 15 | 40,000 | 2% | 5% | 10 | |
+| Potatoes | 4 | 24,000 | 1.5% | 0.8% | 5 | June, 5% |
+| Fish | 5 | 24,000 | 1.5% | 1.2% | 5 | February, 5% |
+| Wheat | 3 | 24,000 | 1.5% | 2% | 7 | May, 6% |
+| Corn | 3 | 24,000 | 1.5% | 2% | 7 | June, 6% |
+| Sunflowers | 30 | 3,000 | 2% | 2.5% | 7 | August, 8% |
+| Honey | 14 | 9,000 | 1.5% | 1% | 7 | March, 5% |
 
 Volatility is about twice that of the real world, so that something happens within a few days of play. Crude oil stays between 0.8 and 1.3 times its base price nine tenths of the time, and potatoes within 6%. Buying oil at a random moment and selling it again pays off in under 1% of cases after an hour, and in about 35% after a day.
 
@@ -4727,6 +4728,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 10.6 | Orders move prices less: depth is 10 times as large for raw materials and 3 times for food, and their effect halves in 12 hours instead of 24 (owner's decision). |
 | 2027-01-01 | After M8 | 8.8, 9.8, 17.8, 18.13, 18.15 (new), 20.4, 20.13, 21 | Orders can be paid automatically, from the fullest store or account and then the next; or goods from one chosen store (owner's request). |
 | 2027-01-01 | After M8 | 17.8 | The top bar counts coins in all accounts and pinned goods in all stores (owner's request). |
 | 2027-01-01 | After M8 | 10.6, 17.16, 18.11, 18.14 (new), 19.3, 20.11, 21, 22.5, 22.6 | Transition plan stage 3: market prices drift by themselves, recover from orders and have charts; spreads per commodity; merchants; admin controls. No outside price service (owner's decision). |

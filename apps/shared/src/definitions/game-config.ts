@@ -66,7 +66,7 @@ export const GAME_CONFIG = {
     priceFloor: 0.1,
     stepMinutes: 5,
     maxStepPercent: 0.8,
-    pressureHalfLifeHours: 24,
+    pressureHalfLifeHours: 12,
     targetHalfLifeHours: 24,
     trend: { halfLifeHours: 12, strength: 0.06 },
     merchants: { stockShare: 0.5, percentPerHour: 3 },
