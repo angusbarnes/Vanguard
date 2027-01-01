@@ -1,4 +1,4 @@
-import { readWorld } from '../world/queue';
+import { readWorld, saveNow } from '../world/queue';
 import type { FastifyInstance } from 'fastify';
 import {
   adjustAssetsRequestSchema,
@@ -46,6 +46,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
   app.post('/api/admin/world/verify', async (request): Promise<{ differences: string[] }> => {
     requireAdmin(request);
     const differences = await readWorld(ctx, async () => {
+      await saveNow(ctx);
       const found = await ctx.memory.compare(ctx.db);
       if (found.length > 0) ctx.memory.forget(); // Before anybody else has a turn.
       return found;

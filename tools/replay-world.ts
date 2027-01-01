@@ -4,7 +4,10 @@
  * chance, so two versions of the code that follow the same rules give the same
  * file (spec 24.3). That is how a change of the structure is checked.
  *
- *   tsx tools/replay-world.ts <file> [--hours 72] [--seed 1] [--quiet]
+ *   tsx tools/replay-world.ts <file> [--hours 72] [--seed 1] [--crash] [--quiet]
+ *
+ * With --crash the server dies now and then, before it has saved what the world did
+ * by itself. That must make no difference to the world, apart from ids.
  *
  * DATABASE_URL must name a copy with "replay" in its name: it is used up.
  * Compare two files with `diff`.
@@ -20,6 +23,7 @@ const { values: options, positionals } = parseArgs({
   options: {
     hours: { type: 'string', default: '72' },
     seed: { type: 'string', default: '1' },
+    crash: { type: 'boolean', default: false },
     quiet: { type: 'boolean', default: false },
   },
 });
@@ -55,7 +59,7 @@ const from = (path: string) => import(`../apps/server/src/${path}.ts`);
 const { processDueTimers } = await from('scheduler/processor');
 const { TimerDesk } = await from('scheduler/desk');
 const { WorldMemory, attachMemory, memoryOf } = await from('world/memory');
-const { WorldQueue, readWorld } = await from('world/queue');
+const { WorldQueue, readWorld, saveWorld } = await from('world/queue');
 const { LiveChannel } = await from('realtime/live');
 const { findWorldByKey } = await from('world/service');
 const { advanceMarket } = await from('market/prices');
@@ -89,6 +93,7 @@ const ctx: any = {
   queue: new WorldQueue(),
   live: new LiveChannel(),
   memory: new WorldMemory(),
+  savesLater: true,
   timers: new TimerDesk(),
 };
 ctx.timers.onFailure = (error: unknown) => {
@@ -244,10 +249,18 @@ const describe = (value: unknown): string => {
 };
 const startedAt = performance.now();
 const hours = Number(options.hours);
+const accident = numbers(7);
+let crashes = 0;
 /** Several times an hour, so that orders fall between the events of the world. */
 const STEPS = 4;
 for (let step = 0; step < hours * STEPS; step++) {
   now = new Date(now.getTime() + 3_600_000 / clock!.speed / STEPS);
+  if (options.crash) {
+    // In the middle of it, and it all begins again from what was saved.
+    await processDueTimers(ctx, world.id, { maxTimers: accident(20) });
+    if (ctx.memory.hasUnsaved) crashes++;
+    ctx.memory.forget();
+  }
   await processDueTimers(ctx, world.id, { maxTimers: 100_000 });
   await advanceMarket(ctx, world);
   let outcome: string;
@@ -262,8 +275,7 @@ for (let step = 0; step < hours * STEPS; step++) {
   if (!options.quiet && step % (12 * STEPS) === 0) console.log('hour', step / STEPS);
 }
 const seconds = (performance.now() - startedAt) / 1000;
-// Versions that save later than they act have to do it now.
-await ctx.memory.saveEverything?.(ctx);
+await saveWorld(ctx);
 
 const lines = [...log, '', 'messages', ...messages];
 const dump = async (title: string, query: string) => {
@@ -293,5 +305,6 @@ await dump(
    from production_jobs where status = 'in_progress' order by building_id`,
 );
 writeFileSync(file, lines.join('\n'));
+if (options.crash) console.log(`Lost something ${crashes} times`);
 console.log(`${hours} game hours in ${seconds.toFixed(1)} s`);
 await connection.close();

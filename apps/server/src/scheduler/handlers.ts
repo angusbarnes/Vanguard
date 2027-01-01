@@ -9,7 +9,7 @@ import type { GameContext } from '../context';
 import { completeResearch } from '../research/service';
 import { expireTrade } from '../trade/service';
 import { withMilitary } from '../world/commands';
-import { absenceKey, changeRow, memoryOf } from '../world/memory';
+import { changeRow, inWorld, memoryOf } from '../world/memory';
 import type { TimerType } from './timers';
 
 export interface DueEvent {
@@ -29,6 +29,11 @@ type Handle = (ctx: GameContext, tx: Transaction, event: DueEvent) => Promise<vo
 
 export interface TimerHandler {
   handle: Handle;
+  /**
+   * It goes on all the time, and nobody would miss it if it happened again after
+   * a crash. So it can be saved later, and works without the database (spec 4.4).
+   */
+  isRoutine?: boolean;
   /**
    * Stores that it has happened, for timers that the world does not show by
    * itself. Also used to skip an occurrence that keeps failing.
@@ -68,18 +73,22 @@ export const timerHandlers: TimerHandlers = {
   BUILDING_CONSTRUCTION_COMPLETE: {
     handle: inStep((ctx, tx, event) => completeConstruction(ctx, tx, event)),
   },
-  MANUFACTURING_COMPLETE: { handle: inStep((ctx, tx, event) => completeJob(ctx, tx, event)) },
+  MANUFACTURING_COMPLETE: {
+    isRoutine: true,
+    handle: inStep((ctx, tx, event) => completeJob(ctx, tx, event)),
+  },
   RESEARCH_COMPLETE: { handle: inStep((ctx, tx, event) => completeResearch(ctx, tx, event)) },
   TRADE_EXPIRY: { handle: inStep((ctx, tx, event) => expireTrade(ctx, tx, event)) },
   OFFLINE_COLLECTION: {
     handle: inStep((ctx, tx, event) => runOfflineCollection(ctx, tx, event)),
     moveOn: async (_ctx, tx, { worldId, entityId }) => {
-      const key = absenceKey(worldId, entityId);
+      const key = inWorld(worldId, entityId);
       if (!memoryOf(tx).absences.get(key)) return;
       changeRow(tx, playerAbsences, key, { finalCollectionDone: true });
     },
   },
   AUTO_COLLECTION: {
+    isRoutine: true,
     handle: inStep((ctx, tx, event) => runAutoCollection(ctx, tx, event)),
     moveOn: async (ctx, tx, { worldId, dueGameTime }) => {
       const next = nextOccurrence(dueGameTime, collectionInterval(ctx.definitions));

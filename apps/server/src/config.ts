@@ -20,6 +20,8 @@ const configSchema = z.object({
   INITIAL_GAME_SPEED: z.coerce.number().min(0.01).max(MAX_GAME_SPEED).default(1),
   /** Real time between the worker's checks for due game events. */
   EVENT_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(2000),
+  /** How long what the world does by itself can wait to be saved, in ms. With 0 it never waits. */
+  SAVE_INTERVAL_MS: z.coerce.number().int().min(0).default(5000),
 });
 
 export type ServerConfig = z.infer<typeof configSchema>;

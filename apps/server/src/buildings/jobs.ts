@@ -181,6 +181,8 @@ async function beginJob(
     at: number;
     /** Null when a continuous building goes on by itself. */
     actorPlayerId: string | null;
+    /** The one before in a continuous building. Its row is used again. */
+    after?: ProductionJobRow | undefined;
   },
 ): Promise<ProductionJobRow> {
   const { worldId } = building;
@@ -189,7 +191,7 @@ async function beginJob(
   const boosts = (await loadBoosts(ctx.definitions, tx, worldId, [building])).get(building.id);
   const speed = boostAt(boosts ?? [], 'work_speed', at);
   const { inputs, outputs, durationMs } = jobTotals(recipe, quantity, speed);
-  const jobId = randomUUID();
+  const jobId = job.after?.id ?? randomUUID();
   const payment = payFrom(
     ctx.definitions,
     await suppliesFor(ctx.definitions, tx, building, at),
@@ -208,18 +210,16 @@ async function beginJob(
     });
   }
   const completesAt = at + durationMs;
-  const row = addRow(tx, productionJobs, {
-    id: jobId,
-    buildingId: building.id,
+  const row = {
     recipeId: recipe.id,
     quantity,
     outputs,
     startedAt: new Date(at),
     completesAt: new Date(completesAt),
     createdAt: ctx.wallClock.now(),
-  });
-  if (!row) throw new Error('Job insert returned no row');
-  return row;
+  };
+  if (job.after) return changeRow(tx, productionJobs, jobId, { ...row, status: 'in_progress' });
+  return addRow(tx, productionJobs, { ...row, id: jobId, buildingId: building.id });
 }
 
 /**
@@ -233,13 +233,14 @@ async function continueProduction(
   building: BuildingRecord,
   /** Game time, ms. */
   at: number,
+  after?: ProductionJobRow,
 ): Promise<ProductionJobRow | null> {
   const recipe = ctx.definitions.recipes.get(building.continuousRecipeId ?? '');
   if (!recipe || workedAt(ctx.definitions, building, at) < at) return null;
   const sources = await suppliesFor(ctx.definitions, tx, building, at);
   const { missing } = drawFrom(ctx.definitions, recipe.inputs, sources);
   if (Object.keys(missing).length > 0) return null;
-  return beginJob(ctx, tx, building, recipe, { quantity: 1, at, actorPlayerId: null });
+  return beginJob(ctx, tx, building, recipe, { quantity: 1, at, actorPlayerId: null, after });
 }
 
 /**
@@ -304,10 +305,12 @@ export async function settleBuildings(
     settled.push(statusAt(b, now) === 'active' ? await finishConstruction(ctx, tx, b) : b);
     let job = jobs.get(b.id) ?? null;
     while (job && isJobDue(ctx.definitions, b, job, now)) {
-      await finishJob(ctx, tx, b, job);
-      const { recipeId, completesAt } = job;
-      job = await continueProduction(ctx, tx, b, completesAt.getTime());
+      const finished = job;
+      await finishJob(ctx, tx, b, finished);
+      job = await continueProduction(ctx, tx, b, finished.completesAt.getTime(), finished);
+      if (!job) changeRow(tx, productionJobs, finished.id, { status: 'completed' });
       if (!job && b.continuousRecipeId && !b.damagedAt) {
+        const { recipeId } = finished;
         const made = ctx.definitions.recipes.get(recipeId)?.name.toLowerCase() ?? recipeId;
         await publishToPlayer(tx, b.ownerPlayerId, 'player.notification', {
           message: `${placeName(ctx, b)} has nothing left to make ${made} from.`,
@@ -325,7 +328,6 @@ async function finishJob(
   building: BuildingRecord,
   job: ProductionJobRow,
 ): Promise<void> {
-  changeRow(tx, productionJobs, job.id, { status: 'completed' });
   const made = Object.entries(job.outputs)
     .map(([id, n]) => `${n} × ${assetName(ctx.definitions, id)}`)
     .join(', ');

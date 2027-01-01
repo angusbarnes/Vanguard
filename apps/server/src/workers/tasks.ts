@@ -3,6 +3,7 @@ import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
 import { advanceMarket, purgeMarketHistory } from '../market/prices';
 import { isCatchingUp, processDueTimers } from '../scheduler/processor';
+import { saveWorld } from '../world/queue';
 import { findWorldByKey } from '../world/service';
 import type { PeriodicTask, TaskLogger } from './periodic';
 import { purgeFinishedWork, purgeMovements } from './purge';
@@ -10,7 +11,7 @@ import { purgeFinishedWork, purgeMovements } from './purge';
 /** The worker's periodic tasks. */
 export function createWorkerTasks(
   ctx: GameContext,
-  config: Pick<ServerConfig, 'WORLD_KEY' | 'EVENT_POLL_INTERVAL_MS'>,
+  config: Pick<ServerConfig, 'WORLD_KEY' | 'EVENT_POLL_INTERVAL_MS' | 'SAVE_INTERVAL_MS'>,
   log: TaskLogger,
 ): PeriodicTask[] {
   return [
@@ -41,6 +42,15 @@ export function createWorkerTasks(
         }
       },
     },
+    ...(config.SAVE_INTERVAL_MS > 0
+      ? [
+          {
+            name: 'save-world',
+            intervalMs: config.SAVE_INTERVAL_MS,
+            run: () => saveWorld(ctx),
+          },
+        ]
+      : []),
     {
       name: 'purge-expired-sessions',
       intervalMs: 60 * 60 * 1000,

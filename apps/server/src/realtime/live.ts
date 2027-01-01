@@ -57,7 +57,7 @@ export class LiveChannel {
 }
 
 /** What each open transaction has published so far. */
-interface Outbox {
+export interface Outbox {
   messages: RealtimeMessage[];
   changes: WorldChange[];
 }
@@ -81,18 +81,21 @@ export function announceChange(tx: DbExecutor, change: WorldChange): void {
   if (!changes.some((c) => c.id === change.id)) changes.push(change);
 }
 
-/** Runs a transaction and returns what it has published, for the caller to send. */
-export async function collect<T>(
-  ctx: Pick<GameContext, 'db'>,
+/** Runs something with `tx`, and returns what it has published, for the caller to send. */
+export async function collectIn<T>(
+  tx: Transaction,
   work: (tx: Transaction) => Promise<T>,
 ): Promise<Outbox & { result: T }> {
   const outbox: Outbox = { messages: [], changes: [] };
-  const result = await ctx.db.transaction((tx) => {
-    waiting.set(tx, outbox);
-    return work(tx);
-  });
-  return { ...outbox, result };
+  waiting.set(tx, outbox);
+  return { ...outbox, result: await work(tx) };
 }
+
+/** The same in a transaction of its own. */
+export const collect = <T>(
+  ctx: Pick<GameContext, 'db'>,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<Outbox & { result: T }> => ctx.db.transaction((tx) => collectIn(tx, work));
 
 /**
  * Runs a database transaction that may publish live events. They are sent once

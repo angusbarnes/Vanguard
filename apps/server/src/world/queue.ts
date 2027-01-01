@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Transaction } from '@vanguard/db';
+import type { ServerToClientEvents } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import type { GameContext } from '../context';
-import { collect } from '../realtime/live';
+import { collect, collectIn, type Outbox } from '../realtime/live';
 import { attachMemory } from './memory';
 
 /**
@@ -43,7 +44,7 @@ export class WorldQueue {
   }
 }
 
-type Turn = Pick<GameContext, 'db' | 'live' | 'queue' | 'memory'>;
+type Turn = Pick<GameContext, 'db' | 'live' | 'queue' | 'memory' | 'savesLater'>;
 
 /**
  * Runs a transaction that changes the world, when it is its turn. This does not
@@ -91,7 +92,86 @@ export async function changeWorld<T>(ctx: Turn, work: (tx: Transaction) => Promi
     throw error;
   }
   memory.settle();
-  ctx.live.send(outcome.messages);
-  await ctx.live.sendChanges(outcome.changes);
+  await tell(ctx, outcome);
   return outcome.result;
+}
+
+async function tell({ live }: Turn, { messages, changes }: Outbox): Promise<void> {
+  live.send(messages);
+  await live.sendChanges(changes);
+}
+
+/** Tells players only to look again. They would not notice that it happened twice. */
+const MINOR: ReadonlySet<string> = new Set([
+  'player.assets.changed',
+  'player.bank.changed',
+  'player.building.changed',
+  'player.stocks.changed',
+] satisfies (keyof ServerToClientEvents)[]);
+
+/**
+ * A change that the world makes by itself all the time, and would make again in
+ * the same way. It happens in memory alone, and is saved with the next command
+ * or by `saveWorld`, whichever comes first (spec 4.4). Until then a crash takes
+ * it back, and it is due again.
+ *
+ * What players are told must not be taken back, so then it is saved at once. If
+ * it needs the database after all, it starts again with a transaction.
+ */
+export async function runRoutine(
+  ctx: Turn,
+  work: (tx: Transaction) => Promise<void>,
+): Promise<void> {
+  if (!ctx.savesLater) return changeWorld(ctx, work);
+  const { memory } = ctx;
+  await memory.load(ctx.db);
+  memory.begin();
+  let asked = false;
+  const tx = withoutDatabase(() => (asked = true));
+  attachMemory(tx, () => memory);
+  let outbox: Outbox;
+  try {
+    outbox = await collectIn(tx, work);
+    if (asked) throw new Error('It went on without what it asked the database for');
+  } catch (error) {
+    // The database knows nothing of it, so there is no doubt about how it was before.
+    memory.undo();
+    if (asked) return changeWorld(ctx, work);
+    throw error;
+  }
+  if (outbox.changes.length > 0 || outbox.messages.some((m) => !MINOR.has(m.event))) {
+    await save(ctx);
+  }
+  memory.settle();
+  await tell(ctx, outbox);
+}
+
+/** Stands in for a transaction. Whoever wants to use it as one gets an error. */
+const withoutDatabase = (onUse: () => void): Transaction =>
+  new Proxy({} as Transaction, {
+    get: () => {
+      onUse();
+      throw new Error('This change was to do without the database');
+    },
+  });
+
+/** Saves what has happened in memory alone. The server does this every few seconds, and when it stops. */
+export const saveWorld = (ctx: Turn): Promise<void> => ctx.queue.run(() => saveNow(ctx));
+
+/** The same within a turn, but not within a transaction. */
+export async function saveNow(ctx: Turn): Promise<void> {
+  if (!ctx.memory.hasUnsaved) return;
+  ctx.memory.begin();
+  await save(ctx);
+  ctx.memory.settle();
+}
+
+/** Everything that the database lacks, in one transaction. So it always has a moment that really was. */
+async function save({ db, memory }: Turn): Promise<void> {
+  try {
+    await db.transaction((tx) => memory.save(tx));
+  } catch (error) {
+    memory.forget();
+    throw error;
+  }
 }

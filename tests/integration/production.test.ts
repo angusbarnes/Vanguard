@@ -199,6 +199,9 @@ describe('a building that works continuously', () => {
       job: null,
       continuousRecipeId: 'fuel_efficient',
     });
+    // All of them were one row, so the table does not grow with every unit.
+    const jobs = await t.ctx.db.select().from(productionJobs);
+    expect(jobs.map((j) => j.status)).toEqual(['completed']);
     expect(await oil()).toBe(10);
 
     // Whatever brings in oil sets it going again.

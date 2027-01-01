@@ -15,6 +15,7 @@ import {
   convoys,
   gameClockPoints,
   gameClocks,
+  payingChoices,
   playerAbsences,
   playerResearch,
   players,
@@ -61,6 +62,7 @@ type Mirrored =
   | typeof assetBalances
   | typeof assetInstances
   | typeof bankAccounts
+  | typeof payingChoices
   | typeof tradeOffers;
 
 /** Who a player is to others. This never changes. */
@@ -120,7 +122,7 @@ export class WorldMemory {
     world: (p) => p.worldId,
   });
   readonly absences = this.table(
-    (a: typeof playerAbsences.$inferSelect) => absenceKey(a.worldId, a.playerId),
+    (a: typeof playerAbsences.$inferSelect) => inWorld(a.worldId, a.playerId),
     { world: (a) => a.worldId },
   );
 
@@ -189,6 +191,10 @@ export class WorldMemory {
     bank: (a) => a.bankBuildingId,
   });
 
+  readonly payingChoices = this.table((c: typeof payingChoices.$inferSelect) =>
+    inWorld(c.worldId, c.playerId),
+  );
+
   /** Open ones, for when they expire. What is in them is only in the database. */
   readonly offers = this.table(
     (o: typeof tradeOffers.$inferSelect) => o.id,
@@ -214,6 +220,7 @@ export class WorldMemory {
         [assetInstances, this.instances],
         [buildings, this.buildings],
         [bankAccounts, this.bankAccounts],
+        [payingChoices, this.payingChoices],
         [assetBalances, this.balances],
         [productionJobs, this.jobs],
         [playerResearch, this.research],
@@ -279,6 +286,7 @@ export class WorldMemory {
 
   /** Whether the database lacks anything. */
   get hasUnsaved(): boolean {
+    if (!this.loaded) return false; // Nobody knows what it would be.
     return this.history.length > 0 || [...this.byTable.values()].some((t) => t.hasUnsaved);
   }
 
@@ -415,6 +423,7 @@ export class WorldMemory {
       await tx.select().from(assetInstances).where(eq(assetInstances.status, 'active')),
     );
     this.put(bankAccounts, await tx.select().from(bankAccounts));
+    this.put(payingChoices, await tx.select().from(payingChoices));
     this.put(
       tradeOffers,
       await tx.select().from(tradeOffers).where(eq(tradeOffers.status, 'open')),
@@ -501,7 +510,8 @@ export class WorldMemory {
 
 const keyOfFighter = (p: { battleId: string; armyId: string }) => `${p.battleId}:${p.armyId}`;
 
-export const absenceKey = (worldId: string, playerId: string) => `${worldId}:${playerId}`;
+/** The key of what there is once for each player in a world. */
+export const inWorld = (worldId: string, playerId: string) => `${worldId}:${playerId}`;
 
 async function readPlayers(db: DbExecutor, id?: string): Promise<KnownPlayer[]> {
   const rows = await db

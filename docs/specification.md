@@ -399,10 +399,15 @@ The server loads the world once, when it is first needed, and answers from memor
 - **What is not:** the contents of trades, market prices, finished battles, the journal, other history, sessions and settings.
 - **All balances are in it, coins and trophies too.** The first plan left those out. But they move through the same function as goods, and "every balance" is a simpler rule than a list of exceptions.
 - **Writing (stage 5a).** A change happens in memory: `addRow` and `changeRow`. The turn ends with one save (`world/saving.ts`), which writes each changed row as it is in the end, with only the columns that differ, and the lines of history with them (`addHistory`, the journal). So it does not matter how often something changed. Code that lets the database read or refer to something the turn has changed calls `saveChanges(tx)` first. `remember`, which keeps what a statement returned, is left for preparing a world and its clock.
+- **What the world does by itself is saved a little later (stage 5c).** Finished batches and the hourly collection happen all the time, so they are turns in memory alone, without the database (`runRoutine` in `world/queue.ts`, `isRoutine` in `scheduler/handlers.ts`). They are saved together with the next command or anything else that is saved, and every 5 seconds at the latest (`SAVE_INTERVAL_MS`; 0 saves every turn, as in most tests). The server also saves before it stops.
+  - **Nobody can lose what they were told.** Commands are saved before they are answered, and so is everything that sends a player more than a hint to look again: battles, arrivals, buildings that are finished, a factory that has run out of something. Only what may be told twice waits.
+  - **Every save is whole.** It is one transaction with everything since the last one, never a part of it. So the database always has a moment that really was, and `ledger:verify` can run at any time.
+  - **After a crash, what was not saved happens again.** It is still due, at the same game time, and with the same result, because nothing in it is left to chance. The same goes for a save that fails: the world is loaded again.
+  - **Statistics may be 5 seconds behind:** the totals per day and the economy page read the database.
 - **Rows are what the database would have made.** `world/rows.ts` fills in the defaults of the columns, and keeps the keys of JSON objects in the order of PostgreSQL. Otherwise a restart could change the order in which something is calculated. Constraints are still checked by the database, when the turn saves.
 - **Reading.** Code asks `memoryOf(tx)`, mostly through loaders such as `loadBuildings`. This works only inside a turn and throws elsewhere, so nobody sees a change that may still be taken back. Pages use `readWorld`, which waits for the running turn.
 - **Rows are frozen.** Code that wants to calculate on one makes a copy. Otherwise it could change the world without saving it.
-- **If a command is refused** (`AppError`), its changes are taken back one by one, and nothing is loaded.
+- **If a command is refused** (`AppError`), its changes are taken back one by one, and nothing is loaded. What was not saved before it still waits to be.
 - **After any other failure the world is loaded again,** because nobody knows what the database has: even a commit that reported an error may have worked. Loading takes about 0.1 s with 830 buildings.
 - **Names of players** are read when a player enters the world, and never change.
 - **`pnpm world:verify`** asks the running server, as the seeded administrator, to compare its memory with the database (`POST /api/admin/world/verify`). A difference is a bug. It is logged, and the server loads the world again.
@@ -1887,7 +1892,7 @@ The recipes of chicken and cow farms are in 8.7.
 **Equipment is used up when a unit is made** (firearms, engines). It is not a per-unit loadout, which would need a separate asset for every combination. It makes a chain between buildings, and something to trade.
 
 - **Batches, not queues.** In most buildings a job makes a quantity of 1 to 100 (`maxJobQuantity`). Inputs and time scale with it, everything is paid at the start, and the whole batch is delivered at the end. A building runs one job at a time, which the database enforces. Jobs cannot be cancelled.
-- **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. The refinery and the animal farms work like this.
+- **Continuous buildings** (`recipeMode: 'continuous'`; owner's decision, 2026-12-31) are given a recipe instead of a batch. They make it one unit at a time, until they are stopped or given another one. The refinery and the animal farms work like this. All units of a building share one row in `production_jobs`, one after the other, so the table does not grow with them.
   - Each unit is an ordinary job with a quantity of 1: paid for when it starts, delivered when it is finished. The next begins at the exact moment the last one ended, also when the worker is late.
   - If an input runs out the building waits, and the owner is told once. It goes on by itself as soon as the central inventory holds enough again.
   - Stopping or changing the recipe lets the unit in progress finish. Damage pauses it like any job.
@@ -3670,6 +3675,8 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 **Since stage 5a** the world changes in memory and each turn saves once (4.4). On the same copy, collect all went from 154 to 204 ms with 9 queries to 54 to 62 ms, an hour of timers from 966 to 476 ms, and twelve hours from 11.8 to 5.7 s. Statements are kept below 16 KB: the time that the database takes to receive a larger one rises steeply, so 366 buildings take 49 ms in one statement and 8 ms in three.
 
+**Since stage 5c** routine turns do not touch the database (4.4). Twelve game hours of timers take 1.1 s with no query, where they took 4.1 s and 3,772, and 11.8 s before stage 5. Saving an hour of them takes about 50 ms.
+
 **Since stage 4d** a change is only sent to those who can see it (21.1). Measured on a generated world of 400 x 400 tiles with 16 players, each looking at 9 chunks:
 
 | | 2,500 buildings, 250 armies | 5,000 buildings, 500 armies |
@@ -3715,10 +3722,10 @@ Instead, a task of the server asks every two seconds of real time (`EVENT_POLL_I
 | 9 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
 
 - **A real-time timer** is placed by the game time of its moment (5.6).
-- **One transaction per timer** changes the very thing that the timer was read from. After a crash it has therefore either happened or is still due.
+- **One turn per timer** changes the very thing that the timer was read from. After a crash it has therefore either happened or is still due. Routine ones are saved a little later (4.4).
 - **The due time is the "now" of the timer.** A building due at 14:00 is completed at 14:00, even if the server was off all night. Results never depend on how late the server is.
 - **Everything overdue happens before the next command,** whatever its kind. A command never acts on a world that is behind. Before, only military events and some jobs were sure to come first.
-- **Repeating timers** move on to the next occurrence in the same transaction. After a downtime every missed occurrence takes place, in order.
+- **Repeating timers** move on to the next occurrence in the same turn. After a downtime every missed occurrence takes place, in order.
 - **Failures** are logged and tried again after 5 seconds, then after longer and longer, while the others go on. After 5 attempts the timer is set aside until the server starts again. A repeating timer then moves on to its next occurrence. A timer that is still due after it was handled counts as failed, because it would otherwise be due for ever. None of this is stored (`scheduler/desk.ts`).
 - **A new kind of timer** needs its place in this order, a line in `timers.ts` that reads it, and a handler in `handlers.ts`.
 
@@ -3741,22 +3748,21 @@ These can be executed periodically by the worker.
 - A failed run is logged and does not stop the worker.
 - On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
 
-Tasks so far: `advance-market` (below), `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-timers` (19.2). Automatic collection is a repeating timer rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
+Tasks so far: `save-world` (every 5 seconds, 4.4), `advance-market` (below), `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-timers` (19.2). Automatic collection is a repeating timer rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
 
-**Purge (2027-01-01).** `purge-finished-work` deletes finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged. The task also thins out the price history of the market (18.14).
+**Purge (2027-01-01).** `purge-finished-work` deletes finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. A job has no real time of finishing, so its age counts from when it was started. It also deletes what players could read about their goods after 30 days (9.5); the journal is not purged. The task also thins out the price history of the market (18.14).
 
 **Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a timer of the world, because one run can catch up on any number of steps. While the world is catching up (19.4) it waits. It takes a turn in the world only when there is something to do.
 
 ## 19.4 Recovery
 
-Nothing is lost when the server stops, because everything that is due can be read from the world again. On restart it happens in the order of 19.2.
+Nothing is lost when the server stops, because everything that is due can be read from the world again. On restart it happens in the order of 19.2. That includes routine work of the last seconds that was not saved (4.4).
 
 **Catching up (stage 4c; owner's decision).** After a long downtime there is much to do, and players wait until it is done:
 
 - If it takes more than a second, all players see a screen with the progress instead of the game (`world.catchup.changed`, 21). The client ignores other world events meanwhile, and loads everything again at the end.
 - A command that would have to wait for more than a second is refused with `WORLD_CATCHING_UP` (503). What has happened by then stays. Pages can still be read.
-- **How long:** about one second per game hour with 840 buildings, so at speed 60 about a minute for each hour of downtime. A server that is killed meanwhile goes on where it was.
-- Most of that is writing to the database, which stage 5 removes.
+- **How long:** about 0.1 seconds per game hour with 840 buildings (1 second before stage 5), so at speed 60 about 6 seconds for each hour of downtime. A server that is killed meanwhile goes on where it was.
 
 # 20. API specification
 
@@ -4404,7 +4410,7 @@ The following properties must always hold:
 9. No building can be placed inside another player's active capital radius.
 10. A player cannot alter another player's assets without explicit administrative permission.
 
-**Two versions play the same game (stage 5).** `tools/replay-world.ts` takes a copy of a world and plays it on for some game days: everything that is due, and orders that are chosen by lot, for battles, raids, trade on the market, building, research and production. Nothing is left to chance, not even ids. It writes down every answer, every message and everything that the world has come to. Run it with the old and the new code on two equal copies, and compare the two files. They must be the same when only the structure has changed.
+**Two versions play the same game (stage 5).** `tools/replay-world.ts` takes a copy of a world and plays it on for some game days: everything that is due, and orders that are chosen by lot, for battles, raids, trade on the market, building, research and production. Nothing is left to chance, not even ids. It writes down every answer, every message and everything that the world has come to. Run it with the old and the new code on two equal copies, and compare the two files. They must be the same when only the structure has changed. With `--crash` the server dies several times a game hour, before it has saved what the world did by itself; that must make no difference either, apart from ids.
 
 **Memory and database agree.** In the integration tests, the helper `createTestApp` compares the world in memory (4.4) with the database after every turn, and fails on any difference. Tests that edit tables directly use `t.edit`, after which the world is loaded again.
 
@@ -4821,6 +4827,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.4, 11.2, 18.16, 19.2, 19.4, 24.3 | Transition plan stage 5c: production and the hourly collection happen in memory alone and are saved every 5 seconds or with the next command. After a crash they happen again. A continuous building uses one job row again and again. No game rule changed. |
 | 2027-01-01 | After M8 | 9.5, 18.3, 18.16, 20.3, 24.3 | Transition plan stage 5b: goods and units leave the journal. There are totals per day, and events are kept for 30 days. The History tab shows both. |
 | 2027-01-01 | After M8 | 4.4, 9.5, 18.16, 24.3 | Transition plan stage 5a: changes happen in memory first, and each turn saves once. `tools/replay-world.ts` shows that two versions of the code play the same world in the same way. No game rule changed. |
 | 2027-01-01 | After M8 | 4.5, 6.7, 17.2, 18.16, 20.2, 20.6, 20.7, 20.10, 21, 21.1 (new) | Transition plan stage 4d: clients are told only about the area they look at, their own things, and armies on their way to their buildings. From far away the server sends settlements instead of buildings. Claims, a player's buildings and single battles have requests of their own. No game rule changed. Stage 4 is complete. |

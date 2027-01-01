@@ -2,15 +2,15 @@ import { socketRooms, type CatchUpState } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
-import { changeWorld } from '../world/queue';
+import { changeWorld, runRoutine } from '../world/queue';
 import type { OnFailure } from './desk';
 import { timerHandlers, type TimerHandlers } from './handlers';
 import { findDueTimer, timerKey, type Timer } from './timers';
 
 /**
  * Makes everything happen that is due (spec 19.2), in one fixed order and each
- * in a transaction of its own. The transaction also changes what the timer was
- * read from, so after a crash it has either happened or is still due.
+ * in a turn of its own. That also changes what the timer was read from, so after
+ * a crash it has either happened or is still due.
  */
 
 /** How long players or a command wait before they are told that the world is catching up, in ms. */
@@ -98,7 +98,8 @@ async function processNext(
   );
   if (!timer) return 'idle';
 
-  const { handle, moveOn } = handlers[timer.type];
+  const { handle, moveOn, isRoutine } = handlers[timer.type];
+  const change = isRoutine ? runRoutine : changeWorld;
   const event = {
     worldId,
     entityId: timer.entityId,
@@ -106,7 +107,7 @@ async function processNext(
     dueRealTime: timer.realTime,
   };
   try {
-    await changeWorld(ctx, async (tx) => {
+    await change(ctx, async (tx) => {
       await handle(ctx, tx, event);
       await moveOn?.(ctx, tx, event);
       const next = await findDueTimer(ctx, tx, worldId, realNow);

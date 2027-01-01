@@ -27,6 +27,8 @@ export interface GameContext {
   queue: WorldQueue;
   /** The world itself. Functions reach it through the transaction they are given: see `memoryOf`. */
   memory: WorldMemory;
+  /** Whether what the world does by itself can be saved later (spec 4.4). */
+  savesLater: boolean;
   /** Timers that fail, and whether the world is catching up. */
   timers: TimerDesk;
   /** Live events to players, once what they tell has been committed. */

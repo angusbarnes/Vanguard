@@ -23,7 +23,7 @@ import { preferenceRoutes } from './preferences/routes';
 import { TimerDesk } from './scheduler/desk';
 import { worldLockName } from './world/lock';
 import { attachMemory, WorldMemory } from './world/memory';
-import { WorldQueue } from './world/queue';
+import { saveWorld, WorldQueue } from './world/queue';
 import { worldRoutes } from './world/routes';
 import { prepareGameData } from './world/state';
 import { researchRoutes } from './research/routes';
@@ -65,6 +65,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     events: new EventEmitter<ServerEvents>(),
     queue: new WorldQueue(),
     memory: new WorldMemory(),
+    savesLater: options.config.SAVE_INTERVAL_MS > 0,
     timers: new TimerDesk(),
     live: new LiveChannel(),
   };
@@ -131,5 +132,13 @@ async function claimWorld(app: FastifyInstance, ctx: AppContext, waitMs: number)
       `Another server is running this world ("${key}"). Stop it first: only one may change it.`,
     );
   }
-  app.addHook('onClose', lock.release);
+  app.addHook('onClose', async () => {
+    try {
+      await saveWorld(ctx);
+    } catch (err) {
+      app.log.error({ err }, 'The last save failed. What it had will happen again.');
+    } finally {
+      await lock.release();
+    }
+  });
 }

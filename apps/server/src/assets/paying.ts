@@ -1,6 +1,5 @@
-import { and, eq } from 'drizzle-orm';
 import { payingChoices, type DbExecutor, type Transaction } from '@vanguard/db';
-import { memoryOf } from '../world/memory';
+import { addRow, changeRow, inWorld, memoryOf } from '../world/memory';
 import { AUTOMATIC, MAIN_INVENTORY, type GoodsSource } from '@vanguard/shared';
 
 /** What players have chosen to pay their orders from (spec 8.8, 9.8). */
@@ -11,15 +10,12 @@ export interface PayingChoice {
   goodsAccountId: string | null;
 }
 
-const isOf = (worldId: string, playerId: string) =>
-  and(eq(payingChoices.worldId, worldId), eq(payingChoices.playerId, playerId));
-
 export async function loadPayingChoice(
   db: DbExecutor,
   worldId: string,
   playerId: string,
 ): Promise<PayingChoice> {
-  const [row] = await db.select().from(payingChoices).where(isOf(worldId, playerId));
+  const row = memoryOf(db).payingChoices.get(inWorld(worldId, playerId));
   return { anyAccount: row?.anyAccount ?? false, goodsAccountId: row?.goodsAccountId ?? null };
 }
 
@@ -29,10 +25,9 @@ export async function savePayingChoice(
   playerId: string,
   change: Partial<PayingChoice>,
 ): Promise<void> {
-  await tx
-    .insert(payingChoices)
-    .values({ worldId, playerId, ...change })
-    .onConflictDoUpdate({ target: [payingChoices.worldId, payingChoices.playerId], set: change });
+  const key = inWorld(worldId, playerId);
+  if (memoryOf(tx).payingChoices.get(key)) changeRow(tx, payingChoices, key, change);
+  else addRow(tx, payingChoices, { worldId, playerId, ...change });
 }
 
 /** Where goods come from, as the player sees it. A store that they have lost does not count. */

@@ -7,7 +7,7 @@ import { loadBuildings } from '../../apps/server/src/buildings/records';
 import { runInWorld } from '../../apps/server/src/world/commands';
 import { withoutServer } from '../../apps/server/src/world/lock';
 import {
-  absenceKey,
+  inWorld,
   addRow,
   changeRow,
   memoryOf,
@@ -138,7 +138,7 @@ describe('saving', () => {
       const since = t.clock.now();
       const playerId = alice.id;
       addRow(tx, playerAbsences, { worldId, playerId, since });
-      memoryOf(tx).erase(playerAbsences, absenceKey(worldId, playerId));
+      memoryOf(tx).erase(playerAbsences, inWorld(worldId, playerId));
     });
     expect(await t.ctx.db.select().from(playerAbsences)).toEqual([]);
   });

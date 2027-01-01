@@ -39,7 +39,13 @@ export async function createTestApp(
   env: Record<string, string> = {},
   options: { paidProducers?: boolean } = {},
 ): Promise<TestApp> {
-  const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: TEST_DATABASE_URL, ...env });
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: TEST_DATABASE_URL,
+    // Tests look into the database to see what has happened.
+    SAVE_INTERVAL_MS: '0',
+    ...env,
+  });
   const connection = createDatabase(config.DATABASE_URL, { maxConnections: 5 });
   const clock = new ManualClock();
   const built = await buildApp({ config, connection, wallClock: clock }).catch(async (error) => {
@@ -67,7 +73,8 @@ export async function createTestApp(
       try {
         return await turn();
       } finally {
-        const differences = await memory.compare(connection.db);
+        // What is not saved yet is different on purpose.
+        const differences = memory.hasUnsaved ? [] : await memory.compare(connection.db);
         // Thrown on purpose: whatever else happened, this is worse.
         // eslint-disable-next-line no-unsafe-finally
         if (differences.length > 0) throw new Error(`Memory is wrong: ${differences.join('; ')}`);

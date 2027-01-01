@@ -1,5 +1,5 @@
 import { playerAbsences, players, type DbExecutor, type Transaction } from '@vanguard/db';
-import { absenceKey, addRow, memoryOf } from '../world/memory';
+import { addRow, inWorld, memoryOf } from '../world/memory';
 import type { GameContext } from '../context';
 import { inTurn } from '../world/queue';
 
@@ -20,7 +20,7 @@ export async function setPresence(
 ): Promise<void> {
   await inTurn(ctx, async (tx) => {
     if (!present) return beginAbsence(ctx, tx, worldId, [playerId]);
-    memoryOf(tx).erase(playerAbsences, absenceKey(worldId, playerId));
+    memoryOf(tx).erase(playerAbsences, inWorld(worldId, playerId));
   });
 }
 
@@ -47,7 +47,7 @@ async function beginAbsence(
   const { absences } = memoryOf(tx);
   const since = ctx.wallClock.now();
   for (const playerId of playerIds) {
-    if (absences.get(absenceKey(worldId, playerId))) continue;
+    if (absences.get(inWorld(worldId, playerId))) continue;
     addRow(tx, playerAbsences, { worldId, playerId, since });
   }
 }

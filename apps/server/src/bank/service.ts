@@ -29,12 +29,14 @@ export async function getBank(
   playerId: string,
 ): Promise<BankResponse> {
   await ensurePlayerAccount(ctx, world, playerId);
-  const vaults = await readWorld(ctx, async () => {
+  const { vaults, anyAccount } = await readWorld(ctx, async () => {
     const now = await getGameTime(ctx, ctx.db, world.id);
-    return loadVaults(ctx.definitions, ctx.db, world.id, playerId, now);
+    return {
+      vaults: await loadVaults(ctx.definitions, ctx.db, world.id, playerId, now),
+      ...(await loadPayingChoice(ctx.db, world.id, playerId)),
+    };
   });
   const { serverTariffPercent } = await getWorldSettings(ctx.db, ctx.definitions, world.id);
-  const { anyAccount } = await loadPayingChoice(ctx.db, world.id, playerId);
   return {
     accounts: vaults.map(({ accountId, building, balance, limit, frozen, pays }) => ({
       id: accountId,

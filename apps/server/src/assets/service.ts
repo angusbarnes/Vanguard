@@ -1,10 +1,8 @@
 import { and, desc, eq, exists, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import {
-  assetAccounts,
   assetJournalEntries,
   assetTransactions,
   bankAccounts,
-  buildings,
   goodsFlows,
   goodsMovements,
   players,
@@ -25,6 +23,7 @@ import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { loadBuildings } from '../buildings/records';
 import { loadTrophiesIn } from '../logistics/convoy-records';
+import { memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from './accounts';
@@ -71,20 +70,16 @@ export async function getAccount(
   playerId: string,
   accountId: string,
 ): Promise<AccountResponse> {
-  const [row] = await ctx.db
-    .select({
-      type: assetAccounts.accountType,
-      accountOwner: assetAccounts.ownerPlayerId,
-      buildingOwner: buildings.ownerPlayerId,
-    })
-    .from(assetAccounts)
-    .leftJoin(buildings, eq(buildings.inventoryAccountId, assetAccounts.id))
-    .where(eq(assetAccounts.id, accountId));
-  if (!row || (row.accountOwner ?? row.buildingOwner) !== playerId) {
-    throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'There is no such account.');
-  }
-  const balances = await readWorld(ctx, () => getBalances(ctx.db, accountId));
-  return { id: accountId, type: row.type, balances };
+  return readWorld(ctx, () => {
+    const { accounts, buildings } = memoryOf(ctx.db);
+    const account = accounts.get(accountId);
+    const [building] = buildings.by('account', accountId);
+    if ((account?.ownerPlayerId ?? building?.ownerPlayerId) !== playerId) {
+      throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'There is no such account.');
+    }
+    const type = account?.accountType ?? 'BUILDING';
+    return getBalances(ctx.db, accountId).then((balances) => ({ id: accountId, type, balances }));
+  });
 }
 
 /** What happened to the player's main inventory and to all their money, newest first (spec 9.5). */
