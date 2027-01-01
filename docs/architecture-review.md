@@ -144,16 +144,16 @@ Trade expiry and the offline collection limit use game time today and move to re
 | Stage | Content                                 | Size | Needs |
 | ----- | --------------------------------------- | ---- | ----- |
 | 0     | Groundwork                              | S    |       |
-| 1     | Map chunks, level of detail, visibility | M    |       |
+| 1     | Map chunks and level of detail          | M    |       |
 | 2     | Money and banks                         | L    | 0     |
 | 3     | Market                                  | M    | 2     |
-| 4     | World process                           | L    | 0     |
+| 4     | World process, then sending by area     | L    | 0, 1  |
 | 5     | Economy inside the simulation           | XL   | 4     |
 | 6     | Storage and logistics                   | L    | 5     |
-| 7     | Military on ticks, paths and fog of war | XL   | 1, 5  |
+| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  |
 | 8     | Characters, then detailed units         | XL   | 7     |
 
-Stages 1 to 3 do not depend on the simulation: the map is read-only and money stays in the database. They give visible features before the risky part. The rule behind the order is **not to build a feature twice**, which is why storage caps and new logistics wait for stage 5.
+Stages 1 to 3 do not depend on the simulation: the map is read-only and money stays in the database. They give visible features before the risky part. The aim is **to build as little as possible twice**, which is why sending by area waits for the world process, and storage caps and new logistics wait for stage 5. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5.
 
 Each stage is one or more goals. A stage is done when the game is playable, tests pass, and the spec describes what was built.
 
@@ -167,15 +167,13 @@ Each stage is one or more goals. A stage is done when the game is playable, test
 
 Do not do the earlier ledger work (netting collections, continuous jobs, expiry): stage 5 removes the need.
 
-### Stage 1: map chunks, level of detail, visibility
+### Stage 1: map chunks and level of detail
 
 - Cut terrain into chunks (32 x 32 to start) and load only those near the camera. Raise the 128 x 128 limit and generate a larger test map.
-- Send buildings, armies and convoys by area: a client subscribes to the chunks it looks at. A player's own things are always known, as compact summaries.
-- Zoomed out: hide icons and sprites, and draw clusters as one symbol with owner colour and counts. The server sends cluster summaries, so far views stay small.
+- Zoomed out: hide icons and sprites, and draw clusters as one symbol with owner colour and counts, worked out in the client for now.
 - Apply changes from events instead of refetching lists (T23).
-- Put every "what may this player know" decision in **one server function**. It filters by area now and by sight in stage 7. Sight rules and decoys already exist in the engine (`military/sight.ts`).
 
-Done when a map ten times the area pans smoothly on desktop and phone, and traffic does not grow with things that are off screen. Measure both before and after.
+Done when a map ten times the area pans smoothly on desktop and phone. Measure before and after. The server still sends every building and army until stage 4d.
 
 ### Stage 2: money and banks
 
@@ -211,7 +209,9 @@ The risky stage, so it changes structure and no rules.
 - **4b.** Load the world once and keep it. The military state already holds armies, battles, convoys and buildings in one object, so keep it between commands instead of rebuilding it. While economy commands still write to the database directly, reload the entities they touched.
 - **4c.** Write back only what changed, under the persistence rules above. Move the command runner from `battles/` to `world/`.
 
-Done when a command no longer loads the world, a restart at any moment loses nothing a player was told had happened, and a test proves it by killing and restarting the process.
+- **4d.** Send buildings, armies and convoys by area, from memory: a client subscribes to the chunks it looks at. A player's own things are always known, as compact summaries, and the server sends cluster summaries for far views. Every "what may this player know" decision goes in **one server function**, which filters by area now and by sight in stage 7. Sight rules and decoys already exist in the engine (`military/sight.ts`).
+
+Done when traffic does not grow with things that are off screen, a command no longer loads the world, a restart at any moment loses nothing a player was told had happened, and a test proves it by killing and restarting the process.
 
 ### Stage 5: economy inside the simulation
 
@@ -240,7 +240,7 @@ Engine tests replace most integration tests of these systems.
 ### Stage 7: military, paths and fog of war
 
 - Fixed ticks for active areas, pathfinding over terrain (path searches in a worker thread if they stall the loop), and encounters found as armies move instead of calculated ahead.
-- Fog of war, switched on in the one visibility function from stage 1.
+- Fog of war, switched on in the one visibility function from stage 4d.
 
 ### Stage 8: characters, then detailed units
 
