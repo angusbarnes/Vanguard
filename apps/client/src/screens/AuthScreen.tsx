@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { loginRequestSchema, registerRequestSchema } from '@vanguard/shared';
 import { ApiRequestError } from '../api/http';
 import { useAuth } from '../state/auth';
+import logo from '../../public/assets/branding/logo.png';
 
 type Mode = 'login' | 'register';
 
@@ -56,7 +57,7 @@ export function AuthScreen() {
   return (
     <main className="auth-screen">
       <div className="auth-card">
-        <h1 className="brand">Vanguard</h1>
+        <h1 className="brand"><img src={logo}></img></h1>
         <p className="muted">A persistent world of industry, trade and war.</p>
 
         <div className="tabs" role="tablist">
