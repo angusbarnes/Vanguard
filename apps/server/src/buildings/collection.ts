@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
@@ -90,6 +90,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   const entries: JournalEntry[] = [];
   const collected: AssetBalances = {};
   const sources: BuildingRecord[] = [];
+  const producedUntil: { id: string; at: Date }[] = [];
   for (const building of settled) {
     const accountId = building.inventoryAccountId;
     const state = states.get(building.id);
@@ -104,15 +105,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
       }
       entries.push(...transferEntries(productionAccountId, accountId, production.made));
       if (production.lastProductionAt !== building.lastProductionAt?.getTime()) {
-        await remember(
-          tx,
-          buildings,
-          tx
-            .update(buildings)
-            .set({ lastProductionAt: new Date(production.lastProductionAt) })
-            .where(eq(buildings.id, building.id))
-            .returning(),
-        );
+        producedUntil.push({ id: building.id, at: new Date(production.lastProductionAt) });
       }
     }
 
@@ -142,6 +135,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     entries.push(...moved);
   }
 
+  await saveProduction(tx, producedUntil);
   if (entries.length > 0) {
     const only = sources.length === 1 ? sources[0] : undefined;
     const source = only
@@ -165,6 +159,25 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     collected: Object.fromEntries(Object.entries(collected).filter(([, n]) => n > 0)),
     balances,
   };
+}
+
+/** In one statement, because there can be hundreds (spec 18.16). */
+async function saveProduction(
+  tx: Transaction,
+  producedUntil: readonly { id: string; at: Date }[],
+): Promise<void> {
+  if (producedUntil.length === 0) return;
+  const list = JSON.stringify(producedUntil);
+  await remember(
+    tx,
+    buildings,
+    tx
+      .update(buildings)
+      .set({ lastProductionAt: sql`produced.at` })
+      .from(sql`json_to_recordset(${list}::json) as produced(id uuid, at timestamptz)`)
+      .where(eq(buildings.id, sql`produced.id`))
+      .returning(getTableColumns(buildings)),
+  );
 }
 
 /** Collects from one building (spec 8.4). */
