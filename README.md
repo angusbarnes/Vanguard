@@ -65,6 +65,7 @@ Select a tile to found your free capital, then build mines and lumbermills on ne
 | `pnpm reset`                       | Delete all progress and start over. `--new-map` or `--seed <s>` for a new map |
 | `pnpm world:import [--replace]`    | Import maps/<key>/<key>.tmj into the database                                 |
 | `pnpm ledger:verify`               | Check all balances and owners against the ledger journal                      |
+| `pnpm world:verify`                | Have the running server compare its memory with the database                  |
 | `pnpm map:generate`                | Regenerate the Alpha World Tiled map (deterministic)                          |
 | `pnpm assets:placeholder`          | Regenerate placeholder art                                                    |
 

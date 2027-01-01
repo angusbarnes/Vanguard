@@ -363,29 +363,49 @@ It must be able to reconstruct what needs processing from the database after a r
 
 ## 4.3 One process owns the world (transition plan stage 4a, 2027-01-01)
 
-Everything that changes the world happens in one process, one turn at a time. This is the first step towards a world that is kept in memory ([transition plan](architecture-review.md#6-transition-plan), stage 4): memory can only be trusted if nobody else changes what it stands for.
+Everything that changes the world happens in one process, one turn at a time. That is what makes it safe to keep the world in memory (4.4): memory can only be trusted if nobody else changes what it stands for.
 
-- **The queue** (`world/queue.ts`). Players' commands, due events, market steps, presence, a player's first visit with the starting grant, changes of the clock and of settings all wait in one queue, in the order they came. `runInWorld` (`world/commands.ts`) takes a turn, brings the world up to date and runs a command. `inTurn` takes a turn only. A turn must never wait for another turn: it would wait for ever, so that is refused.
-- **What does not queue:** reading, logging in, preferences, cleared graves, and purging finished rows. They do not change the world. Their transactions use `transact` (`realtime/live.ts`) if they publish events.
+- **The queue** (`world/queue.ts`). Players' commands, due events, market steps, presence, a player's first visit with the starting grant, changes of the clock and of settings all wait in one queue, in the order they came. `runInWorld` and `commandWorld` (`world/commands.ts`) take a turn, bring the world up to date and run a command. `inTurn` takes a turn only. `readWorld` takes a turn to read. A turn must never wait for another turn: it would wait for ever, so that is refused.
+- **What is overdue has a transaction of its own,** before that of the command. It has happened, even if the command is then refused. If nothing is overdue, there is one transaction only.
+- **What does not queue:** logging in, reading what is only in the database (history, trades, prices), preferences, cleared graves, and purging finished rows. They do not change the world. Their transactions use `transact` (`realtime/live.ts`) if they publish events.
 - **One server per world** (`claimWorld` in `app.ts`, `holdLock` in `packages/db`). At start-up the server takes a PostgreSQL advisory lock named after the world, and holds it on a connection of its own. A second server waits 15 seconds, for a restart, and then refuses to start. A crash frees the lock at once.
-- **If that connection breaks** (the database restarts, or `pnpm reset`), another server could take over. So the queue refuses every turn with status 503 until the lock is back, which the server tries four times a second.
+- **If that connection breaks** (the database restarts, or `pnpm reset`), another server could take over. So the queue refuses every turn with status 503 until the lock is back, which the server tries four times a second. That includes reading the world, because another server may have changed it. When the lock is back, the world is loaded again.
+- **Tools that write to a world from outside** (`pnpm db:seed`, `pnpm world:import`) need the same lock, so they refuse while a server runs. `pnpm reset` takes the lock from the server and gives it back when it is done.
 - **Live events wait for the commit** in memory and then go straight to Socket.IO (21).
 
-**Who holds what.** "Now" is after stage 4a. Memory holds nothing yet that cannot be read from the database again.
+**Who holds what.** "Now" is after stage 4b. Memory holds nothing that cannot be read from the database again, until stage 5.
 
-| State | Before | Now | After 4b and 4c | After stage 5 |
+| State | Before stage 4 | Now | After 4c | After stage 5 |
 |---|---|---|---|---|
-| Terrain, definitions | Files and database, cached in memory | Same | Same, and deposits in memory too | Same |
-| Buildings, armies, convoys, battles, jobs, research | Database; loaded for each command and thrown away | Same | Memory; each change is saved at once | Memory; what only time changes is saved every few seconds |
-| Goods in stores | Database, changed by the ledger | Same | Memory and database together, by the ledger | Memory; no ledger |
+| Terrain, definitions, deposits | Files and database, partly cached in memory | Memory | Same | Same |
+| Buildings, armies, convoys, battles, jobs, research | Database; loaded for each command and thrown away | Memory; each change is saved at once | Same | Memory; what only time changes is saved every few seconds |
+| Goods in stores | Database, changed by the ledger | Memory and database together, by the ledger | Same | Memory; no ledger |
 | Timers of the world | `scheduled_events` | Same | Read from the world itself | Same |
-| Coins, trades, market | Database | Same | Same | Same; offered goods are set aside in memory |
-| Trophies | Database | Same | Same | To be decided |
+| Clock, presence | Database | Memory; each change is saved at once | Same | Same |
+| Coins, trophies | Database | Database, with a copy in memory for reading | Same | Same for coins; trophies to be decided |
+| Trades, market prices | Database | Same | Same | Same; offered goods are set aside in memory |
 | Accounts of players, settings, history | Database | Same | Same | Same |
 | The right to change the world | Either process, by a row lock in the database | The server, by its queue | Same | Same |
 | Live events before the commit | Database (`NOTIFY`) | Memory | Same | Same |
 
-**The row locks stay until stage 4b** (`lockWorld`, `FOR UPDATE`). The queue makes them unnecessary, but they cost little and guard against a mistake in the move.
+There are no row locks: the queue makes them unnecessary.
+
+## 4.4 The world in memory (transition plan stage 4b, 2027-01-01)
+
+The server loads the world once, when it is first needed, and answers from memory after that. A command no longer reads the world from the database (18.16).
+
+- **What is in it** (`world/memory.ts`): worlds, clocks and their history, presence, deposits, buildings, jobs in progress, research, active armies, battles, travelling convoys, accounts, balances, bank accounts and unique assets. They are the rows of the database, found by key or by an index such as "buildings of this player" (`world/tables.ts`). Rows that are finished drop out. Destroyed buildings stay, because they count for what a player gets for free.
+- **What is not:** trades, market prices, finished battles, the journal, other history, sessions and settings.
+- **All balances are in it, coins and trophies too.** The first plan left those out. But they move through the same function as goods, and "every balance" is a simpler rule than a list of exceptions.
+- **Writing.** Every insert and update of such a table goes through `remember(tx, table, query.returning())`. The database is changed first, and memory keeps the row that it returned. So the two cannot disagree about defaults, rounding or constraints. A write that forgets this makes the tests fail (24.3).
+- **Reading.** Code asks `memoryOf(tx)`, mostly through loaders such as `loadBuildings`. This works only inside a turn and throws elsewhere, so nobody sees a change that may still be taken back. Pages use `readWorld`, which waits for the running turn.
+- **Rows are frozen.** Code that wants to calculate on one makes a copy. Otherwise it could change the world without saving it.
+- **If a command is refused** (`AppError`), its changes are taken back one by one, and nothing is loaded.
+- **After any other failure the world is loaded again,** because nobody knows what the database has: even a commit that reported an error may have worked. Loading takes about 0.1 s with 830 buildings.
+- **Names of players** are read when a player enters the world, and never change.
+- **`pnpm world:verify`** asks the running server, as the seeded administrator, to compare its memory with the database (`POST /api/admin/world/verify`). A difference is a bug. It is logged, and the server loads the world again.
+
+**To change a table of the world by hand,** stop the server first. It would not notice, and would go on with the old values.
 
 # 5. Game clock and progression
 
@@ -1589,7 +1609,7 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 - **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
 - **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
 - **Coins** (9.8) come out of the paying account (or several, 9.8) into escrow when the offer is made. The offer remembers the account: that is where they return to, and where the seller is paid. They are in the other player's account the moment the offer is accepted, without a convoy.
-- **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
+- **Accepting is one database transaction** in a turn of the world, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
 - **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a real-time `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
 - **Offers are never deleted.** The closed ones are each player's trade history.
 - **An offer becomes void** when a building it offers or asks for, took units from, or delivers to is destroyed. The escrow is returned first, so units that came from a destroyed building are lost with it.
@@ -3634,7 +3654,21 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 ## 18.16 Reading many rows (2027-01-01)
 
-Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them (`getBuildingBalances`, `loadJobsInWorld`) a command that does nothing takes 43 ms instead of 225, with 816 buildings. The hourly collection still sends four, out of a thousand.
+**Since stage 4b** commands read the world from memory (4.4), and this matters only for writing and for history. Measured on a copy of the development world with 830 buildings (2027-01-01):
+
+| | Before 4b | After |
+|---|---|---|
+| A command that does nothing | 41 ms, 28 queries | 6 ms, 3 queries |
+| Finishing a manufacturing job | 65 ms | 11 ms |
+| Hourly collection for everyone | 1.3 s, 986 queries | 0.7 s, 420 queries |
+| Collect all, 343 buildings with goods | 355 ms, 343 queries | 285 ms, 194 queries |
+| Collect all, nothing to collect | 55 ms | 7 ms |
+| A player's buildings | 14 ms | 6 ms |
+| Six game hours of events | 25.9 s | 8.5 s |
+
+What is left of collecting is almost all writing: each building and balance is saved by a query of its own, and the journal is large. Stage 5 removes both.
+
+Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
 
 # 19. Background processing and event scheduler
 
@@ -3646,7 +3680,7 @@ Instead, use a database-backed scheduler.
 
 The worker periodically identifies due events and processes them.
 
-For PostgreSQL, use transactions and row locking to ensure that multiple workers cannot process the same scheduled event concurrently.
+Only the server of the world processes events, one at a time in the queue (4.3), so they need no locks.
 
 A single worker instance is sufficient initially.
 
@@ -3679,7 +3713,7 @@ All state changes belonging to one event must be transactionally consistent.
 
 **Implementation (Milestone 3).** The worker task `process-scheduled-events` runs every 2 seconds of real time (`EVENT_POLL_INTERVAL_MS`) and works through due events, oldest first.
 
-- **One transaction per event** covers claiming it (`FOR UPDATE SKIP LOCKED`), its effects and marking it processed. A crash midway undoes all of it, and the event is simply picked up again. Several workers can run safely.
+- **One transaction per event** covers its effects and marking it processed. A crash midway undoes all of it, and the event is simply picked up again.
 - **The event's due time is its "now".** A building due at 14:00 completes at 14:00 game time even if the worker reaches it at 14:07 or was offline all night. Results never depend on worker lag. A real-time event is placed by the game time of its moment (5.6).
 - **Failures** are retried with increasing delays (from 5 seconds). After 5 attempts the event is parked as `failed` with its last error, so one bad event cannot block the rest.
 - **Repeating events** schedule their next occurrence in the same transaction. They continue even if one occurrence fails permanently. After downtime every missed occurrence runs in order.
@@ -4007,6 +4041,7 @@ Clock changes are written to the server log with the administrator's id, but not
 
 - `GET` / `PUT /api/admin/settings` (2027-01-01): read or change the world settings (22.5). A change names the settings and gives a reason.
 - `GET /api/admin/economy` (2027-01-01): the money of the world (22.6).
+- `POST /api/admin/world/verify` (2027-01-01): compares the world in memory with the database (4.4). Returns `{ differences }`, empty if all is well.
 
 ## 20.10 Convoys (2026-12-31)
 
@@ -4235,7 +4270,7 @@ The following actions must always be atomic:
 - Resource collection.
 - Administrative asset adjustments.
 
-Use database transactions and appropriate row-level locking.
+Use one database transaction for each, in a turn of the world (4.3).
 
 ## 23.2 Idempotency
 
@@ -4338,6 +4373,8 @@ The following properties must always hold:
 8. Completed scheduled events cannot execute again.
 9. No building can be placed inside another player's active capital radius.
 10. A player cannot alter another player's assets without explicit administrative permission.
+
+**Memory and database agree.** In the integration tests, the helper `createTestApp` compares the world in memory (4.4) with the database after every turn, and fails on any difference. Tests that edit tables directly use `t.edit`, after which the world is loaded again.
 
 ## 24.4 Performance testing
 
@@ -4752,6 +4789,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.3, 4.4 (new), 10.2, 18.16, 19, 20.9, 23.1, 24.3 | Transition plan stage 4b: the world is in the memory of the server, saved with every change and compared with the database in all integration tests. What is overdue gets a transaction of its own. No row locks. `pnpm world:verify`; seeding and importing refuse while a server runs. No change to the rules of the game. |
 | 2027-01-01 | After M8 | 3.2, 4.1, 4.2, 4.3 (new), 18.16 (new), 19.3, 21, 25.2 | Transition plan stages 4.0 and 4a: the worker runs inside the server, everything that changes the world takes turns in one queue, one server per world, live events are sent after the commit without PostgreSQL, and requests with hundreds of ids are gone from every command. No rule of the game changed. |
 | 2027-01-01 | After M8 | 10.6 | Orders move prices less: depth is 10 times as large for raw materials and 3 times for food, and their effect halves in 12 hours instead of 24 (owner's decision). |
 | 2027-01-01 | After M8 | 8.8, 9.8, 17.8, 18.13, 18.15 (new), 20.4, 20.13, 21 | Orders can be paid automatically, from the fullest store or account and then the next; or goods from one chosen store (owner's request). |
@@ -4858,7 +4896,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
 
 - **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](architecture-review.md), section 6.5.
-- **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and row locks are the reliability mechanism. Revisit before the public alpha.
+- **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and the queue of the world (4.3) are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
 - **Siege rules chosen without review (16).** The owner asked Claude to use its judgement for these: guards go home after the fight; the defensive setting is off at first, respects truces and is private; captured equipment joins the army that struck the last blow.

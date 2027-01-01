@@ -13,7 +13,8 @@ PostgreSQL + Drizzle, Zod validation, Docker Compose.
   Package names are @vanguard/* (project codename: Vanguard).
 - game-engine holds all game rules and must not import Phaser, React or HTTP code.
 - Server is authoritative; the client never decides validity.
-- One process changes the world, one turn at a time (spec 4.3). Commands use `runInWorld`, other changes to the world `inTurn`, and never one inside another. Publish live events only inside those or `transact`.
+- One process changes the world, one turn at a time (spec 4.3). Commands use `runInWorld`, other changes to the world `inTurn`, pages `readWorld`, and never one inside another. Publish live events only inside those or `transact`.
+- The world is in memory (spec 4.4). Read it with `memoryOf` or the loaders; wrap every insert and update of its tables in `remember(tx, table, query.returning())`. Its rows are frozen: copy before calculating on one.
 - Rules never use Date.now(). Every timer follows the game clock or the real clock, chosen on purpose (spec 5.6).
 - All asset movement goes through the ledger (transactions + journal entries).
 - Buildings, units, terrain and recipes are data-driven definitions, not classes.
@@ -26,16 +27,17 @@ Notes in docs/archive are considered out-dated and no longer source of truth. Th
 <!-- docs/developer-guide.md is the owner's introduction to the code: update it when structure, commands, tables or APIs change. -->
 
 ## MVP reliability stance
-Use DB transactions and row locks for transfers. Aim for "unlikely loss or
+Use DB transactions for transfers; the queue of the world replaces row locks. Aim for "unlikely loss or
 duplication". No stress tests or idempotency hardening for the MVP.
 
 ## Commands
 pnpm dev | pnpm test | pnpm typecheck | pnpm lint | pnpm db:migrate | pnpm db:seed | docker compose up -d db
 - `pnpm ledger:verify` audits all balances and ownership against the journal.
+- `pnpm world:verify` has the running server compare its memory with the database. Stop the server before editing the tables of the world by hand.
 - `pnpm battle:sim "infantry=100" "cavalry=60"` fights two armies many times with the current definitions (see tools/battle-sim.ts for options).
 - `pnpm reset [--new-map | --seed <s>] [--yes]` deletes ALL local progress and starts over. Only run it when the owner asks.
 - New migration: `pnpm db:generate --name <change>` (never edit an applied migration).
-- World: `pnpm map:generate` (writes maps/alpha-world/*.tmj), `pnpm world:import [--replace]`; db:seed imports it if missing.
+- World: `pnpm map:generate` (writes maps/alpha-world/*.tmj), `pnpm world:import [--replace]`; db:seed imports it if missing. Both refuse while a server runs.
 - Postgres runs on host port 5433 (dev db `vanguard`, test db `vanguard_test`).
 - pnpm is in %LOCALAPPDATA%\pnpm\bin; prepend it to PATH in Bash if `pnpm` is not found.
 - For the preview pane, use the `vanguard-api` + `vanguard-client` launch configs
@@ -57,7 +59,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 
 ## Current status
 The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
-Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process): 4.0 and 4a (one process with a queue; spec 4.3) are complete, 4b (world in memory) is next.
+Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process): 4.0, 4a (one process with a queue; spec 4.3) and 4b (world in memory; spec 4.4) are complete, 4c (timers from the world) is next.
 Coins are in bank accounts, never in a store: pay and receive them with `payOut` and `deposit` in apps/server/src/bank/accounts.ts.
 Construction, repairs and research are paid with `payForOrder` (apps/server/src/logistics/sources.ts), which follows the player's choice of store and account (spec 8.8).
 Market prices step in real time in a task of the server (`advanceMarket`). Keep every spread above `maxStepPercent`, or trading back and forth pays.
