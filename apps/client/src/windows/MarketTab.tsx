@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { purchaseCost, saleProceeds } from '@vanguard/game-engine';
-import type { MarketListing } from '@vanguard/shared';
+import type { MarketListing, MarketResponse } from '@vanguard/shared';
 import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon } from '../components/Assets';
+import { PriceChart } from '../components/PriceChart';
 import { StoreSelect } from '../components/StoreSelect';
 import { COINS } from '../game/bank';
 import { definitions, resourceName } from '../game/definitions';
+import { formatChange, formatPrice } from '../game/format';
 import { storesOf } from '../game/stores';
 import { hasBank } from '../game/trades';
 import { usePlay } from '../state/play';
@@ -14,35 +16,48 @@ import { useCommand } from '../state/useCommand';
 import { Failure, Hint, Segmented } from '../ui/controls';
 import { Quantity } from '../ui/Quantity';
 
-const formatPrice = (price: number) =>
-  price.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+/** How the price moved in a real day. The sign says it as well as the colour. */
+function Change({
+  listing: { sellPrice, dayAgo },
+}: {
+  listing: MarketResponse['listings'][number];
+}) {
+  if (dayAgo === null) return '–';
+  const text = formatChange(sellPrice / dayAgo - 1);
+  const tone = text.startsWith('+') ? 'up' : text.startsWith('−') ? 'down' : undefined;
+  return <span className={tone}>{text}</span>;
+}
 
 /** The commodities market: prices and stock, and an order for what is selected. */
 export function MarketTab() {
   const { game } = usePlay();
   const { item, setItem } = useUi();
   const allowed = hasBank(game.ownBuildings);
+  const top = useRef<HTMLDivElement>(null);
   const listing = game.market.find((l) => l.assetId === item) ?? game.market[0];
   return (
     <div className="market">
       <div>
-        <div className="between">
+        <div ref={top} className="between">
           <span className="with-icon">
             <AssetIcon id={COINS} />
             <strong className="number">{game.coins.toLocaleString()}</strong> coins to spend
           </span>
           <Hint label="About the market">
-            The more the market has of something, the less it pays. It only sells what players have
-            sold to it. Coins are paid into and out of the account that you choose.
+            Prices move every five minutes, with the rest of the world. Selling pushes a price down
+            at once, buying pushes it up, and either wears off over some days. The market asks a
+            little more than it pays. It has what players sold to it and what merchants bring.
           </Hint>
         </div>
+        {listing && <PriceChart listing={listing} />}
         <table className="data-table selectable">
           <thead>
             <tr>
               <th>Commodity</th>
-              <th className="numeric">You have</th>
+              <th className="numeric held">You have</th>
               <th className="numeric">Sell</th>
               <th className="numeric">Buy</th>
+              <th className="numeric">24 h</th>
               <th className="numeric">Stock</th>
             </tr>
           </thead>
@@ -51,7 +66,11 @@ export function MarketTab() {
               <tr
                 key={l.assetId}
                 className={l === listing ? 'selected' : undefined}
-                onClick={() => setItem(l.assetId)}
+                onClick={() => {
+                  setItem(l.assetId);
+                  // On a phone, the chart and the order are above the list.
+                  top.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }}
               >
                 <td>
                   <button type="button" className="link" aria-pressed={l === listing}>
@@ -59,9 +78,12 @@ export function MarketTab() {
                     {resourceName(l.assetId)}
                   </button>
                 </td>
-                <td className="numeric">{(game.purse[l.assetId] ?? 0).toLocaleString()}</td>
+                <td className="numeric held">{(game.purse[l.assetId] ?? 0).toLocaleString()}</td>
                 <td className="numeric">{formatPrice(l.sellPrice)}</td>
                 <td className="numeric">{l.buyPrice === null ? '–' : formatPrice(l.buyPrice)}</td>
+                <td className="numeric">
+                  <Change listing={l} />
+                </td>
                 <td className="numeric">{l.stock.toLocaleString()}</td>
               </tr>
             ))}
@@ -87,7 +109,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
   const name = resourceName(assetId);
   const store = stores.find((s) => s.id === storeId) ?? stores[0]!;
   const held = store.goods[assetId] ?? 0;
-  const terms = { ...definitions.config.market, spread: game.marketSpread };
+  const terms = definitions.config.market;
   const commodity = definitions.resources.get(assetId)?.market;
   if (!commodity) return null;
 
@@ -97,8 +119,8 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
     quantity < 1
       ? 0
       : side === 'sell'
-        ? saleProceeds(commodity, terms, stock, quantity)
-        : purchaseCost(commodity, terms, stock, quantity);
+        ? saleProceeds(commodity, terms, listing, quantity)
+        : purchaseCost(commodity, terms, listing, quantity, listing.spread);
   const problem = !allowed
     ? 'You need a finished, undamaged bank to buy or sell.'
     : most < 1

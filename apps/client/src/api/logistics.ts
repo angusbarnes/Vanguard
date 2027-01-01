@@ -3,8 +3,10 @@ import type {
   ConvoyListResponse,
   ConvoyResponse,
   IntelligenceResponse,
+  MarketHistoryResponse,
   MarketOrderRequest,
   MarketOrderResponse,
+  MarketRange,
   MarketResponse,
   MoveStockRequest,
   OwnedBuildingResponse,
@@ -33,6 +35,9 @@ export const sendConvoy = (request: SendConvoyRequest) =>
   apiRequest<ConvoyResponse>('POST', '/api/convoys', request);
 
 export const fetchMarket = () => apiRequest<MarketResponse>('GET', '/api/market');
+
+export const fetchPriceHistory = (assetId: string, range: MarketRange) =>
+  apiRequest<MarketHistoryResponse>('GET', `/api/market/${assetId}/history?range=${range}`);
 
 export const placeOrder = (request: MarketOrderRequest) =>
   apiRequest<MarketOrderResponse>('POST', '/api/market/orders', request);

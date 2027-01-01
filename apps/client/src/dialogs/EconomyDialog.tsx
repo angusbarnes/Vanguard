@@ -4,8 +4,9 @@ import { fetchEconomy, fetchWorldSettings, updateWorldSettings } from '../api/ba
 import { usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
-import { Failure, Group } from '../ui/controls';
+import { Failure, Group, Switch } from '../ui/controls';
 import { Dialog } from '../ui/Window';
+import { MarketControls, ReasonField } from './MarketControls';
 
 const index = (n: number | null) => (n === null ? '–' : n.toFixed(1));
 
@@ -31,17 +32,12 @@ export function EconomyDialog() {
     <Dialog title="Economy" wide onClose={() => setDialog(null)}>
       <Failure message={error} />
       {settings && <Settings known={settings} onSaved={setSettings} />}
+      <MarketControls />
       {economy && <Report economy={economy} />}
       {!economy && !error && <p className="muted">Loading…</p>}
     </Dialog>
   );
 }
-
-const toText = (s: WorldSettings) => ({
-  tariff: String(s.serverTariffPercent),
-  // Without the tail that binary fractions have.
-  spread: String(Number((s.marketSpread * 100).toFixed(6))),
-});
 
 function Settings({
   known,
@@ -52,33 +48,18 @@ function Settings({
 }) {
   const { game } = usePlay();
   const { busy, error, run } = useCommand();
-  const [draft, setDraft] = useState(() => toText(known.settings));
+  const { serverTariffPercent, marketDrift } = known.settings;
+  const [tariff, setTariff] = useState(String(serverTariffPercent));
+  const [drift, setDrift] = useState(marketDrift);
   const [reason, setReason] = useState('');
-  const before = toText(known.settings);
-  const defaults = toText(known.defaults);
   const changes: Partial<WorldSettings> = {
-    ...(draft.tariff !== before.tariff && { serverTariffPercent: Number(draft.tariff) }),
-    ...(draft.spread !== before.spread && { marketSpread: Number(draft.spread) / 100 }),
+    ...(tariff !== String(serverTariffPercent) && { serverTariffPercent: Number(tariff) }),
+    ...(drift !== marketDrift && { marketDrift: drift }),
   };
-  const field = (key: 'tariff' | 'spread', label: string) => (
-    <label className="field">
-      {label}
-      <input
-        type="number"
-        min={0}
-        max={100}
-        step="any"
-        required
-        value={draft[key]}
-        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
-      />
-      <small>Normally {defaults[key]}%</small>
-    </label>
-  );
   return (
     <Group
       title="Settings"
-      hint="The tariff takes this part of all the coins of every player, once per real day at midnight UTC. The spread is how much more the market asks for something than it pays for it."
+      hint="The tariff takes this part of all the coins of every player, once per real day at midnight UTC. Without random movement, every market price goes to its normal level, or to its target."
     >
       <form
         className="tile-card"
@@ -87,27 +68,29 @@ function Settings({
           void run(async () => {
             const saved = await updateWorldSettings({ changes, reason });
             onSaved(saved);
-            setDraft(toText(saved.settings));
+            setTariff(String(saved.settings.serverTariffPercent));
+            setDrift(saved.settings.marketDrift);
             setReason('');
             game.notify('The settings are changed.');
           });
         }}
       >
+        <Switch label="Market prices move at random" checked={drift} onChange={setDrift} />
         <div className="fields">
-          {field('tariff', 'Daily tariff, %')}
-          {field('spread', 'Market spread, %')}
           <label className="field">
-            Reason
+            Daily tariff, %
             <input
-              type="text"
+              type="number"
+              min={0}
+              max={100}
+              step="any"
               required
-              minLength={3}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              value={tariff}
+              onChange={(e) => setTariff(e.target.value)}
             />
-            <small>Kept with the change</small>
+            <small>Normally {known.defaults.serverTariffPercent}%</small>
           </label>
+          <ReasonField value={reason} onChange={setReason} />
         </div>
         <Failure message={error} />
         <div className="row end">

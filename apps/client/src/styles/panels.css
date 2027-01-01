@@ -414,6 +414,61 @@
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 16px;
 }
+.data-table .up {
+  color: var(--ok);
+}
+.data-table .down {
+  color: var(--danger);
+}
+.price-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+.price-chart .between {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.price-chart .segmented button {
+  white-space: nowrap;
+  padding: 0 10px;
+}
+.price-chart .reading strong {
+  font-size: 1.25rem;
+}
+.price-plot {
+  height: 150px;
+  border-radius: var(--radius);
+  cursor: crosshair;
+  /* Dragging sideways reads the chart, dragging up and down still scrolls. */
+  touch-action: pan-y;
+}
+.price-plot svg {
+  display: block;
+}
+.price-plot text {
+  fill: var(--muted);
+  font-family: var(--display);
+  font-size: 11px;
+}
+.price-plot .grid {
+  stroke: var(--line-soft);
+}
+.price-plot .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+.price-plot .cursor {
+  stroke: var(--muted);
+}
+.price-plot .dot {
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
 .order {
   position: sticky;
   top: 0;
@@ -485,8 +540,7 @@
     height: 100%;
   }
   /* What is chosen stays at the thumb while the goods scroll. */
-  .item-details,
-  .order {
+  .item-details {
     position: sticky;
     z-index: 2;
     top: auto;
@@ -500,14 +554,32 @@
     max-height: 46dvh;
     overflow-y: auto;
   }
+  /* The chart, then the order, then the list to choose from. */
   .market {
     grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .market > div {
+    display: contents;
+  }
+  .market .price-chart {
+    margin: 0;
+  }
+  .market .order {
+    position: static;
+  }
+  .market .data-table {
+    order: 1;
   }
   .tech {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 640px) {
+  /* The order says how much there is in each store. */
+  .market .held {
+    display: none;
+  }
   .holds,
   .table-sides {
     grid-template-columns: minmax(0, 1fr);

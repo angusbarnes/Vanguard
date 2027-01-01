@@ -1,7 +1,9 @@
 import type {
+  AdminMarketResponse,
   BankResponse,
   BankTransferRequest,
   EconomyResponse,
+  UpdateCommodityRequest,
   UpdateWorldSettingsRequest,
   WorldSettingsResponse,
 } from '@vanguard/shared';
@@ -18,6 +20,11 @@ export const transferMoney = (request: BankTransferRequest) =>
 
 /** Administrators only, like the settings. */
 export const fetchEconomy = () => apiRequest<EconomyResponse>('GET', '/api/admin/economy');
+
+export const fetchAdminMarket = () => apiRequest<AdminMarketResponse>('GET', '/api/admin/market');
+
+export const updateCommodity = (assetId: string, request: UpdateCommodityRequest) =>
+  apiRequest<AdminMarketResponse>('PUT', `/api/admin/market/${assetId}`, request);
 
 export const fetchWorldSettings = () =>
   apiRequest<WorldSettingsResponse>('GET', '/api/admin/settings');

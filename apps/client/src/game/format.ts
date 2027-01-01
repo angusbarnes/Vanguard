@@ -61,4 +61,15 @@ export const formatCompact = (n: number): string =>
 export const formatRate = (n: number): string =>
   `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 1 })}`;
 
+/** What one of something costs: "104.20", "3.05". */
+export const formatPrice = (price: number): string =>
+  price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "+1.2%", "−0.4%", "0.0%" */
+export function formatChange(fraction: number): string {
+  const percent = Math.round(fraction * 1000) / 10;
+  const sign = percent > 0 ? '+' : percent < 0 ? '−' : '';
+  return `${sign}${Math.abs(percent).toLocaleString(undefined, { minimumFractionDigits: 1 })}%`;
+}
+
 export const minutesToMs = (minutes: number) => minutes * MINUTE_MS;

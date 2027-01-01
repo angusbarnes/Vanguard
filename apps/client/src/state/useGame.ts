@@ -18,7 +18,7 @@ import type {
   CreateTradeRequest,
   IntelligenceResponse,
   JoinBattleRequest,
-  MarketListing,
+  MarketResponse,
   MarketOrderRequest,
   MoveArmyRequest,
   MoveStockRequest,
@@ -42,7 +42,7 @@ import * as tradeApi from '../api/trades';
 import { fetchTimeline } from '../api/world';
 import { attackersOf } from '../game/activity';
 import { COINS, spendable } from '../game/bank';
-import { buildingDefinition, definitions } from '../game/definitions';
+import { buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
@@ -90,9 +90,9 @@ export interface GameState {
   /** What the player's radio towers know about others. */
   intelligence: IntelligenceResponse;
   /** What the market trades in. */
-  market: readonly MarketListing[];
-  /** How much more the market asks than it pays, as a fraction. An admin can change it. */
-  marketSpread: number;
+  market: MarketResponse['listings'];
+  /** Goes up whenever prices moved by themselves, so that charts know when to reload. */
+  marketSteps: number;
   /** Battles in progress, then finished ones of anyone, newest first. */
   battles: readonly Battle[];
   /** The player's own, the latest first. */
@@ -223,8 +223,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [armies, setArmies] = useState<readonly Army[]>([]);
   const [convoys, setConvoys] = useState<readonly Convoy[]>([]);
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
-  const [market, setMarket] = useState<readonly MarketListing[]>([]);
-  const [marketSpread, setMarketSpread] = useState(definitions.config.market.spread);
+  const [market, setMarket] = useState<MarketResponse['listings']>([]);
+  const [marketSteps, setMarketSteps] = useState(0);
   const [battles, setBattles] = useState<readonly Battle[]>([]);
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
@@ -299,11 +299,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const refreshMarket = useCallback(
-    () =>
-      latestMarket(logisticsApi.fetchMarket, (r) => {
-        setMarket(r.listings);
-        setMarketSpread(r.spread);
-      }).catch(console.warn),
+    () => latestMarket(logisticsApi.fetchMarket, (r) => setMarket(r.listings)).catch(console.warn),
     [latestMarket],
   );
 
@@ -357,6 +353,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshArmies();
         void refreshConvoys();
         void refreshMarket();
+        setMarketSteps((n) => n + 1);
         void refreshBattles();
         void refreshTrophies();
         void refreshTrades();
@@ -376,7 +373,6 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshBank();
         return;
       case 'world.settings.changed':
-        void refreshMarket();
         void refreshBank(); // The tariff.
         return;
       case 'player.building.changed':
@@ -436,7 +432,13 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshTrophies(); // It may have brought one.
         return;
       case 'world.market.changed':
-        setMarket((all) => all.map((l) => (l.assetId === payload.assetId ? payload : l)));
+        setMarket((all) =>
+          all.map((l) => (l.assetId === payload.assetId ? { ...l, ...payload } : l)),
+        );
+        return;
+      case 'world.market.moved':
+        setMarketSteps((n) => n + 1);
+        void refreshMarket();
         return;
       case 'world.battle.changed':
         void refreshBattles();
@@ -648,7 +650,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     convoys,
     intelligence: listens ? heard : NOTHING_HEARD,
     market,
-    marketSpread,
+    marketSteps,
     battles,
     trophies,
     trades,
