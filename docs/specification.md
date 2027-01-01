@@ -455,10 +455,10 @@ Every timer follows one of two clocks, chosen on purpose.
 
 | Follows game time | Follows real time |
 |---|---|
-| Production, construction, repairs, research, armies, convoys, battles, people and income | Trade offer expiry, and how long a player has been away (8.3) |
+| Production, construction, repairs, research, armies, convoys, battles, people and income | Trade offer expiry, how long a player has been away (8.3), and the server tariff (9.8) |
 
 - **Game time** is the world's own: it follows the speed setting and stops while the game is paused.
-- **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Bank tariffs, the server tariff, market price updates and player characters are to follow it as well (transition plan).
+- **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Tariffs of bank owners, market price updates and player characters are to follow it as well (transition plan).
 - **In the code,** a scheduled event is due at `{ gameTime }` or at `{ realTime }` (18.9), so a new timer cannot be written without choosing.
 - **A real-time event takes its place among the game events** by the game time of its moment (`gameTimeAtReal`, from the stored timeline of 5.5). Its handler works at that game time, so it makes no difference how late the worker is. A real moment during a pause has the game time at which the world stands.
 
@@ -677,6 +677,16 @@ Errors list every offending tile, so they can be fixed in Tiled.
 - **Size.** Alpha World is 128×128 tiles since 2026-12-30, twice as wide and high as before (four times the area). `pnpm map:generate --width --height` makes other sizes.
 - The new map is generated and validated before anything is deleted. A running `pnpm dev` recovers by itself; players must log in again.
 
+## 6.7 Chunks and the overview (transition plan stage 1, 2027-01-01)
+
+The client never loads the whole map, so that a world can be far larger than 128 x 128.
+
+- **Chunks** are squares of 32 x 32 tiles (`CHUNK_SIZE`) with their terrain and deposits. Chunk (cx, cy) starts at tile (32 cx, 32 cy), and those at the edge are smaller. The client asks for the ones in view, up to 16 at a time, keeps 64 that nobody looks at, and drops the ones unused for longest.
+- **The overview** is the whole world in low resolution: every `step`-th tile. It is sent once, at the start. It fills the screen when zoomed out, and the holes where a chunk has not arrived.
+- **A tile can therefore be unknown.** Cards and placement say that it is loading, and ask for the chunk. The server decides as before.
+- **Chunks concern what is sent, not what is stored.** The database still has a row per tile, and the server still sends every building and army. Sending those by area waits for the world process (plan, stage 4d).
+- **Measured 2027-01-01** in headless Chrome: on a 400 x 400 world the first load is 800 KB, and a minute without doing anything costs 23 KB. Before, on 128 x 128, that was 1,424 KB and 3,213 KB. It draws 60 frames a second at every zoom.
+
 # 7. Buildings
 
 ## 7.1 General building model
@@ -799,7 +809,7 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 
 A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
 
-**Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. It is paid like everything else, from the main inventory and then the warehouses (8.8), and repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
+**Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. Goods are paid like everything else, from the main inventory and then the warehouses (8.8), and coins from the account that the player chose (9.8). Repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
 
 **Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. What a player has had free is counted in `building_foundings` (18.4), not read from the ledger. Later ones cost the normal price and time.
 
@@ -840,7 +850,7 @@ To let another building house guards, give its definition `garrison: { defensive
 | Farm | grassland, hills | 40 wood, 10 iron (first free) | 1 h | 20 of the chosen crop per hour (8.7) | 100 |
 | Houses | grassland, forest, hills, desert | 60 wood, 10 iron | 30 min | Homes for 50 people; needs a finished farm | 100 |
 | Builders' Hut | grassland, forest, hills, desert | 80 wood, 20 iron | 30 min | One more builder; needs 100 people of its own | 100 |
-| Bank | grassland, forest, hills, desert | 100 wood, 60 iron, 30 copper, 10 gold | 2 h | The commodities market (10.6) | 150 |
+| Bank | grassland, forest, hills, desert | 100 wood, 60 iron, 30 copper, 10 gold | 2 h | The commodities market (10.6) and an account for 10,000,000 coins (9.8) | 150 |
 | Watchtower | grassland, forest, hills, desert | 100 wood, 30 iron | 1 h | Shoots at soldiers (16.8); research | 150 |
 | Bunker | the same, and mountains | 100 wood, 200 iron, 50 copper | 4 h | Fortified, gives cover, shoots, houses guards; research | 600 |
 
@@ -870,6 +880,7 @@ To let another building house guards, give its definition `garrison: { defensive
 | `storage.capacity` | Stores goods (8.9) | Storage hut 10,000, warehouse 100,000, fulfillment centre 10,000,000 |
 | `storage.collects`, `storage.supplies`, `storage.radius` | Whether its owner can have it collect from, and supply, what is within the radius (8.9). Without either there is no radius | Storage hut: both, 3 tiles. Warehouse: both, 5 tiles. Fulfillment centre: neither |
 | `market` | Its owner can use the commodities market while it stands whole (10.6) | Bank |
+| `bank.limit` | Its owner has an account in it, for this many coins (9.8) | Bank |
 | `production.baseRatePerHour` with several entries and no deposit | The owner chooses one of them (8.7) | Farm |
 | `production.seasonal` | A harvest on top, every so many months (8.7) | Farm: 200 sunflowers, 3 months |
 | `recipeMode` | `batch`, `continuous`, or `either` for the owner to choose (11.2) | Factory: either |
@@ -1056,6 +1067,7 @@ Use separate asset accounts for:
 - Each army.
 - Trade escrow.
 - Each convoy (8.10), and the market of each world (10.6).
+- Money: one or more for each player (9.8). Coins are never in any of the others, except in the escrow of an offer.
 
 A building's inventory is independent of the player's central inventory.
 
@@ -1198,6 +1210,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 | Construction, repairs, research | The main inventory, then every warehouse, the oldest first |
 | Jobs, houses, guns, armies beside a building | Warehouses around the building that are set to supply, the nearest first, then the main inventory |
 | Trade offers and the market | The one store the player chooses |
+| Anything that costs coins | The one account the player chose (9.8) |
 
 `drawFrom` in `economy/needs.ts` is the one place that decides this. A need can be met from several stores, and by several goods if it names a tag (9.7): the goods are used in the order in which they are defined, not the cheapest or the most plentiful.
 
@@ -1260,7 +1273,7 @@ A building with a `toll` keeps a share of every good that a foreign convoy carri
 
 A building with `exhibits` holds trophies (14.7) and earns `incomePerDayEach` for each: in a Museum 40 coins a day, for up to 30 of them.
 
-- **The income** is paid hourly to the main inventory like that of a capital (8.6), for the trophies that are there at the time. Damage stops it.
+- **The income** is paid hourly into the player's accounts (9.8), for the trophies that are there at the time. Damage stops it.
 - **Trophies are brought and taken by hand** while a capital reaches the museum, as with a warehouse (8.9). It takes no goods, and convoys do not go there.
 - **Whoever destroys it takes them all.** Trophies in a warehouse go back to their owner, but on display they are what the attacker has come for. This is the price of the income, and the first way for a trophy to change hands by force.
 - One per player, so that the risk cannot be spread.
@@ -1454,6 +1467,38 @@ A tag is a category of goods, so that several can satisfy the same need. Tags ar
 
 Rules: `economy/needs.ts`.
 
+## 9.8 Money and accounts (transition plan stage 2, 2027-01-01)
+
+Coins are money, not goods: they lie in accounts, never in a store, a building or a convoy. They are still an asset in the ledger (9.5), of the category `currency`, so every movement is recorded and audited. Names and limits are in `GAME_CONFIG.money`.
+
+| Account | Limit | Can be raided |
+|---|---|---|
+| Own account: every player has one, tied to no building | 250,000 | No |
+| One in each finished bank that the player owns | 10,000,000 | Yes (16.7) |
+
+**Paying.** Everything that costs coins is paid from one account, the *paying account*: the one the player chose last, on any screen. The server remembers the choice, so commands do not name an account and all devices agree. Without enough in it the command is refused, whatever there is in the others. If its bank is gone, the own account pays.
+
+**Being paid.** Coins go into the paying account, then the own account, then the banks, the oldest first, as far as there is room and nothing is frozen. If some still do not fit:
+
+| Coins from | What happens to the rest |
+|---|---|
+| A market sale or an accepted trade | The whole sale or trade is refused (`ACCOUNTS_FULL`, `PARTNER_ACCOUNTS_FULL`) |
+| Income, such as a museum's | Lost |
+| A refund, a returned offer, or an admin | Paid anyway, above the limit |
+| A raid | Stays in the raided bank |
+
+**Moving coins** between own accounts is instant, from anywhere to anywhere.
+
+**Frozen.** While a bank is damaged, or an army with the order to attack it is next to it, nothing goes in or out. Otherwise the coins would be gone at the first shot. That also holds for coins that are chosen to pay.
+
+**The server tariff** takes a percentage of everything a player has in accounts, once per real day at midnight UTC. An admin sets it (22.5), and it is 0 by default. It exists to take money out of the world: the aim is mild inflation, and sales and museums only ever add coins.
+
+- It is taken from the fullest account first, and then from the next. Frozen accounts pay too. It is rounded down, and cannot take more than there is.
+- It is an event on the real clock (5.6) that plants the next one. Days that were missed while the server was down are each charged once, with the percentage that was set at that time.
+- Coins in an open offer are not counted (30.1).
+
+**In the code:** rules in `economy/banking.ts`; server in `apps/server/src/bank/` (`deposit` and `payOut` in `accounts.ts` are the only ways in and out); table `bank_accounts` (18.13). An account names its holder and its bank separately, so that other players' deposits can come later without a change of structure.
+
 # 10. Trading and economic interaction
 
 ## 10.1 MVP trading functionality
@@ -1508,6 +1553,7 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 - **What can be offered:** goods and trophies from one store, the main inventory or a warehouse, units from own finished buildings, and buildings. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
 - **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
 - **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
+- **Coins** (9.8) come out of the paying account into escrow when the offer is made. The offer remembers the account: that is where they return to, and where the seller is paid. They are in the other player's account the moment the offer is accepted, without a convoy.
 - **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
 - **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a real-time `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
 - **Offers are never deleted.** The closed ones are each player's trade history.
@@ -1543,6 +1589,7 @@ A transfer of a capital also transfers its associated protection and automatic c
 - A building can be handed over when it is finished, not being repaired, not under attack or bombardment, and no units from it are waiting in an offer.
 - **The past stays with the old owner.** Before the handover, finished jobs are delivered, produced resources are written down and due income is paid.
 - **The rest goes with the building:** its contents, its people (7.5), its health and any job in progress, which carries on for the new owner. A continuous recipe is stopped and the defensive setting switched off, because both are decisions of the owner.
+- **A bank must be empty** before it can be offered (`BANK_NOT_EMPTY`). The new owner gets an account of their own in it.
 - Builders and research are recalculated for both players.
 - A sold capital does not earn the seller another free one (7.2).
 
@@ -1574,7 +1621,7 @@ price(stock) = base * (floor + (1 - floor) * depth / (depth + stock))
 
 - With nothing in stock the price is `base`. It falls as players sell and rises as they buy. At a stock of `depth` it is a little over half, and it never falls below `floor`, 10%.
 - **An order pays the area under this curve,** as if it were made one piece at a time. Selling 1,000 at once brings the same as ten sales of 100, except for rounding, so there is nothing to gain from splitting.
-- **Buying costs 5% more** than selling pays (`spread`), and rounding favours the market. Nobody can earn anything by buying and selling the same goods against themselves.
+- **Buying costs 5% more** than selling pays (`spread`; an admin can change it, 22.5), and rounding favours the market. Nobody can earn anything by buying and selling the same goods against themselves.
 - **The price moves only with trade.** It does not recover over time.
 
 | Commodity | Base | Depth |
@@ -1589,10 +1636,10 @@ price(stock) = base * (floor + (1 - floor) * depth / (depth + stock))
 | Wheat, corn | 3 | 8,000 |
 | Sunflowers | 30 | 1,000 |
 
-**Coins** are the money, a new item. The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, store them and lose them to raids like any item.
+**Coins** are the money (9.8). The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, and lose them to raids on their banks.
 
 - **An order is carried out at once,** from or into any store of the player at any distance. The market has no place on the map, so there is no road for a convoy to take.
-- Coins are always paid into and out of the main inventory.
+- Coins are paid out of the paying account, and into the player's accounts (9.8).
 - The client sends the total it showed as a `limit`. If somebody else traded in between and the price is now worse, the order is refused (`PRICE_CHANGED`).
 - Every world has one market, shared by all players. Its stock is the balance of an asset account, so the ledger guarantees that it cannot sell what it does not have.
 
@@ -2586,6 +2633,11 @@ At zero health a building is destroyed. In one transaction (`destroyBuilding`):
 
 - **Half of the contents go to the destroyer** (owner's decision), rounded down per asset: goods to the player's inventory, and equipment to the army that struck the last blow, because units never enter the central inventory (12.2). What the building had produced and nobody collected is included.
 - **Which units can be captured** is part of the unit definition (`capturable`): armoured cars, tanks and guns, but not soldiers or cavalry. In practice these are vehicles and guns waiting in a factory.
+- **Coins in a bank are not part of this.** They are taken as the bank is damaged, not when it falls, so a raid that is driven off still pays:
+  - Each hit takes coins in proportion to its damage. Tearing down a whole bank yields **half of what was in it** (`money.raidPercent`), however many hits that takes.
+  - They are in the attacker's accounts at once. What those have no room for stays in the bank.
+  - **Shelling from a distance takes nothing** (14.10), and a bank that guns have damaged yields less to those who come after.
+  - What is left when the bank is destroyed is lost.
 - **The rest is lost**, and so is a running job.
 - The building's asset leaves its owner through the ledger and is retired. The row stays as a record, with the time and who did it.
 - Its tile, deposit, protection, collection and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
@@ -2653,6 +2705,16 @@ The camera should support multiple zoom levels.
 At high zoom, show terrain detail and individual structures.
 
 At low zoom, simplify visual representation.
+
+**Implementation (transition plan stage 1, 2027-01-01).** Three levels of detail (`game/lod.ts`), by zoom:
+
+| Level | Zoom | Drawn |
+|---|---|---|
+| Near | 50% and more | Everything |
+| Middle | 25% to 50% | No resource icons, builders or small name plates |
+| Far | below 25% | The overview of the terrain (6.7), and one symbol for each group of buildings, in the colour of their owner and with their number. No circles or regions |
+
+The client works out the groups (`game/clusters.ts`) from the buildings it knows.
 
 ## 17.3 Army representation
 
@@ -2762,7 +2824,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   - Phaser → React says what the player points at, selects or aims at (`tile.*`, `army.*`, `order.*`, `place.chosen`), and the zoom.
   - React → Phaser says what to draw and where to look (`view.*`).
   - Phaser decides nothing about game state. It renders the server snapshot and reports what the player points at.
-- **Loading:** after login the client fetches `/api/world` and the full `/api/world/tiles` snapshot (128×128, about 210 KB before compression, most of it deposits), then builds a Phaser tilemap from it. Bounding-box loading is available for larger worlds.
+- **Loading** (since transition plan stage 1): after login the client fetches `/api/world` and the overview, and then the chunks that are in view or that a card needs (6.7). `WorldMapData` holds them, and each chunk has its own tile layer.
 - **Camera:**
   - drag to pan (a press only becomes a drag after 5 px, so clicks stay precise);
   - the mouse wheel zooms towards the cursor;
@@ -2772,9 +2834,9 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   - the centre of the view is clamped to the world, so the map can never be lost off-screen.
 
   The camera maths (screen ↔ world, zoom-at-point, clamping) is pure and unit-tested.
-- **Low-zoom simplification** (section 17.2): resource icons are hidden below 50% zoom. Tiles with several deposits show their icons in quadrants.
+- **Low-zoom simplification:** see 17.2. Tiles with several deposits show their icons in quadrants.
 - **Selection:**
-  - Clicking a tile outlines it in gold and opens its card. Since Milestone 3 it reads the snapshot and live building list the client already has, so it opens instantly.
+  - Clicking a tile outlines it in gold and opens its card. It reads the chunks and the building list the client already has, so it opens instantly.
   - The card shows the terrain, its construction rule and the deposits with their grade multipliers.
   - Hovering shows a white outline and a readout in the corner, taken from the local snapshot.
 
@@ -3484,6 +3546,16 @@ The market has no table. Its stock is the balances of one account of type `MARKE
 
 Migration `0027_wonders` adds `supplied_from` and `supplied_until` to `buildings` (7.6) and `tolled_by` to `convoys` (8.11). Auras, limits, recovery and sight need no columns: they are worked out from the definitions and from where things are.
 
+## 18.13 Bank accounts (2027-01-01)
+
+`bank_accounts` (migration `0031_bank_accounts`) has a row for every account: its ledger account (type `BANK`, which holds the balance), world, holder, the bank it is in (null for a player's own account), and when it was last chosen to pay. The latest choice pays. `closed_at` is set when the bank is destroyed or sold; the row stays, because the journal refers to it. Two partial unique indexes allow one own account per player, and one open account per bank and holder.
+
+`trade_offers.money_account_id` is the seller's account that the coins of an offer came from, or go to.
+
+The migration also moved the coins that lay in stores, buildings and convoys into accounts, through the ledger: first into the own account up to its limit, then into the banks, and what was left into the own account above its limit.
+
+`pnpm ledger:verify` also checks that coins are only in accounts and escrow, that accounts hold nothing else, and that closed accounts are empty.
+
 # 19. Background processing and event scheduler
 
 ## 19.1 General approach
@@ -3645,10 +3717,12 @@ World requests should support bounding-box queries so the client can request onl
 | `GET /api/world` | `{ id, key, name, width, height, clock }`, where `clock` is the game clock state (5.4). |
 | `GET /api/world/timeline` | `{ points: [{ realTime, gameTime }], speedMultiplier }`, to find the real date of an event (5.5). |
 | `GET /api/world/tiles?x&y&width&height` | A compact snapshot of a rectangle (default: the whole world). The box is clamped to the world; a box starting outside the world is a 400 `BOUNDS_OUTSIDE_WORLD`; at most 128×128 tiles per request. |
+| `GET /api/world/overview` | The world in low resolution (6.7): `step`, size, the terrain ids, and one character per sample. |
+| `GET /api/world/chunks?at=3.4,3.5` | Up to 16 chunks (6.7), each encoded like a rectangle of tiles. |
 | `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
 | `GET /api/world/buildings?x&y&width&height` | All standing buildings in the rectangle (default: the whole world), with public information only: type, owner, position, status and construction times. |
 
-The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). The full 128×128 world is about 210 KB before compression, most of it deposits, and exactly the largest request allowed. A larger world must be loaded in parts.
+The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). The client loads chunks instead since 2027-01-01; rectangles of at most 128×128 are still served.
 
 If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. The claim routes are not implemented yet (30.1).
 
@@ -3720,7 +3794,7 @@ GET /api/assets/transactions
 
 Players should only be able to inspect accounts they own or are authorised to view.
 
-**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account.
+**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account. Since 2027-01-01 the history covers all of their money accounts as well (9.8), and leaves out what only moved between them.
 
 ## 20.5 Trading
 
@@ -3848,6 +3922,7 @@ Every administrative write operation must record the administrator and reason.
 Clock changes are written to the server log with the administrator's id, but not yet to an audit table.
 
 - `GET` / `PUT /api/admin/settings` (2027-01-01): read or change the world settings (22.5). A change names the settings and gives a reason.
+- `GET /api/admin/economy` (2027-01-01): the money of the world (22.6).
 
 ## 20.10 Convoys (2026-12-31)
 
@@ -3864,16 +3939,26 @@ Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`,
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/market` | Every commodity with its stock and prices |
+| `GET /api/market` | Every commodity with its stock and prices, and the spread |
 | `POST /api/market/orders` | `{ side: 'sell' or 'buy', assetId, quantity, warehouseId?, limit? }` → the coins paid, the new listing and the main inventory |
 
-Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`.
+Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`, `ACCOUNT_FROZEN`, `ACCOUNTS_FULL`.
 
 ## 20.12 Intelligence (2026-12-31)
 
 `GET /api/intelligence` returns what the player's own working radio towers hear at this moment (12.7): `armies` and `garrisons` (units by army or building id) and `convoys` (goods by convoy id). All are empty for a player without one.
 
 Own buildings also list `boosts` (the auras that help them now) and `supplied` (7.6). `POST /api/buildings/:id/stock` also takes museums, with `TROPHIES_ONLY` for goods, and the name route takes them too. Building refuses with `LIMIT_REACHED` (7.7).
+
+## 20.13 Bank (2027-01-01)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/bank` | Own accounts with balance, limit and whether they are frozen, the one that pays first; the server tariff and when it is next due |
+| `PUT /api/bank/paying` | `{ accountId }`: pay from this one from now on |
+| `POST /api/bank/transfers` | `{ fromId, toId, amount }`, between own accounts |
+
+All three answer with the accounts. Refusals: `ACCOUNT_NOT_FOUND`, `SAME_ACCOUNT`, `ACCOUNT_FROZEN`, `ACCOUNT_FULL`, `INSUFFICIENT_ASSETS`.
 
 # 21. Real-time communication
 
@@ -3950,6 +4035,8 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
+**Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, and `world.settings.changed` tells everybody that an admin changed the spread or the tariff. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
+
 # 22. Administration and debugging
 
 A usable administration interface is a requirement, not an optional convenience.
@@ -4021,14 +4108,24 @@ Configuration changes should be audited.
 
 ## 22.5 World settings (2027-01-01)
 
-Values that an admin changes while the game runs, per world. The default of each comes from the game configuration (22.4), and a world stores only what was changed (18.10). Commands read them in their own transaction, as they do the clock, so a change takes effect everywhere at once. There is no screen for them yet.
+Values that an admin changes while the game runs, per world. The default of each comes from the game configuration (22.4), and a world stores only what was changed (18.10). Commands read them in their own transaction, as they do the clock, so a change takes effect everywhere at once. The economy page (22.6) changes them.
 
 | Setting | Default | Used by |
 |---|---|---|
-| `serverTariffPercent`: share of every bank balance taken each real day | 0 | Nothing yet; it comes with the banks (transition plan, stage 2) |
+| `serverTariffPercent`: part of all the coins of each player that is taken each real day | 0 | The server tariff (9.8) |
 | `marketSpread`: how much more the market asks than it pays, as a fraction (0 to 1) | `market.spread` | The market (10.6) |
 
 Price factors are per commodity and come with the market work (stage 3).
+
+## 22.6 The economy page (2027-01-01)
+
+For administrators, on large screens only (owner's requirement), opened from the player menu. It changes the tariff and the spread, with a reason, and shows what they do:
+
+- The coins in the world, and those of each player, in accounts and in open offers.
+- **Coins created and destroyed per real day** (UTC), for two weeks. Created means paid out by a system account, destroyed means paid to one. A tariff only removes money, so both are needed to judge inflation.
+- **The price index:** what the market pays for a commodity now compared to its base price, on average, with 100 as the base price. For each day, what commodities really went for, weighted by what was traded.
+
+All of it is worked out from the ledger when the page opens (`administration/economy.ts`), so nothing is recorded for it.
 
 # 23. Data integrity, security and operational requirements
 
@@ -4565,6 +4662,8 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 5.6, 7.2, 8.1, 8.8, 8.12, 9.8 (new), 10.2, 10.4, 10.6, 16.7, 18.13 (new), 20.4, 20.9, 20.11, 20.13 (new), 21, 22.5, 22.6 (new) | Transition plan stage 2: coins are in accounts and no longer an item; banks hold and lose money; the server tariff; the economy page. |
+| 2027-01-01 | After M8 | 6.7 (new), 17.2, 17.7, 20.2, 21 | Transition plan stage 1: the map in chunks with an overview, three levels of detail, and events that reload one building. |
 | 2027-01-01 | After M8 | 5.4, 5.6 (new), 7.2, 8.3, 10, 18.4, 18.9, 18.10, 19.2, 19.3, 20.9, 22.5 (new) | Transition plan stage 0: old events and jobs are deleted; free foundings have their own table; trade expiry and time away follow real time; world settings. |
 | 2027-01-01 | After M8 | 7.2, 8.9, 11.1, 20.3 | Storage buildings state whether they collect and supply; the fulfilment centre does neither. Buildings and research can cost any mixture of resources and items, coins included (owner's request). |
 | 2027-01-01 | After M8 | 17.10 | The mark of a full storage stays; it disappeared after updates when the browser's clock was behind the server's. |
@@ -4671,7 +4770,9 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Income while away (8.3).** Collection stops after 12 hours, but the capital's daily income goes on. Should it stop too?
 - **"The convoy is not needed" (8.10).** The owner's brief says this about convoys. Claude read it as: a player does not have to build or own a convoy to send goods. If it meant that trades should also work without the journey, delivery can be made instant in `trade/delivery.ts`.
 - **Logistics rules chosen without review (8.7 to 8.10).** Claude decided these: goods move by hand only near a capital; costs are paid from warehouses anywhere; a raid takes part of a convoy rather than all of it; convoys cannot be recalled.
-- **Market rules chosen without review (10.6).** Claude decided these: coins as a new currency; orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
+- **Coins in open offers (9.8).** They are in nobody's account, so they are neither taxed nor raided. Offering all of one's coins over midnight avoids the tariff, and offering them before an attack saves them. Should the tariff count them?
+- **Money rules chosen without review (9.8).** Claude decided these: income that fits nowhere is lost; a bank is frozen until it is repaired, not only while it is attacked; the tariff is due at midnight UTC and also takes coins from frozen accounts.
+- **Market rules chosen without review (10.6).** Claude decided these: orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
 - **Wonders chosen without review (7.6 to 8.12, 12.7, 14.13).** Claude decided these: auras of one type do not add up; tolls cannot be avoided except by another route; museums lose all their trophies when they fall; the only Clock Tower goes to whoever begins it first, not whoever finishes.
 - **Limits and trade (7.7).** Somebody who is given a second museum in a trade may keep both. Should the limit apply to trades as well?
 - **Decoys and trophies (14.7).** Inflatable tanks count towards the 5 units a side needs for a trophy, so two friends could stage battles with them. Should they be left out?

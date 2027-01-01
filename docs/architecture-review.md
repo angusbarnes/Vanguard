@@ -155,7 +155,7 @@ These are decisions of the owner. Everything else in this plan (limits on how th
 - **Coins** leave item storage and are held in banks. A player chooses which bank to pay from. Banks can be raided. A players coin total sums across all their banks
 - **Default account:** not tied to a building, limit of 250,000 coin balance. It cannot be raided.
 - **Later:** banks can be opened to other players' deposits, so that newcomers have somewhere safe before they can defend their own bank. The bank's owner sets a tariff per real day.
-- **Banks hold 10,000,000 each.** Later a treasury or central bank can hold up to 1,000,000,000 (backlog G50).
+- **Banks hold 10,000,000 each.** Later a treasury or central bank can hold up to 1,000,000,000 (backlog G51).
 - **Raids** take coins in proportion to the damage done, so destroying a bank yields about half, credited at once. The rest is lost. Shelling from a distance takes nothing. While a bank is damaged or under attack, the coins in it are frozen for its owner.
 - **Speed:** real time (1x) is the default and preferred. The speed mutation setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers. Costs, rates and times are to be re-balanced around 1x, as a goal of its own.
 - **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings that suit the goods.
@@ -199,8 +199,8 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 | Stage | Content                                 | Size | Needs | Status      |
 | ----- | --------------------------------------- | ---- | ----- | ----------- |
 | 0     | Groundwork                              | S    |       | Done 2027-01-01 |
-| 1     | Map chunks and level of detail          | M    |       | Not started |
-| 2     | Money and banks                         | L    | 0     | Not started |
+| 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01 |
+| 2     | Money and banks                         | L    | 0     | Done 2027-01-01 |
 | 3     | Market                                  | M    | 2     | Not started |
 | 4     | World process, then sending by area     | L    | 0, 1  | Not started |
 | 5     | Economy inside the simulation           | XL   | 4     | Not started |
@@ -245,6 +245,8 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 1: map chunks and level of detail
 
+**Done 2027-01-01.** As built: spec 6.7 and 17.2. Measured on a 400 x 400 test map.
+
 **Why:** a larger world is the first thing the owner wants to see, and most of this survives the later rewrite.
 
 **Starting point:** `apps/client/src/state/useWorld.ts` loads the whole map at once, and `game/map/WorldMapData.ts` refuses anything partial. `MAX_TILE_REQUEST_AREA` (`apps/shared/src/schemas/world.ts`) is 128 x 128. `game/scenes/WorldScene.ts` makes one tile layer and one image per deposit, and redraws every building on any change. `game/placement.ts` reads nearby deposits from the client's map. `state/useGame.ts` refetches lists after events. The map generator is `tools/generate-map.ts`.
@@ -262,6 +264,8 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 **Done when:** that map pans smoothly on desktop and at 375 px. The server still sends every building and army until stage 4d.
 
 #### Stage 2: money and banks
+
+**Done 2027-01-01.** As built: spec 9.8, 16.7, 18.13 and 22.6. Deposits in other players' banks are left for later (backlog G52).
 
 **Why:** money that sits somewhere can be fought over, and a server-controlled sink manages inflation. Money is an agreement, so it stays in the database.
 

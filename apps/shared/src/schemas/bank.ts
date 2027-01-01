@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Money and accounts API contracts (spec 9.8, 20.12). Everything that costs
+ * Money and accounts API contracts (spec 9.8, 20.13). Everything that costs
  * money is paid from one account: the one the player chose last.
  */
 

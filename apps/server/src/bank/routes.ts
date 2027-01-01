@@ -10,7 +10,7 @@ import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { choosePayingAccount, getBank, transferMoney } from './service';
 
-/** Money and accounts (spec 20.12). Players only ever see their own. */
+/** Money and accounts (spec 20.13). Players only ever see their own. */
 export async function bankRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const currentWorld = () => getWorldByKey(ctx.db, ctx.config.WORLD_KEY);
 
