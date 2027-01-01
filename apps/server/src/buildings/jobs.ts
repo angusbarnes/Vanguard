@@ -226,6 +226,7 @@ async function beginJob(
       outputs,
       startedAt: new Date(at),
       completesAt: new Date(completesAt),
+      createdAt: ctx.wallClock.now(),
     })
     .returning();
   if (!row) throw new Error('Job insert returned no row');

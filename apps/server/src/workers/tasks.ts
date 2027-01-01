@@ -4,6 +4,7 @@ import type { GameContext } from '../context';
 import { processDueEvents } from '../scheduler/processor';
 import { findWorldByKey } from '../world/service';
 import type { PeriodicTask, TaskLogger } from './periodic';
+import { purgeFinishedWork } from './purge';
 
 /** The worker's periodic tasks. */
 export function createWorkerTasks(
@@ -36,6 +37,17 @@ export function createWorkerTasks(
       run: async () => {
         const removed = await purgeExpiredSessions(ctx.db);
         if (removed > 0) log.info({ removed }, 'Purged expired sessions');
+      },
+    },
+    {
+      name: 'purge-finished-work',
+      intervalMs: 60 * 60 * 1000,
+      runOnStart: true,
+      run: async () => {
+        const removed = await purgeFinishedWork(ctx);
+        if (removed.events + removed.jobs > 0) {
+          log.info(removed, 'Purged processed events and finished jobs');
+        }
       },
     },
   ];
