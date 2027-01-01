@@ -258,6 +258,18 @@
   align-items: center;
   gap: 8px 14px;
 }
+/* Buttons go below it before it gets narrow. */
+.ship .dialog-summary {
+  flex: 1 1 240px;
+}
+.ship-when label {
+  flex-direction: row;
+  align-items: center;
+}
+.ship-when .segmented button {
+  padding: 0 14px;
+  white-space: nowrap;
+}
 .amount-editor > div {
   flex: 1;
 }

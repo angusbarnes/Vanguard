@@ -396,19 +396,26 @@ input[type='range']::-moz-range-thumb {
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
-/* The most there may be of it, opposite to what there is. Long numbers pass each other. */
+/* The most there may be of it, opposite to what there is. Both are small, so that both fit. */
 .slot-limit {
   position: absolute;
-  bottom: 1px;
-  left: 2px;
-  padding: 0 2px;
+  bottom: 0;
+  left: 0;
+  padding: 0 1px;
   border-radius: 3px;
   background: rgb(11 16 22 / 82%);
   color: var(--danger);
+}
+.slot-picture.limited > :is(.slot-limit, .slot-count) {
   font-family: var(--display);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.45;
+  font-size: 0.74rem;
+  font-variant-numeric: normal;
+  line-height: 1.3;
+}
+.slot-picture.limited > .slot-count {
+  right: 0;
+  bottom: 0;
+  padding: 0 1px;
 }
 .slot-badge {
   position: absolute;

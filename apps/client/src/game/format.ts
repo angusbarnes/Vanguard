@@ -57,6 +57,16 @@ const compactFormat = new Intl.NumberFormat('en', {
 export const formatCompact = (n: number): string =>
   n < 10_000 ? String(Math.floor(n)) : compactFormat.format(n);
 
+const shortFormat = new Intl.NumberFormat('en', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+  roundingMode: 'floor',
+});
+
+/** For two numbers in a small place: "950", "12.3K", "123K". At most four digits. */
+export const formatShort = (n: number): string =>
+  n < 10_000 ? String(Math.floor(n)) : shortFormat.format(n);
+
 /** Shortens the long numbers in a text: "Sold 379K × Iron". */
 export const compactNumbers = (text: string): string =>
   text.replace(/\b\d{1,3}(?:,\d{3})+\b|\b\d{5,}\b/g, (n) =>

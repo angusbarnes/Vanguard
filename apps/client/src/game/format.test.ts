@@ -5,6 +5,7 @@ import {
   formatCompact,
   formatDuration,
   formatGameDay,
+  formatShort,
 } from './format';
 
 describe('formatting', () => {
@@ -32,6 +33,16 @@ describe('formatting', () => {
     expect(formatCompact(12_390)).toBe('12.3K');
     expect(formatCompact(1_999_999)).toBe('1.9M');
   });
+});
+
+it('keeps numbers short where two have to fit', () => {
+  expect([950, 9999, 12_579, 123_456, 1_259_000].map(formatShort)).toEqual([
+    '950',
+    '9999',
+    '12.5K',
+    '123K',
+    '1.25M',
+  ]);
 });
 
 it('shortens long numbers in a text, but not coordinates', () => {

@@ -2965,8 +2965,8 @@ At low zoom, simplify visual representation.
 
 | Level | Zoom | Drawn |
 |---|---|---|
-| Near | 50% and more | Everything |
-| Middle | 25% to 50% | No resource icons, builders or small name plates |
+| Near | 50% and more | Everything. Deposits and products only in the detail view (17.18) |
+| Middle | 25% to 50% | No resource icons, products, builders or small name plates |
 | Far | below 25% | The overview of the terrain (6.7), and one symbol for each group of buildings, in the colour of their owner and with their number. No circles or regions |
 
 The client works out the groups (`game/clusters.ts`) from the player's own buildings and, for those of others, from counts that the server sends for squares of 4 x 4 tiles (21.1). From far away the armies of others are not shown, except those on their way to a chunk with a building of the player. An order given from there to a place where somebody else has a building can therefore be a plain march: nobody knew yet what stands there.
@@ -3169,10 +3169,9 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Warehouse card:** contents, room, name, the two switches, and Ship and Fill, which open the shipping tab with this warehouse on one side.
 - **The warehouse's circle** is drawn only while it is selected.
 - **Added with stage 6 (2027-01-02).**
-  - The card of a building has "Deliver to" and "Draw from", if there is a store in range to choose. It says when that store is full or damaged.
-  - The card of a store has its limits. They are changed together and then saved.
+  - The card of a building has "Deliver to" and "Draw from", if there is a store in range to choose. It says when that store is full or damaged. The store is chosen from the list, or on the map with the button beside it (17.18).
   - **The destination of a shipment follows the map:** pressing an own store while the shipping tab is open makes it "To" (owner's request). The window stays open.
-  - "Repeat" in the shipping tab makes a schedule of the shipment. The Convoys tab lists the schedules with their next departure and what went wrong last, and says how many convoys are in use.
+  - **The shipping tab sends once or on a schedule.** A schedule takes the chosen goods and an interval. "More options" opens the full form with them filled in: amounts beyond what is there now, what stays behind, and an escort. If one of the stores is too small for schedules, the tab says so, instead of hiding the choice. The Convoys tab lists the schedules with their next departure and what went wrong last, and says how many convoys are in use.
   - An escort is chosen when goods are sent, if an army stands beside the store; or with "Escort" on the card of a convoy, or by ordering an army to it on the map.
 - **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army card has the switch for raiding whatever comes close.
 - **Market tab:** prices, their change in 24 hours, stock and holdings; a chart of the chosen commodity over 24 hours, 7 or 30 days, which ends at the price of this moment; and an order form that lists every store with what it has. On phones, the chart and the order come above the list. The chart is plain SVG (`components/PriceChart.tsx`), not a library. The client works out the total with the same rules as the server.
@@ -3233,11 +3232,35 @@ Six, with the keys 1 to 6, instead of a menu for every subsystem:
 
 - **The building comes first, then the tile.** While choosing, everything that is not possible is dark, and the deposits show by themselves. A tile that is refused says why. The browser checks each tile with the engine's `validatePlacement`; the server decides.
 - Tile first still works: the card of an empty tile offers what can stand on it.
-- Deposits are hidden otherwise. A map button shows them for prospecting.
+- Deposits are hidden otherwise, except in the detail view.
 - A player without buildings sees one banner: found your capital.
+
+### The detail view and supply lines (2027-01-02, owner's request)
+
+One button on the map, or the Alt key alone, turns on the detail view, after the "alt-mode" of Factorio. The browser remembers it. It shows:
+
+- **deposits**, as the prospecting button did before;
+- **which way goods go** between the player's own buildings, with an arrow in the middle of each line;
+- **what a building is making**, as an icon over its middle: the output of its recipe, or the crop or deposit that was chosen. A building that always makes the same, or nothing at the moment, has no icon.
+
+| Line | Means |
+|---|---|
+| Green | To the store that the building delivers to (8.14) |
+| Red | From the store that it draws from |
+| Blue | A convoy schedule (8.15), also while it is paused |
+| Thin and faint, green or red | Nothing was chosen: the nearest warehouse that collects, and every warehouse in range that supplies (8.9) |
+
+What capitals collect is not drawn, because it is the same for everything in their circle. Only own buildings have lines and icons: the client does not know these things about others (21.1).
+
+- **Without the detail view**, a selected building shows the lines to and from the stores that were chosen for it, half transparent.
+- **Choosing a store on the map** (mode `link`): the banner asks, the stores in range are marked, a circle shows the range, and the same dashed line and reticle as for the orders of armies (`rendering/aim.ts`) follow the pointer. One press decides, with a finger too, because a link costs nothing and can be changed at once. "Automatic" in the banner removes the link.
+- **Cost.** The client works out lines and products (`game/links.ts`) when the player's buildings or schedules change, not per frame. All lines are one object (`LinkLayer`), drawn again only after a change or zooming. Icons (`ProductLayer`) are plain images that exist only once the view has been used; only the sign of a building that changed is made again, and those out of view are hidden. Icons and deposits show at the near level only, lines also at the middle one (17.2).
 
 ### Stores and shipping
 
+- **The goods follow the map (2027-01-02, owner's request).** Pressing an own store on the map shows its goods, and pressing anything else shows the main inventory. The window stays open, as it does for the destination of a shipment; on screens below 1360 px the card of what was pressed waits behind it until the window is closed. It also works while the window is closed, which is the usual case on a phone. Armies, convoys and battles change nothing.
+- **Limits (8.9) are set where the goods are:** choose a store, then an item, then an amount with the same slider and shares as at the market. In a slot, the limit is at the bottom left in red, opposite to what is there. Limited goods stay in the list when there are none, and what the player has elsewhere can be picked from "Limit something else". The goods on the card of a store lead to the same place.
+- **The history shortens numbers** of 10,000 and more (379K), also in the descriptions. The exact number is in the tooltip. The server tariff (9.8) is called "Server Tax" there.
 - Goods of all stores together, or of one. **Only goods that the player has are shown** (owner's decision, 2027-01-01): not in any filter, and not by searching. What a player has never had stays out of sight. The market, and what is asked for in a trade, list everything, because there the point is to get what one does not have. The details of a good say where it is, what it is used for and how fast it comes in.
 - **Ship** has the store of departure on one side and the shipment on the other. The footer says whether the goods are carried over at once or take a convoy, how long it takes, and whether there is room.
 - The deploy, split, merge and station forms became one dialog with a row per kind of unit (`TroopsDialog`).
@@ -3248,7 +3271,7 @@ Ink-blue slate and brass, so that the interface stands apart from the green and 
 
 ### Keys
 
-1 to 6 open the sections, M chooses where the selected army goes, Enter confirms what was chosen on the map, and Escape goes one step back: out of a choice, then the window, then the selection.
+1 to 6 open the sections, Alt alone turns the detail view on and off, M chooses where the selected army goes, Enter confirms what was chosen on the map, and Escape goes one step back: out of a choice, then the window, then the selection.
 
 # 18. Database design
 
@@ -5001,6 +5024,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 17.2, 17.16, 17.18 | Interface for stage 6 (owner's requests): the stores window follows the map, limits are set in it, schedules start in the shipping tab, stores are chosen on the map, and the detail view shows supply lines and products. The server tariff appears as "Server Tax" in the history. No rule changed. |
 | 2027-01-02 | After M8 | 7.2, 8.3, 8.8, 8.9, 8.10, 8.14 to 8.16 (new), 11.1, 12.6, 17.10, 17.16, 18.11, 19.2, 20.3, 20.10 | Transition plan stage 6: links from buildings to stores, convoy schedules, escorts, limits for single items, the recovery centre, and research for more convoys (owner's requests). |
 | 2027-01-01 | After M8 | 18.16 | Measurements after stage 5. Two shortcuts in the military simulation make a world with many armies five times as fast. No game rule changed. |
 | 2027-01-01 | After M8 | 7.2, 8.1, 8.3, 8.4, 8.6, 8.10, 8.13 (new), 10.5, 16.7, 20 | Transition plan stage 5e: the main inventory takes at most 20,000 of each item, and the new keep stores loot (owner's decisions). Stage 5 is complete. |

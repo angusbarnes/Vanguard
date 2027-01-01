@@ -8,6 +8,7 @@ import {
   type BankAccount,
   type CreateTradeRequest,
   type EconomyResponse,
+  type TransactionsResponse,
 } from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
@@ -359,6 +360,14 @@ describe('the server tariff', () => {
     await work();
     expect(await bob.coins()).toBe(250);
     expect(await alice.coins()).toBe(125);
+
+    // The history says so, one by one and by day.
+    const { transactions } = (
+      await alice.request('GET', '/api/assets/transactions')
+    ).json<TransactionsResponse>();
+    const taken = transactions.filter((x) => x.type === 'SERVER_TARIFF');
+    expect(taken.map((x) => x.changes)).toEqual([{ coins: -125 }, { coins: -250 }]);
+    expect(taken[0]!.description).toContain('Server Tax');
 
     const report = (await bob.request('GET', '/api/admin/economy')).json<EconomyResponse>();
     expect(report.supply).toBe(375);

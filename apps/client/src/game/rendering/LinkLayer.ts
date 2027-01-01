@@ -10,6 +10,7 @@ const COLOURS = { deliver: 0x7ccf7a, draw: 0xe5634f, schedule: 0x6fb2e8 } as con
 /** A place that cannot be chosen. */
 const IMPOSSIBLE = 0xffffff;
 const RANGE = 0xf2d58a;
+const EDGE = 0x10151b;
 /** Lines keep to their right, so that there and back can be told apart. In pixels of the map. */
 const ASIDE = 3;
 
@@ -90,7 +91,8 @@ export class LinkLayer {
 
   private drawLink(link: MapLink, width: number, alpha: number): void {
     const g = this.lines;
-    const { zoom } = this.scene.cameras.main;
+    // As thick at every zoom, but from close by they grow with the buildings.
+    const zoom = Math.min(1.2, this.scene.cameras.main.zoom);
     const from = this.centreOf(link.from);
     const to = this.centreOf(link.to);
     const length = Math.hypot(to.x - from.x, to.y - from.y);
@@ -103,9 +105,11 @@ export class LinkLayer {
         from.y + u.y * along + side.y * (ASIDE + aside),
       ] as const;
     const colour = COLOURS[link.kind];
+    // A dark edge, or a green line is lost on grass.
+    g.lineStyle((width + 2) / zoom, EDGE, alpha * 0.6).lineBetween(...at(0, 0), ...at(length, 0));
     g.lineStyle(width / zoom, colour, alpha).lineBetween(...at(0, 0), ...at(length, 0));
     // An arrow in the middle says which way.
-    const size = Math.min((3 + width * 2) / zoom, length / 4);
+    const size = Math.min((3 + width * 2) / zoom, length / 3);
     const tip = length / 2 + size;
     g.fillStyle(colour, Math.min(1, alpha + 0.25));
     g.fillTriangle(...at(tip, 0), ...at(tip - 2 * size, size), ...at(tip - 2 * size, -size));

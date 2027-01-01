@@ -55,9 +55,9 @@ const DEPTH = {
   progress: 17,
   alerts: 18,
   builders: 19,
-  products: 19.5,
   hover: 20,
-  links: 29,
+  links: 28,
+  products: 29,
   selection: 30,
   graves: 33,
   /** Below the armies, which often stand beside a capital. */

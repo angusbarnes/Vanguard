@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { recipesFor, roomFor } from '@vanguard/game-engine';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
 import { describeRoom, isFull, isServedBy, warehousesOf, type Store } from '../game/stores';
@@ -46,6 +46,8 @@ export function GoodsTab() {
       (goods[id] ?? 0) > 0 ||
       (limitable && (limits[id] !== undefined || (wanted === '' && id === item))),
   );
+  /** What the player has only elsewhere can have a limit here as well. */
+  const others = GOODS_IDS.filter((id) => (game.holdings[id] ?? 0) > 0 && !held.includes(id));
   const ids = held.filter((id) => {
     if (wanted) return assetName(id).toLowerCase().includes(wanted);
     return filter === 'all' || raw.has(id) === (filter === 'raw');
@@ -139,7 +141,7 @@ export function GoodsTab() {
             })}
           </div>
         )}
-        {limitable && (
+        {limitable && others.length > 0 && (
           <select
             value=""
             aria-label="Limit something else"
@@ -152,7 +154,7 @@ export function GoodsTab() {
             <option value="" disabled>
               Limit something else…
             </option>
-            {GOODS_IDS.filter((id) => !held.includes(id)).map((id) => (
+            {others.map((id) => (
               <option key={id} value={id}>
                 {assetName(id)}
               </option>
@@ -178,6 +180,11 @@ function StoreEntry({
   const { ship } = useUi();
   const building = game.ownBuildings.find((b) => b.id === store.id);
   const capacity = building && buildingDefinition(building.buildingType)?.storage?.capacity;
+  const entry = useRef<HTMLLIElement>(null);
+  // It may have been chosen on the map.
+  useEffect(() => {
+    if (selected) entry.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   const drop = useDropTarget({
     accepts: (dragged: DragItem) =>
       dragged.kind === 'goods' && dragged.source !== store.id && !store.lootOnly,
@@ -188,7 +195,7 @@ function StoreEntry({
     },
   });
   return (
-    <li>
+    <li ref={entry}>
       <button
         type="button"
         className={`store ${drop.state}`}

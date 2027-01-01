@@ -591,6 +591,16 @@
   border-top: 1px solid var(--line);
 }
 
+/*
+ * A wide window that stays open while something is selected needs the place of
+ * its card. Matches hasRoomForBoth in state/useLayout.ts.
+ */
+@media (max-width: 1359px) {
+  .game:has(.window.wide) .card-panel {
+    display: none;
+  }
+}
+
 /* A wide window leaves no more than a sliver of what is behind it. */
 @media (max-width: 1240px) {
   .game:has(.window.wide) :is(.overview, .map-controls) {

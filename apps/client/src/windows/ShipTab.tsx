@@ -302,14 +302,16 @@ export function ShipTab() {
               </select>
             </label>
           )}
-          <span className="with-icon">
-            <Icon name={route?.by === 'hand' ? 'collect' : 'convoy'} size={18} />
-            {!route
-              ? 'There is no way between these stores.'
-              : route.by === 'hand'
-                ? 'Carried over at once'
-                : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
-          </span>
+          {!(repeats && tooSmall) && (
+            <span className="with-icon">
+              <Icon name={route?.by === 'hand' ? 'collect' : 'convoy'} size={18} />
+              {!route
+                ? 'There is no way between these stores.'
+                : route.by === 'hand'
+                  ? 'Carried over at once'
+                  : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
+            </span>
+          )}
           {repeats ? (
             tooSmall ? (
               <span className="warn">

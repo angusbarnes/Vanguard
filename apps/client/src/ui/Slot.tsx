@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AssetIcon } from '../components/Assets';
-import { formatCompact } from '../game/format';
+import { formatCompact, formatShort } from '../game/format';
 import { Meter } from './controls';
 import { useDragSource, type DragItem } from './dnd';
 
@@ -105,11 +105,13 @@ export function SlotPicture({
   count?: number | undefined;
   limit?: number | undefined;
 }) {
+  const limited = limit !== undefined;
+  const format = limited ? formatShort : formatCompact;
   return (
-    <span className="slot-picture">
+    <span className={limited ? 'slot-picture limited' : 'slot-picture'}>
       <AssetIcon id={id} size={32} />
-      {limit !== undefined && <span className="slot-limit">{formatCompact(limit)}</span>}
-      {count !== undefined && <span className="slot-count">{formatCompact(count)}</span>}
+      {limited && <span className="slot-limit">{format(limit)}</span>}
+      {count !== undefined && <span className="slot-count">{format(count)}</span>}
     </span>
   );
 }
