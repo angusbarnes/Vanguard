@@ -15,6 +15,7 @@ PostgreSQL + Drizzle, Zod validation, Docker Compose.
 - Server is authoritative; the client never decides validity.
 - One process changes the world, one turn at a time (spec 4.3). Commands use `runInWorld`, other changes to the world `inTurn`, pages `readWorld`, and never one inside another. Publish live events only inside those or `transact`.
 - The world is in memory (spec 4.4). Read it with `memoryOf` or the loaders; wrap every insert and update of its tables in `remember(tx, table, query.returning())`. Its rows are frozen: copy before calculating on one.
+- Clients only know the area they look at (spec 21.1). Whatever changes a building, army, convoy or battle calls `publishChange` or `publishBattle`; who is told is decided in apps/server/src/visibility. Client code that needs the whole world needs a request of its own.
 - Rules never use Date.now(). Every timer follows the game clock or the real clock, chosen on purpose (spec 5.6).
 - All asset movement goes through the ledger (transactions + journal entries).
 - Buildings, units, terrain and recipes are data-driven definitions, not classes.
@@ -58,7 +59,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 
 ## Current status
 The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
-Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process): 4.0, 4a (one process with a queue; spec 4.3), 4b (world in memory; spec 4.4) and 4c (timers from the world; spec 19.2) are complete, 4d (send by area) is next.
+Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process) is complete: one process with a queue (spec 4.3), the world in memory (4.4), timers from the world (19.2), sending by area (21.1). Stage 5 (economy inside the simulation) is next; start it only when the owner asks.
 Nothing is scheduled: a timer is read from the world, and its handler must change what it was read from (spec 19.2).
 Coins are in bank accounts, never in a store: pay and receive them with `payOut` and `deposit` in apps/server/src/bank/accounts.ts.
 Construction, repairs and research are paid with `payForOrder` (apps/server/src/logistics/sources.ts), which follows the player's choice of store and account (spec 8.8).

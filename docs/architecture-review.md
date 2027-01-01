@@ -202,7 +202,7 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 | 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01  |
 | 2     | Money and banks                         | L    | 0     | Done 2027-01-01  |
 | 3     | Market                                  | M    | 2     | Done 2027-01-01  |
-| 4     | World process, then sending by area     | L    | 0, 1  | 4c done, 4d next |
+| 4     | World process, then sending by area     | L    | 0, 1  | Done 2027-01-01 |
 | 5     | Economy inside the simulation           | XL   | 4     | Not started      |
 | 6     | Storage and logistics                   | L    | 5     | Not started      |
 | 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started      |
@@ -261,7 +261,7 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 5. Apply changes from events, or fetch the one thing that changed, instead of refetching lists (T23).
 6. Generate a test map ten times the area, and measure frame rate and traffic before and after.
 
-**Done when:** that map pans smoothly on desktop and at 375 px. The server still sends every building and army until stage 4d.
+**Done when:** that map pans smoothly on desktop and at 375 px. Since stage 4d buildings and armies are sent by area as well.
 
 #### Stage 2: money and banks
 
@@ -299,18 +299,11 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 4: world process
 
-**4.0, 4a, 4b and 4c done 2027-01-01.** As built: spec 4.3, with a table of who holds what before and after each step, 4.4 (the world in memory), 18.16 (measurements), 19 (timers, catching up) and 21. **4d is next.**
+**Done 2027-01-01.** As built: spec 4.3, with a table of who holds what before and after each step, 4.4 (the world in memory), 18.16 (measurements), 19 (timers, catching up) and 21.1 (sending by area). A test kills a running server and checks that nothing players were told is lost (`tests/integration/killed.test.ts`).
 
 **Why:** it removes the world reload and lock, and is the base for everything after. It is risky, so it changes structure and no game rules. It is not urgent for speed: most of the 0.47 s of section 2 was the network delay that 4.0 removed (spec 18.16). Characters, pathfinding and simpler mechanics are the reason.
 
 **The approach (agreed 2027-01-01): write to memory and the database together, and move the reads one by one.** Some 45 files read world data, but few places write it: goods only change in `postTransaction` (`assets/ledger.ts`), buildings in 20 places, jobs and research in a handful. Each write goes through one world module, which changes the open transaction and memory. A read that still uses SQL stays correct, because the transaction sees the same change. Commands get one handle (time, buildings, contents, events, transaction), which is also the shape that stage 5 moves into the engine.
-
-**Work, in order, each playable and merged by itself:**
-
-- **4d. Send by area.** A client subscribes to the chunks it looks at and gets a snapshot, then changes. Every "what may this player know" decision goes in **one server function**, for the map, building details, battles and radio towers. It filters by area now and by sight in stage 7. Sight rules and decoys exist in `packages/game-engine/src/military/sight.ts`.
-  - A moving army is sent to everyone who watches a chunk on its way, so nothing is tracked per tick before stage 7.
-  - Placement checks and trade offers rely on knowing every building, so they need requests of their own.
-  - The list of a player's own buildings stays as it is: stage 5 changes what is in it.
 
 **Changed from the first plan:** saving every few seconds moves to stage 5, because goods go through the ledger until then, and battles get random ids, so that playing one again after a crash could contradict what players were told.
 

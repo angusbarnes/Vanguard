@@ -419,6 +419,8 @@ One module decides how much of something a player is shown: `visibility/knowledg
 | `outside` | Otherwise | Where it is, whose it is and how large |
 | `nothing` | Never yet | Nothing: for the fog of war |
 
+Whether a client is told of something at all depends on where it looks as well (21.1).
+
 # 5. Game clock and progression
 
 ## 5.1 Clock architecture
@@ -739,7 +741,8 @@ The client never loads the whole map, so that a world can be far larger than 128
 - **Chunks** are squares of 32 x 32 tiles (`CHUNK_SIZE`) with their terrain and deposits. Chunk (cx, cy) starts at tile (32 cx, 32 cy), and those at the edge are smaller. The client asks for the ones in view, up to 16 at a time, keeps 64 that nobody looks at, and drops the ones unused for longest.
 - **The overview** is the whole world in low resolution: every `step`-th tile. It is sent once, at the start. It fills the screen when zoomed out, and the holes where a chunk has not arrived.
 - **A tile can therefore be unknown.** Cards and placement say that it is loading, and ask for the chunk. The server decides as before.
-- **Chunks concern what is sent, not what is stored.** The database still has a row per tile, and the server still sends every building and army. Sending those by area waits for the world process (plan, stage 4d).
+- **Chunks concern what is sent, not what is stored.** The database still has a row per tile.
+- **Buildings, armies and convoys of others** are sent for the same chunks (21.1).
 - **Measured 2027-01-01** in headless Chrome: on a 400 x 400 world the first load is 800 KB, and a minute without doing anything costs 23 KB. Before, on 128 x 128, that was 1,424 KB and 3,213 KB. It draws 60 frames a second at every zoom.
 
 # 7. Buildings
@@ -2809,7 +2812,7 @@ At low zoom, simplify visual representation.
 | Middle | 25% to 50% | No resource icons, builders or small name plates |
 | Far | below 25% | The overview of the terrain (6.7), and one symbol for each group of buildings, in the colour of their owner and with their number. No circles or regions |
 
-The client works out the groups (`game/clusters.ts`) from the buildings it knows.
+The client works out the groups (`game/clusters.ts`) from the player's own buildings and, for those of others, from counts that the server sends for squares of 4 x 4 tiles (21.1). From far away the armies of others are not shown, except those on their way to a chunk with a building of the player. An order given from there to a place where somebody else has a building can therefore be a plain march: nobody knew yet what stands there.
 
 ## 17.3 Army representation
 
@@ -2931,7 +2934,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
   The camera maths (screen ↔ world, zoom-at-point, clamping) is pure and unit-tested.
 - **Low-zoom simplification:** see 17.2. Tiles with several deposits show their icons in quadrants.
 - **Selection:**
-  - Clicking a tile outlines it in gold and opens its card. It reads the chunks and the building list the client already has, so it opens instantly.
+  - Clicking a tile outlines it in gold and opens its card. It reads the chunks and buildings the client already has, so it opens instantly. From far away it asks for the place first.
   - The card shows the terrain, its construction rule and the deposits with their grade multipliers.
   - Hovering shows a white outline and a readout in the corner, taken from the local snapshot.
 
@@ -3648,6 +3651,20 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 **Since stage 4c** a collection saves all its buildings in one statement. On a copy of a busier moment of the same world, collect all with goods waiting went from 422 ms and 301 queries to 149 ms and 9, and twelve game hours of timers from 15.5 s to 12.2 s.
 
+**Since stage 4d** a change is only sent to those who can see it (21.1). Measured on a generated world of 400 x 400 tiles with 16 players, each looking at 9 chunks:
+
+| | 2,500 buildings, 250 armies | 5,000 buildings, 500 armies |
+|---|---|---|
+| A changed building, sent to all 16 together | 0.6 KB | 0.7 KB |
+| A changed army, sent to all 16 together | 1.2 KB | 1.2 KB |
+| Opening the map: what a player gets, before compression | 62 KB | 125 KB |
+| The same if it were the whole world | 1,036 KB | 2,071 KB |
+| From far away: all settlements | 229 KB | 401 KB |
+| Server time to tell all 16 of a building | 0.9 ms | 1.8 ms |
+| Server time to tell all 16 of an army | 1.4 ms | 3.0 ms |
+
+So what is sent for a change does not depend on the size of the world. Opening the map doubled because the same land had twice as many buildings. The server's time does grow, because it goes through all armies for each change; an index of armies by chunk would end that.
+
 What is left of collecting is almost all writing, and the journal is large. Stage 5 removes both.
 
 Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
@@ -3799,11 +3816,12 @@ World requests should support bounding-box queries so the client can request onl
 | `GET /api/world/overview` | The world in low resolution (6.7): `step`, size, the terrain ids, and one character per sample. |
 | `GET /api/world/chunks?at=3.4,3.5` | Up to 16 chunks (6.7), each encoded like a rectangle of tiles. |
 | `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
-| `GET /api/world/buildings?x&y&width&height` | All standing buildings in the rectangle (default: the whole world), with public information only: type, owner, position, status and construction times. |
+| `GET /api/world/claims` | What placing a building depends on beyond the area on screen: `capitals` (owner, tile, protection radius) and `standing`, how many there are of each type that is limited per world (7.7). |
+| `GET /api/world/buildings?x&y&width&height&owner` | All standing buildings in the rectangle (default: the whole world), or of one owner, with public information only: type, owner, position, status and construction times. |
 
 The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). The client loads chunks instead since 2027-01-01; rectangles of at most 128×128 are still served.
 
-If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. The claim routes are not implemented yet (30.1).
+If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. Claims on territory are not implemented yet (30.1); `/api/world/claims` only reads.
 
 ## 20.3 Buildings
 
@@ -3915,7 +3933,7 @@ POST /api/armies/:id/pursue
 
 | Endpoint | Body | Purpose |
 |---|---|---|
-| `GET /api/armies` | – | Every army in the world. `units` is null for other players' armies |
+| `GET /api/armies` | – | The player's own armies. Those of others come by area (21.1), with `units` null |
 | `POST /api/armies` | `{ from, units }` | New army from a garrison, or split off another army |
 | `POST /api/armies/transfer` | `{ from, to, units }` | Reinforce, merge or station |
 | `POST /api/armies/:id/move` | `{ x, y }` | Move or redirect |
@@ -3958,7 +3976,7 @@ GET  /api/battles/:id/history
 
 | Endpoint | Body | Purpose |
 |---|---|---|
-| `GET /api/battles` | – | Battles in progress, then finished ones, newest first: the latest 50 of anyone (their graves are on the map) and the player's own last 20 |
+| `GET /api/battles` | – | Battles in progress, then finished ones, newest first: the latest 50 of anyone (their graves are on the map) and the player's own last 20. With `?ids=a,b`, up to 50 given ones instead |
 | `GET /api/battles/:id` | – | One battle with its rounds |
 | `POST /api/battles/:id/join` | `{ armyId, side }` | Go there and fight on that side |
 
@@ -4010,7 +4028,7 @@ Clock changes are written to the server log with the administrator's id, but not
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/convoys` | All convoys on their way. `kind`, `toBuildingId`, `goods` and `trophies` are null for other players' |
+| `GET /api/convoys` | The player's own convoys on their way. Those of others come by area (21.1), with `kind`, `toBuildingId`, `goods` and `trophies` null |
 | `POST /api/convoys` | `{ fromBuildingId, toBuildingId, goods, trophyIds }` → 201. A capital stands for the main inventory |
 | `POST /api/armies/:id/raid` | `{ convoyId }`: sends an army after a convoy |
 | `POST /api/armies/:id/raiding` | `{ raiding }`: raid whatever comes close |
@@ -4101,28 +4119,55 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Implementation (Milestone 3).**
 
-- New events: `world.building.created`, `world.building.completed`, `world.clock.changed`, `player.assets.changed` (new balances) and `player.notification`.
-- Sockets now also join `world:{world_id}`. World events carry only public building information; balances go only to `player:{player_id}`.
+- New events: `world.clock.changed`, `player.assets.changed` (new balances) and `player.notification`.
+- Sockets now also join `world:{world_id}`. Balances go only to `player:{player_id}`.
 - **Events wait for the commit** (since 2027-01-01). What a transaction publishes is kept in memory until it has committed and then goes straight to Socket.IO, so clients only hear about what has happened (`realtime/live.ts`). Publishing outside `transact` or `inTurn` is an error. Before, events went through PostgreSQL (`pg_notify`), because the worker was a process without sockets; that also limited them to 8 KB.
 - Events are hints, not a reliable log: a client that was offline reloads its state when it reconnects.
 
 **Implementation (Milestone 4).** Two private events: `player.building.changed` (a job started or finished, or units moved) and `player.research.changed`. They carry only an id, and the client then loads the new state.
 
-**Implementation (Milestone 5).** Two world events: `world.army.changed` (a new army, new orders or another size) and `world.army.removed`. The first carries the public view, so everyone can draw the army at once. The owner's client then loads the composition, which is never broadcast. Arrival is an ordinary `player.notification`.
+**Buildings, armies, convoys and battles** are told of by area (21.1). Before stage 4d every change went to everyone, as events of their own.
 
-**Implementation (Milestone 6).** Two world events: `world.battle.changed` (a battle began, changed or ended; it carries only an id) and `world.building.changed` (a capital was named). Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
+**Armies and battles.** The arrival of an army is an ordinary `player.notification`. Participants are told by `player.notification` when a battle begins or ends, when an army joins, and when an army of theirs gets away or is destroyed. `player.trophy.awarded` tells a victor to load their trophies again.
 
-**Implementation (Milestone 7).** `world.building.removed` tells everyone that a building was destroyed, and `world.building.changed` also reports damage and repair. Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
+**Implementation (Milestone 7).** Two private events keep a player's devices in step: `player.preferences.changed` and `player.grave.honored`. Owners and attackers are told by `player.notification` when an attack begins, when units come out or go inside, and when a building falls. There is no message for every strike.
 
 **Timers (2027-01-01).** `world.catchup.changed` tells everybody how far the world has caught up after a downtime, at most twice a second, and with `state: null` that it is done (19.4).
 
 **Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
 
-**Logistics overhaul.** World events `world.convoy.changed` (the public view of a convoy) and `world.convoy.removed`, `world.trade.changed` (an open listing appeared or closed), `world.market.changed` (a commodity's new stock and prices after an order), and since 2027-01-01 `world.market.moved` (all prices took a step, or an admin changed one: reload them). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
+**Logistics overhaul.** World events `world.trade.changed` (an open listing appeared or closed), `world.market.changed` (a commodity's new stock and prices after an order), and since 2027-01-01 `world.market.moved` (all prices took a step, or an admin changed one: reload them). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
 
 **Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
 **Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, `player.store.chosen` which store their orders are paid from, and `world.settings.changed` tells everybody that an admin changed the tariff or whether prices move. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
+
+## 21.1 Sending by area (transition plan stage 4d, 2027-01-01)
+
+A client is told about what it looks at, and not about the rest of the world. So what is sent does not grow with the world (18.16), and the fog of war (stage 7) only has to answer `nothing` in one place (4.5).
+
+- **The client asks** with `area.watch`: the chunks on screen and around open cards, whether it looks from far away, and up to four things to follow wherever they go (what is selected or about to be attacked). It asks again when that changes.
+- **The server answers** with `area.changed`, and sends the same event for every change after that. It contains what is new or different, and the ids of what is gone from view.
+- **The server remembers what each client has** (`visibility/feed.ts`) and compares that with what it should see. A thing that leaves the view is taken away once, whether it moved or the client looked elsewhere. Rooms per chunk would be simpler, but they cannot tell that an army has left, or that it is on two chunks at once.
+
+What a client gets of other players:
+
+| What | When |
+|---|---|
+| A building | Its chunk is watched, or an army of the player is sent against it |
+| An army | Its way crosses a watched chunk, or a chunk with a building of the player; or it attacks such a building; or an army of the player is sent against it. Once it has arrived, only its place counts |
+| A convoy | Its way crosses a watched chunk, or an army of the player is sent against it |
+| A battle | Its id, to load it: those who take part, watch its chunk or look from far away for every change, and everybody when it begins and ends, because graves are on every map |
+| Settlements | From far away: how many buildings each owner has in squares of 4 x 4 tiles |
+
+- **Own things are never sent this way.** The event only says which of them changed, and the client loads them, because they have private details.
+- **Nothing is tracked while it moves.** An army is sent to everyone who watches any chunk on its way when it gets its order. It may stay known to a client after passing through, always with its true position.
+- **Order.** Changes are sent at the end of the turn that made them, after the commit, and requests are answered in turns of their own. So a client never misses a change between its picture and the next event.
+- **Starting over.** After connecting, and when the world has caught up (19.4), the client asks with `fresh: true`, and the server forgets what it had been told. During catching up nothing is sent.
+- **If telling fails,** it is logged and the command still counts, because it has happened.
+- **In code:** whatever changes a building, army, convoy or battle calls `publishChange` or `publishBattle` with its transaction. Nothing else has to know who is told.
+- **`world.claims.changed`** tells everybody to load the claims again (20.2), when protected land or the number of a rare building changes. Placement checks need them for the whole world. A trade offer asks for the buildings of the other player when it is written.
+- Events larger than 1 KB are compressed.
 
 # 22. Administration and debugging
 
@@ -4754,6 +4799,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 4.5, 6.7, 17.2, 18.16, 20.2, 20.6, 20.7, 20.10, 21, 21.1 (new) | Transition plan stage 4d: clients are told only about the area they look at, their own things, and armies on their way to their buildings. From far away the server sends settlements instead of buildings. Claims, a player's buildings and single battles have requests of their own. No game rule changed. Stage 4 is complete. |
 | 2027-01-01 | After M8 | 4.5 (new) | Transition plan stage 4d, first step: one module decides what a player may know. No change to what anybody sees. |
 | 2027-01-01 | After M8 | 4.3, 4.4, 5.6, 8.3, 13.2, 18.9, 18.16, 19, 21, 23 | Transition plan stage 4c: timers are read from the world, in one fixed order, and `scheduled_events` is gone. Everything overdue happens before a command, hourly collections too. Players see when the world catches up. A player who returns in time has no last collection. Collecting saves all buildings in one statement. |
 | 2027-01-01 | After M8 | 4.3, 4.4 (new), 10.2, 18.16, 19, 20.9, 23.1, 24.3 | Transition plan stage 4b: the world is in the memory of the server, saved with every change and compared with the database in all integration tests. What is overdue gets a transaction of its own. No row locks. `pnpm world:verify`; seeding and importing refuse while a server runs. No change to the rules of the game. |
