@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOUR_MS } from '../clock/game-clock';
 import { createRandom } from '../world/random';
-import { firstContact, interceptLeg, leavesCircleAt } from './encounters';
+import { areaOf, comeNear, firstContact, interceptLeg, leavesCircleAt } from './encounters';
 import { distanceBetween, positionAt, standingAt, type MovementLeg } from './movement';
 
 const leg = (
@@ -34,6 +34,24 @@ describe('meeting', () => {
   it('reports nobody when they pass at a distance, or when only the line would reach', () => {
     expect(firstContact(leg(0, 0, 20, 0, 0, 9), standingAt({ x: 10, y: 3 }, 0), 2, 0)).toBeNull();
     expect(firstContact(leg(0, 0, 5, 0, 0, 9), standingAt({ x: 10, y: 0 }, 0), 2, 0)).toBeNull();
+  });
+
+  it('is never ruled out for armies that do meet', () => {
+    const random = createRandom(11);
+    const any = () => random() * 30;
+    let met = 0;
+    let apart = 0;
+    for (let i = 0; i < 2000; i++) {
+      const a = leg(any(), any(), any(), any(), 0, 1 + any() * 1000);
+      const b = leg(any(), any(), any(), any(), 0, 1 + any() * 1000);
+      const near = comeNear(areaOf(a), areaOf(b), 2);
+      if (firstContact(a, b, 2, 0) !== null) {
+        expect(near).toBe(true);
+        met++;
+      } else if (!near) apart++;
+    }
+    expect(met).toBeGreaterThan(50);
+    expect(apart).toBeGreaterThan(50);
   });
 
   it('starts looking at the given moment', () => {

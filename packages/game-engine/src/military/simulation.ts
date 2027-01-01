@@ -16,7 +16,7 @@ import {
   type Stance,
 } from './combat';
 import { nameBattle, roundLuck } from './fate';
-import { firstContact, interceptLeg, leavesCircleAt } from './encounters';
+import { areaOf, comeNear, firstContact, interceptLeg, leavesCircleAt } from './encounters';
 import { considerConvoys, type ConvoyOccurrence, type ConvoyState } from './convoys';
 import { considerFire } from './fire';
 import { recoverLosses, type Recovery } from './recovery';
@@ -294,8 +294,12 @@ export function advanceMilitary(
   }
   state.now = Math.max(state.now, until);
   // Armies that wait at a depot load whatever has come in.
+  const stations = new Map<string, BuildingState[]>();
   for (const army of [...state.armies.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    if (!isMoving(army.leg, state.now)) resupply(ctx, state, army, state.now);
+    if (isMoving(army.leg, state.now)) continue;
+    const own = stations.get(army.ownerId) ?? stationsOf(ctx, state, army.ownerId);
+    stations.set(army.ownerId, own);
+    resupply(ctx, state, army, state.now, own);
   }
   return log;
 }
@@ -443,21 +447,30 @@ export const effectsOf = (
   at: number,
 ) => researchEffects(ctx.registry, state.research.get(playerId) ?? [], at);
 
-/**
- * The buildings at which an army can load: a garrison next to it, or an own
- * capital that it is anywhere around.
- */
-function loadingPlaces(
+/** The buildings of a player at which armies can load: garrisons and capitals. */
+const stationsOf = (
   ctx: SimulationContext,
   state: MilitaryState,
+  ownerId: string,
+): BuildingState[] =>
+  [...state.buildings.values()].filter((b) => {
+    if (b.ownerId !== ownerId) return false;
+    const definition = ctx.registry.buildings.get(b.type);
+    return definition !== undefined && (!!definition.garrison || definition.effects !== null);
+  });
+
+/** Those at which an army can load now: a garrison next to it, or a capital that it is anywhere around. */
+function loadingPlaces(
+  ctx: SimulationContext,
+  stations: readonly BuildingState[],
   army: ArmyState,
   at: number,
 ): BuildingState[] {
   const position = positionAt(army.leg, at);
   const { interactionRange } = ctx.registry.config.army;
-  return [...state.buildings.values()].filter((b) => {
+  return stations.filter((b) => {
     const definition = ctx.registry.buildings.get(b.type);
-    if (b.ownerId !== army.ownerId || b.activeFrom > at || !definition) return false;
+    if (b.activeFrom > at || !definition) return false;
     const distance = distanceBetween(b.position, position);
     return (
       (definition.garrison !== undefined && distance <= interactionRange) ||
@@ -491,6 +504,15 @@ export function depotsAround(
     .map((d) => d.supplies);
 }
 
+/** Whether there is any of a resource where a player's armies could load it, wherever that is. */
+function ownerHas(state: MilitaryState, ownerId: string, resource: keyof Supplies): boolean {
+  if ((state.stores.get(ownerId)?.[resource] ?? 0) > 0) return true;
+  for (const [id, supplies] of state.depots) {
+    if (supplies[resource] > 0 && state.buildings.get(id)?.ownerId === ownerId) return true;
+  }
+  return false;
+}
+
 /**
  * Fills an army's wagons as far as possible: from warehouses around it or around
  * the garrison it is at, and then, at a garrison, from its owner's inventory.
@@ -500,15 +522,20 @@ export function resupply(
   state: MilitaryState,
   army: ArmyState,
   at: number,
+  /** From `stationsOf`, if the caller has it already. */
+  stations?: readonly BuildingState[],
 ): void {
-  const places = loadingPlaces(ctx, state, army, at);
+  const { supplyCapacityPercent } = effectsOf(ctx, state, army.ownerId, at);
+  const capacity = supplyCapacity(ctx.registry, army.units, supplyCapacityPercent);
+  // Every army that stands comes here whenever anything happens in the world, so
+  // one that has all it can carry does not look around for places.
+  const lacking = SUPPLY_RESOURCES.filter((r) => army.supplies[r] < capacity[r]);
+  if (!lacking.some((r) => ownerHas(state, army.ownerId, r))) return;
+  const places = loadingPlaces(ctx, stations ?? stationsOf(ctx, state, army.ownerId), army, at);
   const main = places.length > 0 ? state.stores.get(army.ownerId) : undefined;
   const around = [positionAt(army.leg, at), ...places.map((b) => b.position)];
   const sources = [...depotsAround(ctx, state, army.ownerId, around, at), ...(main ? [main] : [])];
-  if (sources.every((s) => SUPPLY_RESOURCES.every((r) => s[r] === 0))) return;
-  const { supplyCapacityPercent } = effectsOf(ctx, state, army.ownerId, at);
-  const capacity = supplyCapacity(ctx.registry, army.units, supplyCapacityPercent);
-  for (const resource of SUPPLY_RESOURCES) {
+  for (const resource of lacking) {
     for (const source of sources) {
       const taken = Math.min(capacity[resource] - army.supplies[resource], source[resource]);
       if (taken <= 0) continue;
@@ -670,9 +697,11 @@ function findNext(ctx: SimulationContext, state: MilitaryState): Upcoming | null
     }
   }
 
+  const areas = free.map((army) => areaOf(army.leg));
   free.forEach((a, i) => {
-    for (const b of free.slice(i + 1)) {
-      if (!areHostile(a, b)) continue;
+    for (let j = i + 1; j < free.length; j++) {
+      const b = free[j]!;
+      if (!comeNear(areas[i]!, areas[j]!, engagementRadius) || !areHostile(a, b)) continue;
       const from = Math.max(
         a.leg.departureAt,
         b.leg.departureAt,

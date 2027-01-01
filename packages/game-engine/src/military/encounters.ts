@@ -13,6 +13,36 @@ import {
  * Results are whole ms of game time.
  */
 
+/** The rectangle that a leg never leaves. */
+export interface Area {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export const areaOf = ({ start, destination }: MovementLeg): Area => ({
+  left: Math.min(start.x, destination.x),
+  right: Math.max(start.x, destination.x),
+  top: Math.min(start.y, destination.y),
+  bottom: Math.max(start.y, destination.y),
+});
+
+/**
+ * Whether two legs may ever be within `radius` of each other. If not, they have no
+ * contact. This is much quicker to find out than when they have, and with many
+ * armies most are far apart. A little is added for rounding.
+ */
+export const comeNear = (a: Area, b: Area, radius: number): boolean => {
+  const reach = radius + 0.001;
+  return (
+    a.left - b.right <= reach &&
+    b.left - a.right <= reach &&
+    a.top - b.bottom <= reach &&
+    b.top - a.bottom <= reach
+  );
+};
+
 /** The first moment from `from` at which two legs are within `radius` of each other, if any. */
 export function firstContact(
   a: MovementLeg,
