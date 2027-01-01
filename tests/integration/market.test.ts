@@ -21,6 +21,7 @@ import {
   GAME_WORLD_KEY,
   importGameWorld,
   type TestPlayer,
+  stopCollections,
 } from './helpers/game';
 import { createTestApp, type TestApp } from './helpers/test-app';
 
@@ -239,6 +240,7 @@ describe('over time', () => {
       (
         await alice.request('GET', `/api/market/iron/history?range=${range}`)
       ).json<MarketHistoryResponse>().points;
+    await stopCollections(t);
     t.clock.advanceHours(24 * 10);
     await advance();
     const before = await Promise.all(['day', 'week', 'month'].map(points));
@@ -297,6 +299,7 @@ describe('an admin', () => {
     const { basePrice } = ironMarket();
     expect((await iron()).sellPrice).toBeCloseTo(basePrice);
     await change(bob, { target: basePrice * 1.2 });
+    await stopCollections(t);
     t.clock.advanceHours(20 * terms().targetHalfLifeHours);
     await advance();
     expect((await iron()).sellPrice).toBeCloseTo(basePrice * 1.2, 2);

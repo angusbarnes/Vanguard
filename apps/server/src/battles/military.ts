@@ -15,7 +15,7 @@ import {
 import {
   addUnits,
   advanceMilitary,
-  isMoving,
+  nextMilitaryMoment,
   splitContents,
   subtractUnits,
   SUPPLY_RESOURCES,
@@ -65,7 +65,6 @@ import {
 } from '../logistics/convoy-records';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { knownCompletions, loadResearch } from '../research/service';
-import { scheduleEvent } from '../scheduler/events';
 import { recordFire } from './fire';
 import { newBattleSeed } from './seeds';
 import { insertGuards, recordAtBuilding } from './sieges';
@@ -349,6 +348,14 @@ export async function catchUpWithRepairs(
   await catchUp(ctx, tx, military, now);
 }
 
+/** When something happens next that armies or convoys have a part in (game time, ms). */
+export function nextMoment({ simulation, state }: Military): number | null {
+  const moments = [...state.convoys.values()].map((c) => c.leg.arrivalAt);
+  const next = nextMilitaryMoment(simulation, state);
+  if (next !== null) moments.push(next);
+  return moments.length === 0 ? null : Math.min(...moments);
+}
+
 /**
  * Lets the simulation run up to a moment. It stops whenever a convoy is due, so
  * that what has arrived is there for whatever happens after that.
@@ -491,7 +498,7 @@ async function storeBattles(tx: Transaction, { state, worldId }: Military): Prom
 }
 
 async function storeArmies(tx: Transaction, military: Military): Promise<void> {
-  const { state, worldId, now } = military;
+  const { state, worldId } = military;
   for (const id of state.changedArmies) {
     const army = state.armies.get(id);
     const record = recordOf(military, id);
@@ -530,15 +537,6 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
     };
     await remember(tx, armies, tx.update(armies).set(columns).where(eq(armies.id, id)).returning());
     Object.assign(record, columns);
-    if (isMoving(army.leg, now)) {
-      await scheduleEvent(tx, {
-        worldId,
-        type: 'ARMY_ARRIVAL',
-        entityType: 'army',
-        entityId: id,
-        due: { gameTime: army.leg.arrivalAt },
-      });
-    }
     const holdings = { units: army.units, supplies: army.supplies };
     await publishToWorld(tx, worldId, 'world.army.changed', toArmy(record, holdings, null));
   }

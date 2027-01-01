@@ -31,12 +31,11 @@ import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
-import { scheduleEvent } from '../scheduler/events';
 import { buildingName } from './construction';
 import { settleBuildings } from './jobs';
 import { writeDownProduction } from './production';
 import { closeSurroundings } from './surroundings';
-import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
+import { housesBuilders, planProject, reassignBuilders } from './projects';
 import {
   loadBuildings,
   loadCurrentJobs,
@@ -167,7 +166,6 @@ export async function repairBuilding(
       buildings,
       tx.update(buildings).set(change).where(eq(buildings.id, building.id)).returning(),
     );
-    await scheduleProjectEnd(tx, world.id, building.id, 'repair', completesAt);
 
     const balances = await getBalances(tx, playerAccountId);
     await publishToWorld(
@@ -342,13 +340,6 @@ async function resumeJob(tx: Transaction, building: BuildingRecord, pause: numbe
       .where(eq(productionJobs.id, job.id))
       .returning(),
   );
-  await scheduleEvent(tx, {
-    worldId: building.worldId,
-    type: 'MANUFACTURING_COMPLETE',
-    entityType: 'production_job',
-    entityId: job.id,
-    due: { gameTime: completesAt },
-  });
 }
 
 /** Whether an army that is ordered to attack the building is there, fighting or not. */

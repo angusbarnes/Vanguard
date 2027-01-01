@@ -28,7 +28,6 @@ import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
-import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
 
 /**
@@ -268,7 +267,6 @@ export async function startResearch(
           entries: cost,
         });
       }
-      await scheduleCompletion(ctx, tx, world.id, playerId);
 
       const balances = await getBalances(tx, playerAccountId);
       await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
@@ -288,28 +286,6 @@ export async function startResearch(
 
 const researchInProgress = () =>
   new AppError(409, 'RESEARCH_IN_PROGRESS', 'You are already researching something.');
-
-/**
- * Schedules the completion of the player's current project, if any. Called
- * when a project starts and when a university is placed, which brings it
- * forward. The event for the old, later time is then a no-op.
- */
-export async function scheduleCompletion(
-  ctx: GameContext,
-  tx: Transaction,
-  worldId: string,
-  playerId: string,
-): Promise<void> {
-  const { project } = await loadPlayerResearch(ctx, tx, worldId, playerId);
-  if (!project || project.completesAt === null) return;
-  await scheduleEvent(tx, {
-    worldId,
-    type: 'RESEARCH_COMPLETE',
-    entityType: 'player_research',
-    entityId: project.row.id,
-    due: { gameTime: project.completesAt },
-  });
-}
 
 /**
  * Saves the progress of the player's project, if any, and then lets `change`
@@ -347,7 +323,6 @@ export async function interruptResearch(
     }
   }
   await change();
-  await scheduleCompletion(ctx, tx, worldId, playerId);
   if (project) {
     await publishToPlayer(tx, playerId, 'player.research.changed', {
       researchId: project.row.researchId,
@@ -388,14 +363,9 @@ export async function completeResearch(
   event: DueEvent,
 ): Promise<void> {
   const row = memoryOf(tx).research.get(event.entityId);
-  if (!row || row.status !== 'in_progress') return; // An earlier event already did it.
-
+  if (!row) return;
   const { project } = await loadPlayerResearch(ctx, tx, event.worldId, row.playerId);
-  if (!project || project.completesAt === null) return;
-  if (project.completesAt > event.dueGameTime) {
-    // The definition was changed after this was scheduled, or a university stopped.
-    await scheduleCompletion(ctx, tx, event.worldId, row.playerId);
-    return;
-  }
+  // What happened to armies at the same moment may have stopped a university.
+  if (!project || project.completesAt === null || project.completesAt > event.dueGameTime) return;
   await finishProject(ctx, tx, project);
 }

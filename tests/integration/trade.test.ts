@@ -178,8 +178,8 @@ describe('goods', () => {
     const lapsed = await offer();
     expect((await alice.balances()).iron).toBe(before! - 100);
     t.clock.advanceHours(3);
-    expect((await answer(bob, lapsed, 'accept')).json().error.code).toBe('TRADE_EXPIRED');
-    await runWorker(t, worldId);
+    // It runs out before the command, even if nothing else has looked at it since.
+    expect((await answer(bob, lapsed, 'accept')).json().error.code).toBe('TRADE_CLOSED');
 
     expect((await alice.balances()).iron).toBe(before);
     expect((await trades(alice)).map((o) => o.status).sort()).toEqual([

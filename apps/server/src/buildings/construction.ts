@@ -36,9 +36,9 @@ import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
-import { completedAt, loadResearch, scheduleCompletion } from '../research/service';
+import { completedAt, loadResearch } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
-import { housesBuilders, planProject, reassignBuilders, scheduleProjectEnd } from './projects';
+import { housesBuilders, planProject, reassignBuilders } from './projects';
 import {
   loadBuildings,
   loadOwnedBuildings,
@@ -134,11 +134,7 @@ export async function constructBuilding(
           .returning(),
       );
       if (definition.bank) await openBankAccount(tx, world.id, playerId, buildingId);
-      if (!free) await scheduleProjectEnd(tx, world.id, buildingId, 'construction', completesAt);
       if (free) await recordFounding(tx, world.id, playerId, definition.id);
-
-      // Another university brings the current research project forward.
-      if (definition.research) await scheduleCompletion(ctx, tx, world.id, playerId);
 
       const [record] = await loadBuildings(tx, { id: buildingId });
       if (!record) throw new Error('New building could not be read back');
@@ -372,7 +368,6 @@ export async function completeConstruction(
   event: DueEvent,
 ): Promise<void> {
   const [building] = await loadBuildings(tx, { id: event.entityId });
-  // Destroyed in the meantime, or the event is from before a change of plan.
   if (!building || statusAt(building, event.dueGameTime) !== 'active') return;
   await finishConstruction(ctx, tx, building);
   if (housesBuilders(ctx, building)) {

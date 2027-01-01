@@ -5,7 +5,6 @@ export * from './world';
 export * from './clock';
 export * from './assets';
 export * from './buildings';
-export * from './events';
 export * from './research';
 export * from './jobs';
 export * from './armies';

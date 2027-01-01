@@ -9,8 +9,6 @@ import {
 import { remember } from '../world/memory';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
-import { scheduleCompletion } from '../research/service';
-import { scheduleEvent } from '../scheduler/events';
 import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records';
 
 /**
@@ -20,11 +18,6 @@ import { loadBuildings, toPublicBuilding, type BuildingRecord } from './records'
  */
 
 type BuildingProject = Project & { building: BuildingRecord; kind: 'construction' | 'repair' };
-
-const EVENT = {
-  construction: 'BUILDING_CONSTRUCTION_COMPLETE',
-  repair: 'BUILDING_REPAIR_COMPLETE',
-} as const;
 
 /** Projects at work or waiting at a moment in game time (ms). */
 async function loadProjects(
@@ -101,21 +94,6 @@ export async function planProject(
   return { startsAt, completesAt: startsAt + durationMs };
 }
 
-export const scheduleProjectEnd = (
-  tx: Transaction,
-  worldId: string,
-  buildingId: string,
-  kind: keyof typeof EVENT,
-  completesAt: number,
-) =>
-  scheduleEvent(tx, {
-    worldId,
-    type: EVENT[kind],
-    entityType: 'building',
-    entityId: buildingId,
-    due: { gameTime: completesAt },
-  });
-
 /** Replans the waiting projects after one ended before its time, or the number of builders changed. */
 export async function reassignBuilders(
   ctx: GameContext,
@@ -144,15 +122,10 @@ export async function reassignBuilders(
         .where(eq(buildings.id, building.id))
         .returning(),
     );
-    await scheduleProjectEnd(tx, owner.worldId, building.id, kind, completesAt);
     const [changed] = await loadBuildings(tx, { id: building.id });
     if (changed) {
       const view = toPublicBuilding(changed, at);
       await publishToWorld(tx, owner.worldId, 'world.building.changed', view);
     }
-  }
-  // The current research project counts on universities that are not finished yet.
-  if (moved.some((p) => ctx.definitions.buildings.get(p.building.buildingType)?.research)) {
-    await scheduleCompletion(ctx, tx, owner.worldId, owner.playerId);
   }
 }

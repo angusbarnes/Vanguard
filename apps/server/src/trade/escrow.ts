@@ -19,6 +19,7 @@ import { findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults, preferring } from '../bank/accounts';
 import type { GameContext } from '../context';
+import { remember } from '../world/memory';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 
 /**
@@ -83,10 +84,15 @@ export async function markClosed(
   at: number,
   reason: string | null = null,
 ): Promise<void> {
-  await tx
-    .update(tradeOffers)
-    .set({ status, closedAt: new Date(at), closedReason: reason })
-    .where(eq(tradeOffers.id, offer.id));
+  await remember(
+    tx,
+    tradeOffers,
+    tx
+      .update(tradeOffers)
+      .set({ status, closedAt: new Date(at), closedReason: reason })
+      .where(eq(tradeOffers.id, offer.id))
+      .returning(),
+  );
   await announceTrade(tx, offer);
 }
 

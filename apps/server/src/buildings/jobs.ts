@@ -23,7 +23,6 @@ import type { GameContext } from '../context';
 import { payFrom, suppliesFor } from '../logistics/sources';
 import { publishToPlayer } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
-import { scheduleEvent } from '../scheduler/events';
 import type { DueEvent } from '../scheduler/handlers';
 import { buildingName, finishConstruction } from './construction';
 import {
@@ -236,13 +235,6 @@ async function beginJob(
       .returning(),
   );
   if (!row) throw new Error('Job insert returned no row');
-  await scheduleEvent(tx, {
-    worldId,
-    type: 'MANUFACTURING_COMPLETE',
-    entityType: 'production_job',
-    entityId: jobId,
-    due: { gameTime: completesAt },
-  });
   return row;
 }
 
@@ -392,7 +384,7 @@ export async function completeJob(
   event: DueEvent,
 ): Promise<void> {
   const found = memoryOf(tx).jobs.get(event.entityId);
-  if (!found) return; // A command settled this building first.
+  if (!found) return;
   const locked = await loadBuildings(tx, { id: found.buildingId });
   await settleBuildings(ctx, tx, locked, event.dueGameTime);
 }

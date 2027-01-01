@@ -32,6 +32,10 @@ export const worlds = pgTable('worlds', {
   configuration: jsonb('configuration').$type<Record<string, unknown>>().notNull().default({}),
   /** Game time up to which armies, battles and sieges have been simulated. */
   militaryUpdatedAt: timestamp('military_updated_at', { withTimezone: true }),
+  /** When the next hourly collection is due, in game time (spec 8.3). Set when the world is prepared. */
+  nextCollectionAt: timestamp('next_collection_at', { withTimezone: true }),
+  /** When the next daily tariff is due, in real time (spec 9.8). */
+  nextTariffAt: timestamp('next_tariff_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

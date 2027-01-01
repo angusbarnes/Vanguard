@@ -1,10 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { playerAbsences, players, type DbExecutor, type Transaction } from '@vanguard/db';
-import { HOUR_MS } from '@vanguard/game-engine';
 import { absenceKey, memoryOf, remember } from '../world/memory';
 import type { GameContext } from '../context';
 import { inTurn } from '../world/queue';
-import { scheduleEvent } from '../scheduler/events';
 
 /**
  * Who is playing (spec 8.3). A player is present while a browser is connected,
@@ -52,7 +50,7 @@ async function beginAbsence(
 ): Promise<void> {
   if (playerIds.length === 0) return;
   const now = ctx.wallClock.now().getTime();
-  const left = await remember(
+  await remember(
     tx,
     playerAbsences,
     tx
@@ -61,15 +59,6 @@ async function beginAbsence(
       .onConflictDoNothing()
       .returning(),
   );
-  for (const { playerId } of left) {
-    await scheduleEvent(tx, {
-      worldId,
-      type: 'OFFLINE_COLLECTION',
-      entityType: 'player',
-      entityId: playerId,
-      due: { realTime: now + ctx.definitions.config.offlineCollectionHours * HOUR_MS },
-    });
-  }
 }
 
 /** Since when players have been away (real time, ms), by player id. Those present are missing. */

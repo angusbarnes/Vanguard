@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import {
   AUTOMATIC,
+  type CatchUpState,
   type GoodsSource,
   type AcceptTradeRequest,
   type Army,
@@ -59,9 +60,17 @@ export interface Toast {
 }
 export type ToastKind = 'info' | 'error';
 
+const HEARD_WHILE_CATCHING_UP: readonly RealtimeEvent['event'][] = [
+  'session.ready',
+  'world.catchup.changed',
+  'world.clock.changed',
+];
+
 /** Live game state for the logged-in player, plus the commands they can give. */
 export interface GameState {
   connection: ConnectionStatus;
+  /** Set while the world catches up on what happened while the server was away. */
+  catchingUp: CatchUpState | null;
   /** Null until the first synchronisation with the server. */
   clock: GameClock | null;
   /** The server's real time (ms) is this much ahead of `performance.now()`. */
@@ -223,6 +232,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [clock, setClock] = useState<GameClock | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [realTimeOffset, setRealTimeOffset] = useState(0);
+  const [catchingUp, setCatchingUp] = useState<CatchUpState | null>(null);
   const [balances, setBalances] = useState<AssetBalances>({});
   const [goodsFrom, setGoodsFrom] = useState<GoodsSource>(AUTOMATIC);
   const [bank, setBank] = useState<BankResponse | null>(null);
@@ -365,26 +375,37 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     type = own.buildings.find((b) => b.id === id)?.buildingType,
   ) => void (type && !buildingDefinition(type)?.auras ? refreshSome([id]) : refreshOwn());
 
+  const reload = () => {
+    void refreshTimeline();
+    void refreshOwn();
+    void refreshWorld();
+    void refreshResearch();
+    void refreshArmies();
+    void refreshConvoys();
+    void refreshMarket();
+    setMarketSteps((n) => n + 1);
+    void refreshBattles();
+    void refreshTrophies();
+    void refreshTrades();
+    void refreshPins();
+    void refreshBank();
+    void refreshAssets();
+  };
+
   const onEvent = ({ event, payload }: RealtimeEvent) => {
+    // A great deal happens then, and everything is reloaded once it is done.
+    if (catchingUp && !HEARD_WHILE_CATCHING_UP.includes(event)) return;
     switch (event) {
       case 'session.ready':
         if (!payload.clock) return; // No world yet; the map reports that.
         setClock(toLocalClock(payload.clock));
         setRealTimeOffset(toRealOffset(payload.clock));
-        void refreshTimeline();
-        void refreshOwn();
-        void refreshWorld();
-        void refreshResearch();
-        void refreshArmies();
-        void refreshConvoys();
-        void refreshMarket();
-        setMarketSteps((n) => n + 1);
-        void refreshBattles();
-        void refreshTrophies();
-        void refreshTrades();
-        void refreshPins();
-        void refreshBank();
-        void refreshAssets();
+        setCatchingUp(payload.catchingUp);
+        if (!payload.catchingUp) reload();
+        return;
+      case 'world.catchup.changed':
+        setCatchingUp(payload.state);
+        if (!payload.state) reload();
         return;
       case 'world.clock.changed':
         setClock(toLocalClock(payload));
@@ -669,6 +690,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
 
   return {
     connection,
+    catchingUp,
     clock,
     realTimeOffset,
     timeline,

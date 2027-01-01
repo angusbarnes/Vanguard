@@ -1,4 +1,4 @@
-import { type Transaction, type WorldRow } from '@vanguard/db';
+import { type Transaction, type WorldRow, type DbExecutor } from '@vanguard/db';
 import {
   changeCourse,
   distanceBetween,
@@ -30,9 +30,9 @@ import type { Military } from '../battles/military';
 import { commandWorld } from '../world/commands';
 import { battleNotFound } from '../battles/service';
 import type { GameContext } from '../context';
+import { memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
-import type { DueEvent } from '../scheduler/handlers';
 import { getGameTime } from '../clock/service';
 import { knownCompletions, loadResearch } from '../research/service';
 import { loadArmies, toArmy, withHoldings } from './records';
@@ -340,23 +340,32 @@ export async function joinBattle(
   });
 }
 
+/** Armies that get to where they were going at a moment in game time (ms). */
+export const armiesArrivingAt = (db: DbExecutor, worldId: string, at: number): string[] =>
+  memoryOf(db)
+    .armies.by('world', worldId)
+    .filter((a) => a.arrivalAt.getTime() === at)
+    .map((a) => a.id)
+    .sort();
+
 /**
- * Handler for ARMY_ARRIVAL. The army is there already, by the clock; this only
- * tells its owner. An event left over from an order that was replaced or
- * stopped no longer matches the arrival time, and does nothing. An army that has
- * something to do where it arrives has messages of its own.
+ * Tells the owners of armies that they have arrived. The armies are there
+ * already, by the clock. One that was stopped on the way, or has something to
+ * do where it arrives, has messages of its own.
  */
-export async function announceArrival(
-  _ctx: GameContext,
+export async function announceArrivals(
   tx: Transaction,
-  event: DueEvent,
+  armyIds: readonly string[],
+  at: number,
 ): Promise<void> {
-  const [army] = await loadArmies(tx, { id: event.entityId });
-  if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== event.dueGameTime) return;
-  const at = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
-  await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
-    message: `${army.name} arrived at ${at}.`,
-  });
+  for (const id of armyIds) {
+    const [army] = await loadArmies(tx, { id });
+    if (!army || army.targetBuildingId || army.arrivalAt.getTime() !== at) continue;
+    const place = `(${Math.floor(army.destinationX)}, ${Math.floor(army.destinationY)})`;
+    await publishToPlayer(tx, army.ownerPlayerId, 'player.notification', {
+      message: `${army.name} arrived at ${place}.`,
+    });
+  }
 }
 
 async function giveOrder(

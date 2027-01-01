@@ -239,6 +239,13 @@
       "when": 1798780876529,
       "tag": "0033_paying_choices",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798789605354,
+      "tag": "0034_timers_from_the_world",
+      "breakpoints": true
     }
   ]
 }

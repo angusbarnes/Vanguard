@@ -13,6 +13,15 @@ export interface SessionReadyPayload {
   player: CurrentPlayer;
   /** Current game time; null if no world has been imported yet. */
   clock: ClockState | null;
+  /** Set while the world is catching up. Everything else has to be loaded again after that. */
+  catchingUp: CatchUpState | null;
+}
+
+/** How far the world has got with what happened while the server was away. All in game time. */
+export interface CatchUpState {
+  from: string;
+  reached: string;
+  until: string;
 }
 
 export interface PlayerNotificationPayload {
@@ -100,6 +109,8 @@ export interface ServerToClientEvents {
   'player.grave.honored': (payload: PlayerGraveHonoredPayload) => void;
   /** An administrator changed the game speed or paused the game. */
   'world.clock.changed': (payload: ClockState) => void;
+  /** The world is catching up, or is done with it: then `state` is null and everything is to be reloaded. */
+  'world.catchup.changed': (payload: { state: CatchUpState | null }) => void;
   'world.building.created': (payload: PublicBuilding) => void;
   'world.building.completed': (payload: PublicBuilding) => void;
   /** A building was damaged or repaired, or a capital got another name. */

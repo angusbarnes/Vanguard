@@ -37,8 +37,9 @@ export async function getGameTime(
   ctx: Pick<GameContext, 'wallClock'>,
   db: DbExecutor,
   worldId: string,
+  realNow = ctx.wallClock.now().getTime(),
 ): Promise<number> {
-  return gameTimeAt(await loadClock(db, worldId), ctx.wallClock.now().getTime());
+  return gameTimeAt(await loadClock(db, worldId), realNow);
 }
 
 async function loadPoints(db: DbExecutor, worldId: string) {

@@ -15,6 +15,7 @@ import {
   mineAt,
   runWorker,
   type TestPlayer,
+  stopCollections,
 } from './helpers/game';
 import { createTestApp, type TestApp } from './helpers/test-app';
 
@@ -250,13 +251,14 @@ describe('supplying', () => {
     await fill(id, { potatoes: 100, wheat: 14 });
     t.clock.advanceHours(1);
     await post(id, 'logistics', { autoSupply: true });
+    const { potatoes } = await alice.balances(); // Until now, people ate from there.
     expect((await post(coop, 'recipe', { recipeId: 'eggs' })).statusCode).toBe(200);
     expect((await contents(id)).wheat).toBe(4);
     expect((await alice.balances()).wheat).toBe(100);
     await pass(2);
     expect((await find(house)).population).toBeGreaterThan(0);
     expect((await contents(id)).potatoes).toBeLessThan(100);
-    expect((await alice.balances()).potatoes).toBe(100);
+    expect((await alice.balances()).potatoes).toBe(potatoes);
     // The rest of the feed comes from the main inventory.
     expect((await contents(id)).wheat ?? 0).toBe(0);
     expect((await alice.balances()).wheat).toBeLessThan(100);
@@ -304,6 +306,7 @@ describe('what orders are paid from', () => {
   it('is the fullest store and then the next, unless the player chooses one', async () => {
     const id = await store();
     const far = await place('warehouse', 12, 12);
+    await stopCollections(t);
     t.clock.advanceHours(2);
     const cost = t.ctx.definitions.buildings.get('outpost')!.construction.cost.wood!;
     // The oldest has all it takes, but the other one holds more things.

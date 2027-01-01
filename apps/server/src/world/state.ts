@@ -1,26 +1,19 @@
 import { remember } from './memory';
-import { and, eq } from 'drizzle-orm';
-import { gameClockPoints, gameClocks, scheduledEvents, type Transaction } from '@vanguard/db';
-import {
-  DAY_MS,
-  MINUTE_MS,
-  gameTimeAt,
-  nextOccurrence,
-  type DefinitionRegistry,
-} from '@vanguard/game-engine';
+import { eq } from 'drizzle-orm';
+import { gameClockPoints, gameClocks, worlds, type Transaction } from '@vanguard/db';
+import { DAY_MS, gameTimeAt, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
 import { createSystemAccounts } from '../assets/accounts';
 import { syncAssetDefinitions } from '../assets/definitions';
 import type { ServerConfig } from '../config';
 import type { GameContext } from '../context';
 import { inTurn } from './queue';
-import { resumeMilitary } from './commands';
 import { toEngineClock } from '../clock/service';
-import { scheduleEvent, type Due, type ScheduledEventType } from '../scheduler/events';
+import { collectionInterval } from '../scheduler/handlers';
 import { findWorldByKey } from './service';
 
 /**
  * Creates what a world needs besides its map: a running clock and the SYSTEM
- * accounts. Also starts the repeating events. Existing state is
+ * accounts. Also sets when what repeats is due first. Existing state is
  * left alone, so this is safe to repeat.
  */
 export async function initialiseWorldState(
@@ -61,36 +54,22 @@ export async function initialiseWorldState(
   const [clock] = await tx.select().from(gameClocks).where(eq(gameClocks.worldId, worldId));
   if (!clock) throw new Error(`World ${worldId} has no game clock`);
   const gameNow = gameTimeAt(toEngineClock(clock), realNow.getTime());
-  const collection = registry.config.autoCollectionIntervalMinutes * MINUTE_MS;
-  await keepRepeating(tx, worldId, 'AUTO_COLLECTION', {
-    gameTime: nextOccurrence(gameNow, collection),
-  });
-  // At midnight UTC, whatever the speed of the game (spec 5.6).
-  await keepRepeating(tx, worldId, 'SERVER_TARIFF', {
-    realTime: nextOccurrence(realNow.getTime(), DAY_MS),
-  });
-}
-
-/** Starts a repeating event of the world, unless one is pending already. */
-async function keepRepeating(
-  tx: Transaction,
-  worldId: string,
-  type: ScheduledEventType,
-  due: Due,
-): Promise<void> {
-  const [pending] = await tx
-    .select({ id: scheduledEvents.id })
-    .from(scheduledEvents)
-    .where(
-      and(
-        eq(scheduledEvents.worldId, worldId),
-        eq(scheduledEvents.eventType, type),
-        eq(scheduledEvents.status, 'pending'),
-      ),
-    )
-    .limit(1);
-  if (pending) return;
-  await scheduleEvent(tx, { worldId, type, entityType: 'world', entityId: worldId, due });
+  const [world] = await tx.select().from(worlds).where(eq(worlds.id, worldId));
+  if (world?.nextCollectionAt && world.nextTariffAt) return;
+  const collection = collectionInterval(registry);
+  await remember(
+    tx,
+    worlds,
+    tx
+      .update(worlds)
+      .set({
+        nextCollectionAt: world?.nextCollectionAt ?? new Date(nextOccurrence(gameNow, collection)),
+        // At midnight UTC, whatever the speed of the game (spec 5.6).
+        nextTariffAt: world?.nextTariffAt ?? new Date(nextOccurrence(realNow.getTime(), DAY_MS)),
+      })
+      .where(eq(worlds.id, worldId))
+      .returning(),
+  );
 }
 
 /**
@@ -108,5 +87,4 @@ export async function prepareGameData(ctx: GameContext, config: ServerConfig): P
       gameSpeed: config.INITIAL_GAME_SPEED,
     }),
   );
-  await inTurn(ctx, (tx) => resumeMilitary(ctx, tx, world.id));
 }

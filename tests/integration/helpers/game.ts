@@ -1,3 +1,4 @@
+import { worlds } from '@vanguard/db';
 import type { LightMyRequestResponse } from 'fastify';
 import type { WorldMap } from '@vanguard/game-engine';
 import type {
@@ -8,7 +9,7 @@ import type {
   ConstructBuildingResponse,
   PlayerAssetsResponse,
 } from '@vanguard/shared';
-import { processDueEvents } from '../../../apps/server/src/scheduler/processor';
+import { processDueTimers } from '../../../apps/server/src/scheduler/processor';
 import { importWorldMap } from '../../../apps/server/src/world/import';
 import { sessionCookie, type TestApp } from './test-app';
 
@@ -102,13 +103,20 @@ export async function addPlayer(t: TestApp, username: string): Promise<TestPlaye
   };
 }
 
-/** What the background worker does on each tick. */
+/** What the server does every two seconds. */
 export const runWorker = (t: TestApp, worldId: string) =>
-  processDueEvents(t.ctx, worldId, {
-    onError: (error) => {
+  processDueTimers(t.ctx, worldId, {
+    onFailure: (error) => {
       throw error;
     },
   });
+
+/**
+ * No hourly collection from now on, for tests about what piles up or about long
+ * times: a command first lets everything happen that is due.
+ */
+export const stopCollections = (t: TestApp) =>
+  t.edit((db) => db.update(worlds).set({ nextCollectionAt: new Date('2100-01-01') }));
 
 export const mineAt = (x: number, y: number, resourceId = 'iron'): ConstructBuildingRequest => ({
   buildingType: 'mine',

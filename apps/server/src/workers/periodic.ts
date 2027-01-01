@@ -5,7 +5,7 @@
  * failure is logged without stopping the worker. Intervals are wall-clock
  * scheduling of *infrastructure*; game rules executed by tasks must still use
  * game-clock time. Anything that happens at a moment in game time belongs in
- * the event scheduler (spec 19.2), which itself runs as one of these tasks.
+ * the timers of the world (spec 19.2), which itself runs as one of these tasks.
  */
 export interface PeriodicTask {
   name: string;

@@ -31,6 +31,21 @@
   color: var(--muted);
 }
 
+/* Covers the game, which keeps its place behind it. */
+.catching-up {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  padding: 24px;
+  background: var(--bg);
+  text-align: center;
+}
+
+.catching-up progress {
+  width: min(320px, 100%);
+  accent-color: var(--accent);
+}
+
 /* Top bar */
 .hud {
   position: absolute;

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -96,6 +97,8 @@ export const playerAbsences = pgTable(
       .notNull()
       .references(() => players.id, { onDelete: 'cascade' }),
     since: timestamp('since', { withTimezone: true }).notNull(),
+    /** Whether the last collection, when the time away was up, has been made. */
+    finalCollectionDone: boolean('final_collection_done').notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.worldId, t.playerId] })],
 );

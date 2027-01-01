@@ -1,22 +1,24 @@
-import type { Transaction } from '@vanguard/db';
-import { DAY_MS, MINUTE_MS } from '@vanguard/game-engine';
-import { announceArrival } from '../armies/orders';
-import { withMilitary } from '../world/commands';
+import { and, eq } from 'drizzle-orm';
+import { playerAbsences, worlds, type Transaction } from '@vanguard/db';
+import { DAY_MS, MINUTE_MS, nextOccurrence, type DefinitionRegistry } from '@vanguard/game-engine';
+import { announceArrivals, armiesArrivingAt } from '../armies/orders';
 import { chargeServerTariff } from '../bank/service';
-import { completeConstruction } from '../buildings/construction';
 import { runAutoCollection, runOfflineCollection } from '../buildings/collection';
+import { completeConstruction } from '../buildings/construction';
 import { completeJob } from '../buildings/jobs';
 import type { GameContext } from '../context';
 import { completeResearch } from '../research/service';
 import { expireTrade } from '../trade/service';
-import type { ScheduledEventType } from './events';
+import { withMilitary } from '../world/commands';
+import { remember } from '../world/memory';
+import type { TimerType } from './timers';
 
 export interface DueEvent {
   worldId: string;
   entityId: string;
   /**
    * Game time the event was due, in ms. Handlers treat this as "now", so
-   * results do not depend on how late the worker got to it. For a real-time
+   * results do not depend on how late the server got to it. For a real-time
    * event, the game time at that moment.
    */
   dueGameTime: number;
@@ -24,17 +26,22 @@ export interface DueEvent {
   dueRealTime: number | null;
 }
 
-export interface EventHandler {
-  handle: (ctx: GameContext, tx: Transaction, event: DueEvent) => Promise<void>;
-  /** For repeating events: time between occurrences, in ms, on the event's own clock. */
-  repeatEvery?: (ctx: GameContext) => number;
+type Handle = (ctx: GameContext, tx: Transaction, event: DueEvent) => Promise<void>;
+
+export interface TimerHandler {
+  handle: Handle;
+  /**
+   * Stores that it has happened, for timers that the world does not show by
+   * itself. Also used to skip an occurrence that keeps failing.
+   */
+  moveOn?: Handle;
 }
 
-type Handle = EventHandler['handle'];
+export type TimerHandlers = Record<TimerType, TimerHandler>;
 
 /**
  * Brings armies and battles up to the moment of the event before handling it.
- * However late the worker is, everything then happens in its proper order.
+ * However late the server is, everything then happens in its proper order.
  */
 const inStep =
   (handle: Handle): Handle =>
@@ -42,21 +49,62 @@ const inStep =
     await withMilitary(ctx, tx, event.worldId, () => handle(ctx, tx, event), event.dueGameTime);
   };
 
-export type EventHandlers = Record<ScheduledEventType, EventHandler>;
+export const collectionInterval = ({ config }: DefinitionRegistry): number =>
+  config.autoCollectionIntervalMinutes * MINUTE_MS;
 
-export const eventHandlers: EventHandlers = {
-  BUILDING_CONSTRUCTION_COMPLETE: { handle: inStep(completeConstruction) },
-  MANUFACTURING_COMPLETE: { handle: inStep(completeJob) },
-  RESEARCH_COMPLETE: { handle: inStep(completeResearch) },
-  ARMY_ARRIVAL: { handle: inStep(announceArrival) },
-  SERVER_TARIFF: { handle: inStep(chargeServerTariff), repeatEvery: () => DAY_MS },
-  TRADE_EXPIRY: { handle: inStep(expireTrade) },
-  // Being in step is all it takes. That finishes repairs, and sets the alarm for what comes next.
-  BUILDING_REPAIR_COMPLETE: { handle: inStep(async () => undefined) },
-  MILITARY_UPDATE: { handle: inStep(async () => undefined) },
-  OFFLINE_COLLECTION: { handle: inStep(runOfflineCollection) },
+const changeWorldRow = (
+  tx: Transaction,
+  worldId: string,
+  set: Partial<typeof worlds.$inferInsert>,
+) => remember(tx, worlds, tx.update(worlds).set(set).where(eq(worlds.id, worldId)).returning());
+
+/*
+ * The handlers are called through functions of their own, because these modules
+ * also import each other: the functions may not exist yet while this is read.
+ */
+export const timerHandlers: TimerHandlers = {
+  ARMY_ARRIVAL: {
+    handle: async (ctx, tx, event) => {
+      const { worldId, dueGameTime: at } = event;
+      const arriving = armiesArrivingAt(tx, worldId, at);
+      await inStep(() => announceArrivals(tx, arriving, at))(ctx, tx, event);
+    },
+  },
+  // Being in step is all it takes. That also finishes repairs.
+  WORLD_SIMULATION: { handle: inStep(async () => undefined) },
+  BUILDING_CONSTRUCTION_COMPLETE: {
+    handle: inStep((ctx, tx, event) => completeConstruction(ctx, tx, event)),
+  },
+  MANUFACTURING_COMPLETE: { handle: inStep((ctx, tx, event) => completeJob(ctx, tx, event)) },
+  RESEARCH_COMPLETE: { handle: inStep((ctx, tx, event) => completeResearch(ctx, tx, event)) },
+  TRADE_EXPIRY: { handle: inStep((ctx, tx, event) => expireTrade(ctx, tx, event)) },
+  OFFLINE_COLLECTION: {
+    handle: inStep((ctx, tx, event) => runOfflineCollection(ctx, tx, event)),
+    moveOn: async (_ctx, tx, { worldId, entityId }) => {
+      await remember(
+        tx,
+        playerAbsences,
+        tx
+          .update(playerAbsences)
+          .set({ finalCollectionDone: true })
+          .where(and(eq(playerAbsences.worldId, worldId), eq(playerAbsences.playerId, entityId)))
+          .returning(),
+      );
+    },
+  },
   AUTO_COLLECTION: {
-    handle: inStep(runAutoCollection),
-    repeatEvery: (ctx) => ctx.definitions.config.autoCollectionIntervalMinutes * MINUTE_MS,
+    handle: inStep((ctx, tx, event) => runAutoCollection(ctx, tx, event)),
+    moveOn: async (ctx, tx, { worldId, dueGameTime }) => {
+      const next = nextOccurrence(dueGameTime, collectionInterval(ctx.definitions));
+      await changeWorldRow(tx, worldId, { nextCollectionAt: new Date(next) });
+    },
+  },
+  SERVER_TARIFF: {
+    handle: inStep((ctx, tx, event) => chargeServerTariff(ctx, tx, event)),
+    moveOn: async (_ctx, tx, { worldId, dueRealTime }) => {
+      if (dueRealTime === null) throw new Error('The tariff follows the real clock');
+      const next = nextOccurrence(dueRealTime, DAY_MS);
+      await changeWorldRow(tx, worldId, { nextTariffAt: new Date(next) });
+    },
   },
 };

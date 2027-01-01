@@ -74,6 +74,11 @@ export async function createTestApp(
       }
     });
 
+  // A command comes across timers as well. None should fail unless a test makes it.
+  built.ctx.timers.onFailure = (error) => {
+    throw error;
+  };
+
   return {
     ...built,
     clock,

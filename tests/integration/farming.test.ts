@@ -8,6 +8,7 @@ import {
   GAME_WORLD_KEY,
   importGameWorld,
   runWorker,
+  stopCollections,
   type TestPlayer,
 } from './helpers/game';
 import { createTestApp, type TestApp } from './helpers/test-app';
@@ -75,7 +76,7 @@ it('grows the chosen crop from then on, and keeps what was grown before', async 
 
 it('has sunflowers on every farm after three months, once', async () => {
   const farm = await place('farm', 20, 10);
-  // Without the worker, which would go through every hour of these months.
+  await stopCollections(t);
   t.clock.advanceHours(24 * 89);
   expect((await find(farm.id)).contents.sunflowers).toBeUndefined();
   t.clock.advanceHours(24 * 2);

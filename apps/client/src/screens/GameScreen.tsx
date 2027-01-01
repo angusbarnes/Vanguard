@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import type { CurrentPlayer } from '@vanguard/shared';
+import type { CatchUpState, CurrentPlayer } from '@vanguard/shared';
 import { SelectionCard } from '../cards/SelectionCard';
 import { EconomyDialog } from '../dialogs/EconomyDialog';
 import { MissionDialog } from '../dialogs/MissionDialog';
@@ -57,7 +57,21 @@ function GameLoader({ player }: { player: CurrentPlayer }) {
   return (
     <PlayProvider value={play}>
       <GameShell play={play} player={player} />
+      {game.catchingUp && <CatchingUp state={game.catchingUp} />}
     </PlayProvider>
+  );
+}
+
+/** After a downtime (spec 19.4): nothing can be ordered until the world has caught up. */
+function CatchingUp({ state }: { state: CatchUpState }) {
+  const from = Date.parse(state.from);
+  const done = (Date.parse(state.reached) - from) / Math.max(1, Date.parse(state.until) - from);
+  return (
+    <div className="splash catching-up" role="status">
+      <p>The world is catching up on what happened while the server was away.</p>
+      <progress aria-label="Progress" max={1} value={done} />
+      <p>{Math.floor(done * 100)}% done</p>
+    </div>
   );
 }
 

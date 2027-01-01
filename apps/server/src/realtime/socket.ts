@@ -77,6 +77,7 @@ export async function attachRealtime(
       socket.emit('session.ready', {
         player,
         clock: world ? await getClockState(ctx, world.id) : null,
+        catchingUp: ctx.timers.catchingUp,
       });
     };
     greet().catch((error: unknown) => {

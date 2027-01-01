@@ -36,6 +36,7 @@ import type {
 } from '@vanguard/shared';
 import type { z } from 'zod';
 import { AppError } from '../api/errors';
+import { remember } from '../world/memory';
 import { insertArmyRow } from '../armies/units';
 import { legColumns } from '../armies/records';
 import { createEscrowAccount, findPlayerAccountId, getBalances } from '../assets/accounts';
@@ -60,7 +61,6 @@ import { loadFreeSpace } from '../logistics/space';
 import { requireSpace } from '../logistics/stock';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
-import { scheduleEvent } from '../scheduler/events';
 import { requireGarrison } from '../armies/orders';
 import { deliverGoods } from './delivery';
 import {
@@ -270,21 +270,25 @@ export async function createTrade(
 
     // An agreement between players, so on the real clock (spec 5.6).
     const expiresAt = ctx.wallClock.now().getTime() + hours * HOUR_MS;
-    const [created] = await tx
-      .insert(tradeOffers)
-      .values({
-        worldId: world.id,
-        sellerPlayerId: sellerId,
-        recipientPlayerId: toPlayerId ?? null,
-        escrowAccountId,
-        receiveAtBuildingId,
-        goodsFromBuildingId: goodsFrom?.record.id ?? null,
-        goodsToBuildingId: goodsTo?.record.id ?? null,
-        moneyAccountId: usesMoney ? (moneyAccount?.accountId ?? null) : null,
-        createdAt: new Date(now),
-        expiresAt: new Date(expiresAt),
-      })
-      .returning();
+    const [created] = await remember(
+      tx,
+      tradeOffers,
+      tx
+        .insert(tradeOffers)
+        .values({
+          worldId: world.id,
+          sellerPlayerId: sellerId,
+          recipientPlayerId: toPlayerId ?? null,
+          escrowAccountId,
+          receiveAtBuildingId,
+          goodsFromBuildingId: goodsFrom?.record.id ?? null,
+          goodsToBuildingId: goodsTo?.record.id ?? null,
+          moneyAccountId: usesMoney ? (moneyAccount?.accountId ?? null) : null,
+          createdAt: new Date(now),
+          expiresAt: new Date(expiresAt),
+        })
+        .returning(),
+    );
     if (!created) throw new Error('Trade offer insert returned no row');
     await tx.insert(tradeOfferLines).values(lines.map((l) => ({ ...l, tradeOfferId: created.id })));
     await postTransaction(tx, {
@@ -299,14 +303,6 @@ export async function createTrade(
       gameTime: now,
       entries,
     });
-    await scheduleEvent(tx, {
-      worldId: world.id,
-      type: 'TRADE_EXPIRY',
-      entityType: 'trade_offer',
-      entityId: created.id,
-      due: { realTime: expiresAt },
-    });
-
     const [trade] = await toTrades(ctx, tx, world.id, [created]);
     if (!trade) throw new Error('New trade offer could not be read back');
     await announceAssets(tx, sellerId, sellerAccountId);
@@ -529,10 +525,15 @@ export async function acceptTrade(
       entries,
     });
     if (offer.recipientPlayerId === null) {
-      await tx
-        .update(tradeOffers)
-        .set({ recipientPlayerId: buyerId })
-        .where(eq(tradeOffers.id, offer.id));
+      await remember(
+        tx,
+        tradeOffers,
+        tx
+          .update(tradeOffers)
+          .set({ recipientPlayerId: buyerId })
+          .where(eq(tradeOffers.id, offer.id))
+          .returning(),
+      );
     }
     await markClosed(tx, offer, 'accepted', now);
     for (const { building, to } of handOvers) await changeOwner(ctx, tx, building, to, now);

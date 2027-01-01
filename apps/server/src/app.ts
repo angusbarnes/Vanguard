@@ -20,6 +20,7 @@ import { marketRoutes } from './market/routes';
 import { tradeRoutes } from './trade/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { preferenceRoutes } from './preferences/routes';
+import { TimerDesk } from './scheduler/desk';
 import { worldLockName } from './world/lock';
 import { attachMemory, WorldMemory } from './world/memory';
 import { WorldQueue } from './world/queue';
@@ -64,9 +65,12 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     events: new EventEmitter<ServerEvents>(),
     queue: new WorldQueue(),
     memory: new WorldMemory(),
+    timers: new TimerDesk(),
     live: new LiveChannel(),
   };
 
+  ctx.timers.onFailure = (err, timer, willRetry) =>
+    app.log.error({ err, timer, willRetry }, willRetry ? 'Timer failed' : 'Timer set aside');
   attachMemory(ctx.db, () => {
     if (ctx.queue.isMyTurn()) return ctx.memory;
     throw new Error('The world can only be read in a turn: see `readWorld`');

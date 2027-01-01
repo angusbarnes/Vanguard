@@ -1,19 +1,11 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  assetBalances,
-  assetTransactions,
-  buildings,
-  players,
-  scheduledEvents,
-} from '@vanguard/db';
+import { assetBalances, assetTransactions, buildings, players } from '@vanguard/db';
 import { realTimeAt } from '@vanguard/game-engine';
 import type { ClockTimeline, CollectResponse, TransactionsResponse } from '@vanguard/shared';
 import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { setPresence } from '../../apps/server/src/realtime/presence';
-import { eventHandlers } from '../../apps/server/src/scheduler/handlers';
-import { MAX_ATTEMPTS, processDueEvents } from '../../apps/server/src/scheduler/processor';
 import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/import';
 import {
   addPlayer,
@@ -24,6 +16,7 @@ import {
   lumbermillAt,
   mineAt,
   runWorker,
+  stopCollections,
   type TestPlayer,
 } from './helpers/game';
 import { createTestApp, type TestApp } from './helpers/test-app';
@@ -383,6 +376,7 @@ describe('capitals', () => {
     const { building: capital } = await alice.mustBuild(capitalAt(5, 3));
     await alice.mustBuild(mineAt(2, 0));
     await alice.mustBuild(mineAt(25, 0));
+    await stopCollections(t);
     t.clock.advanceHours(5);
     expect((await collectAll(alice, { capitalId: capital.id })).collected).toEqual({ iron: 30 });
     expect((await collectAll(alice)).collected).toEqual({ iron: 30 });
@@ -392,55 +386,6 @@ describe('capitals', () => {
       capitalId: capital.id,
     });
     expect(notMine.statusCode).toBe(404);
-  });
-});
-
-describe('scheduled events', () => {
-  it('never processes an event twice, even with several workers', async () => {
-    await alice.mustBuild(capitalAt(5, 3));
-    await alice.mustBuild(mineAt(2, 0));
-    t.clock.advanceHours(10);
-    await Promise.all([runWorker(t, worldId), runWorker(t, worldId), runWorker(t, worldId)]);
-    expect((await alice.balances()).iron).toBe(180 + 80 + 4);
-    expect(await runWorker(t, worldId)).toBe(0);
-  });
-
-  it('rolls back and retries a failing event, then parks it without stopping the rest', async () => {
-    await alice.mustBuild(mineAt(2, 0));
-    t.clock.advanceHours(2);
-    const failing = {
-      ...eventHandlers,
-      BUILDING_CONSTRUCTION_COMPLETE: {
-        handle: async (...args: Parameters<typeof eventHandlers.AUTO_COLLECTION.handle>) => {
-          await eventHandlers.BUILDING_CONSTRUCTION_COMPLETE.handle(...args);
-          throw new Error('crash after writing');
-        },
-      },
-    };
-    await processDueEvents(t.ctx, worldId, { handlers: failing });
-    const event = async () =>
-      (
-        await t.ctx.db
-          .select()
-          .from(scheduledEvents)
-          .where(eq(scheduledEvents.eventType, 'BUILDING_CONSTRUCTION_COMPLETE'))
-      )[0];
-    expect(await event()).toMatchObject({ status: 'pending', attempts: 1 });
-    expect((await t.ctx.db.select().from(buildings))[0]?.status).toBe('under_construction');
-
-    for (let i = 1; i < MAX_ATTEMPTS; i++) {
-      t.clock.advanceHours(0.1);
-      await processDueEvents(t.ctx, worldId, { handlers: failing });
-    }
-    expect(await event()).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS });
-    expect((await event())?.lastError).toContain('crash after writing');
-
-    // Auto-collection carried on regardless.
-    const pending = await t.ctx.db
-      .select()
-      .from(scheduledEvents)
-      .where(eq(scheduledEvents.status, 'pending'));
-    expect(pending.map((e) => e.eventType).sort()).toEqual(['AUTO_COLLECTION', 'SERVER_TARIFF']);
   });
 });
 

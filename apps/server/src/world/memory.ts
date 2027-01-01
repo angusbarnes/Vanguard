@@ -18,6 +18,7 @@ import {
   playerSettings,
   productionJobs,
   tileResourceDeposits,
+  tradeOffers,
   worlds,
   worldTiles,
   type BuildingRow,
@@ -54,7 +55,8 @@ type Mirrored =
   | typeof assetAccounts
   | typeof assetBalances
   | typeof assetInstances
-  | typeof bankAccounts;
+  | typeof bankAccounts
+  | typeof tradeOffers;
 
 /** Who a player is to others. This never changes. */
 export interface KnownPlayer {
@@ -172,6 +174,19 @@ export class WorldMemory {
     bank: (a) => a.bankBuildingId,
   });
 
+  /** Open ones, for when they expire. What is in them is only in the database. */
+  readonly offers = this.table(
+    (o: typeof tradeOffers.$inferSelect) => o.id,
+    { world: (o) => o.worldId },
+    (o) => o.status === 'open',
+  );
+
+  /**
+   * When something happens next to the armies of a world, by its id (game time,
+   * ms; null for never). Worked out from the rest, and true until anything changes.
+   */
+  readonly militaryMoments = new Map<string, number | null>();
+
   private readonly putters = new Map<Mirrored, (row: never) => void>([
     [worlds, (row) => this.worlds.put(row)],
     [gameClocks, (row) => this.clocks.put(row)],
@@ -188,6 +203,7 @@ export class WorldMemory {
     [assetBalances, (row) => this.balances.put(row)],
     [assetInstances, (row) => this.instances.put(row)],
     [bankAccounts, (row) => this.bankAccounts.put(row)],
+    [tradeOffers, (row) => this.offers.put(row)],
   ]);
 
   put<T extends Mirrored>(table: T, rows: readonly T['$inferSelect'][]): void {
@@ -290,6 +306,10 @@ export class WorldMemory {
       await tx.select().from(assetInstances).where(eq(assetInstances.status, 'active')),
     );
     this.put(bankAccounts, await tx.select().from(bankAccounts));
+    this.put(
+      tradeOffers,
+      await tx.select().from(tradeOffers).where(eq(tradeOffers.status, 'open')),
+    );
   }
 
   /** Drops everything, so that the next turn reads it again. For when it may be wrong. */
@@ -297,9 +317,11 @@ export class WorldMemory {
     this.timesForgotten++;
     this.loaded = false;
     this.changes = null;
+    this.militaryMoments.clear();
   }
 
   begin(): void {
+    this.militaryMoments.clear();
     this.changes = [];
   }
 
@@ -307,6 +329,7 @@ export class WorldMemory {
   undo(): void {
     const changes = this.changes ?? [];
     this.changes = null;
+    this.militaryMoments.clear();
     for (const undo of changes.reverse()) undo();
   }
 

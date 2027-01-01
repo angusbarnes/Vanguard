@@ -4,13 +4,14 @@ import type { DefinitionRegistry } from '@vanguard/game-engine';
 import type { WallClock } from './clock/wall-clock';
 import type { ServerConfig } from './config';
 import type { LiveChannel } from './realtime/live';
+import type { TimerDesk } from './scheduler/desk';
 import type { WorldMemory } from './world/memory';
 import type { WorldQueue } from './world/queue';
 
 /**
  * In-process events between server modules, e.g. the auth module telling the
  * realtime module to drop sockets for a revoked session. Not a game event bus:
- * persistent game events go through the database scheduler (spec 19).
+ * what happens in the world follows from its timers (spec 19.2).
  */
 export interface ServerEvents {
   'session.revoked': [sessionId: string];
@@ -26,6 +27,8 @@ export interface GameContext {
   queue: WorldQueue;
   /** The world itself. Functions reach it through the transaction they are given: see `memoryOf`. */
   memory: WorldMemory;
+  /** Timers that fail, and whether the world is catching up. */
+  timers: TimerDesk;
   /** Live events to players, once what they tell has been committed. */
   live: LiveChannel;
 }
