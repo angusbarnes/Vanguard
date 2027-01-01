@@ -1,6 +1,6 @@
 # Stage 5: the economy in memory
 
-Agreed with the owner, 2027-01-01. The answers are in section 7.
+Agreed with the owner, 2027-01-01. The answers are in section 7. **Completed the same day.** The results are in the specification: 8.13 for the cap and the keep, 18.16 for the measurements.
 
 ## 1. In short
 

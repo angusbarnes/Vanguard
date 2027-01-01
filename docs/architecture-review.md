@@ -196,17 +196,17 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 
 ### 6.3 Order of stages
 
-| Stage | Content                                 | Size | Needs | Status           |
-| ----- | --------------------------------------- | ---- | ----- | ---------------- |
-| 0     | Groundwork                              | S    |       | Done 2027-01-01  |
-| 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01  |
-| 2     | Money and banks                         | L    | 0     | Done 2027-01-01  |
-| 3     | Market                                  | M    | 2     | Done 2027-01-01  |
+| Stage | Content                                 | Size | Needs | Status          |
+| ----- | --------------------------------------- | ---- | ----- | --------------- |
+| 0     | Groundwork                              | S    |       | Done 2027-01-01 |
+| 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01 |
+| 2     | Money and banks                         | L    | 0     | Done 2027-01-01 |
+| 3     | Market                                  | M    | 2     | Done 2027-01-01 |
 | 4     | World process, then sending by area     | L    | 0, 1  | Done 2027-01-01 |
-| 5     | Economy inside the simulation           | XL   | 4     | Not started      |
-| 6     | Storage and logistics                   | L    | 5     | Not started      |
-| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started      |
-| 8     | Characters, then detailed units         | XL   | 7     | Not started      |
+| 5     | Economy inside the simulation           | XL   | 4     | Not started     |
+| 6     | Storage and logistics                   | L    | 5     | Not started     |
+| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started     |
+| 8     | Characters, then detailed units         | XL   | 7     | Not started     |
 
 **Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world in memory simulation process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
 
@@ -311,6 +311,8 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 5: economy inside the simulation
 
+**Done 2027-01-01.** As built: spec 4.2, 4.4, 8.13 (the cap and the keep), 9.5 (history without a journal of goods) and 18.16 (measurements). The plan with the decisions of the owner is [stage-5-plan.md](stage-5-plan.md). It went the other way round than outlined below: goods left the ledger first, then the rules moved.
+
 **Why:** map-driven mechanics become ordinary code over state in memory, and the routine journal disappears.
 
 **Starting point:** formulas are in `packages/game-engine/src/economy/`, but much behaviour is database queries in `buildings/`, `logistics/`, `research/` and `trade/delivery.ts`.
@@ -380,10 +382,10 @@ Unless marked answered, the owner has not answered these. Each has a proposed an
 | 4d    | Are players warned of armies that they are not looking at?                                   | Answered: of those whose way enters a chunk with a building of theirs, until fog of war (2027-01-01)            |
 | 4d    | What does the far zoom show of others?                                                       | Answered: groups of buildings with owner and number, and battles, but no armies except those above (2027-01-01) |
 | 4d    | Which world is 4d measured with?                                                             | Answered: 400 x 400 tiles, 16 players, 5,000 buildings, 500 armies (2027-01-01)                                 |
-| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                                                                                   |
-| 5     | Can the main inventory be raided?                                                            | No, as now                                                                                                      |
-| 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                                                                      |
-| 5     | Do units and trophies count towards the cap?                                                 | No                                                                                                              |
+| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Answered: not now (2027-01-01; backlog G53)                                                                     |
+| 5     | Can the main inventory be raided?                                                            | Settled: no, as before                                                                                          |
+| 5     | What if a delivery or collection exceeds 20,000?                                             | Answered: collections leave the rest, deliveries are refused, income is lost, loot goes to a keep (2027-01-01)  |
+| 5     | Do units and trophies count towards the cap?                                                 | Answered: no (2027-01-01)                                                                                       |
 | 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals                                                      |
 
 ### 6.6 Risks

@@ -3751,6 +3751,30 @@ So what is sent for a change does not depend on the size of the world. Opening t
 
 **Since stage 5b** goods are not in the journal (9.5). The database of the development world shrank from 426 to 35 MB, collect all went from 54 to 14 ms, and an hour of timers from 476 to 333 ms.
 
+**After stage 5** (2027-01-01), on a copy of the development world with 841 buildings, one player of which owns 366:
+
+| | Before stage 5 | After |
+|---|---|---|
+| Collect all | 154 to 204 ms | 16 to 24 ms, of which 11 to 19 wait for the database |
+| A game hour of timers | 966 ms | 90 ms, no queries |
+| Saving what happened in it | part of the above | 40 ms, 15 queries, in one turn |
+| Twelve game hours | 11.8 s, 7,006 queries | 1.0 s, no queries |
+
+And on a generated world of 400 x 400 tiles with 5,000 buildings, 500 armies, 16 players and 64 factories that never stop:
+
+| | After stage 5 | With the shortcuts below |
+|---|---|---|
+| A game hour of timers | 65 to 72 s | 14 to 15 s |
+| Collect all | not measured | 41 to 61 ms |
+| Loading the world at the start | 0.2 to 0.4 s | the same |
+
+At speed 60 a game hour is one real minute, so without the shortcuts that world would have fallen behind its own clock. Every batch of a factory runs the military simulation up to its moment, and that looked at each army with each building, and at each army with each other army. Now:
+
+- **An army that lacks nothing its owner has does not look for a place to load** (14.9). For the others, the garrisons and capitals of each player are picked out once per run.
+- **Two armies whose ways stay in rectangles far apart are not compared further** (`comeNear`, 13.2).
+
+Neither changes what happens: 4 x 48 game hours played with `tools/replay-world.ts` gave the same files. What is left is about 19 ms per batch, half of it for building the simulation's view of all buildings anew ([register](backlog.md), T28).
+
 Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
 
 # 19. Background processing and timers
@@ -4885,6 +4909,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 18.16 | Measurements after stage 5. Two shortcuts in the military simulation make a world with many armies five times as fast. No game rule changed. |
 | 2027-01-01 | After M8 | 7.2, 8.1, 8.3, 8.4, 8.6, 8.10, 8.13 (new), 10.5, 16.7, 20 | Transition plan stage 5e: the main inventory takes at most 20,000 of each item, and the new keep stores loot (owner's decisions). Stage 5 is complete. |
 | 2027-01-01 | After M8 | 4.2 | Transition plan stage 5d: the rules of the economy that were still in the server moved into the engine, as functions without a database. No game rule changed. |
 | 2027-01-01 | After M8 | 4.4, 11.2, 18.16, 19.2, 19.4, 24.3 | Transition plan stage 5c: production and the hourly collection happen in memory alone and are saved every 5 seconds or with the next command. After a crash they happen again. A continuous building uses one job row again and again. No game rule changed. |
