@@ -160,7 +160,7 @@ These are decisions of the owner. Everything else in this plan (limits on how th
 - **Speed:** real time (1x) is the default and preferred. The speed mutation setting stays, as the simulation's tick speed for NPC units and production. It does not affect player characters, bank tariffs or trade offers. Costs, rates and times are to be re-balanced around 1x, as a goal of its own.
 - **Main inventory:** at most 20,000 of any item. The rest must be in storage buildings that suit the goods.
 - **Logistics:** producers can be told which store to deliver to and which to draw from, set separately, within reasonable range. This comes **in addition to** the automatic collecting and supplying of warehouses. Scheduled convoys between warehouses and larger facilities. The inventory view shows the total and can filter by warehouse.
-- **Market:** more volatility than player trading alone gives. Admins can manipulate it (desktop interface only), spreads are configurable, and we trial a commodities API to mirror hourly real-world changes of known commodities, carefully scaled.
+- **Market:** more volatility than player trading alone gives. Admins can manipulate it (desktop interface only), spreads are configurable, and we trial a commodities API to mirror hourly real-world changes of known commodities, carefully scaled. (Replaced by simulated prices, 2027-01-01.)
 - **Server tariff:** a percentage of each player's total coins, over all their accounts, charged once per real day. Set by the admin, default 0%. It is taken from the account with the highest balance first, and then from the next. The aim is mild inflation.
 - **Client:** better levels of detail, with simple icons for clusters (for example, grouping a dense city of buildings into a single circle at high scales). The server sends each client only its share, which also makes fog of war easier.
 
@@ -196,17 +196,17 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 
 ### 6.3 Order of stages
 
-| Stage | Content                                 | Size | Needs | Status      |
-| ----- | --------------------------------------- | ---- | ----- | ----------- |
+| Stage | Content                                 | Size | Needs | Status          |
+| ----- | --------------------------------------- | ---- | ----- | --------------- |
 | 0     | Groundwork                              | S    |       | Done 2027-01-01 |
 | 1     | Map chunks and level of detail          | M    |       | Done 2027-01-01 |
 | 2     | Money and banks                         | L    | 0     | Done 2027-01-01 |
-| 3     | Market                                  | M    | 2     | Not started |
-| 4     | World process, then sending by area     | L    | 0, 1  | Not started |
-| 5     | Economy inside the simulation           | XL   | 4     | Not started |
-| 6     | Storage and logistics                   | L    | 5     | Not started |
-| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started |
-| 8     | Characters, then detailed units         | XL   | 7     | Not started |
+| 3     | Market                                  | M    | 2     | Done 2027-01-01 |
+| 4     | World process, then sending by area     | L    | 0, 1  | Not started     |
+| 5     | Economy inside the simulation           | XL   | 4     | Not started     |
+| 6     | Storage and logistics                   | L    | 5     | Not started     |
+| 7     | Military on ticks, paths and fog of war | XL   | 4, 5  | Not started     |
+| 8     | Characters, then detailed units         | XL   | 7     | Not started     |
 
 **Why this order.** Stages 1 to 3 do not depend on the simulation (the map is read-only and money stays in the database), so they give features before the risky part. Sending by area waits for the world in memory simulation process, so that it is built once. Storage caps and new logistics wait for stage 5 for the same reason. Stage 2 is early by choice: its code that takes coins for construction, research and trade is redone in stage 5. The military comes after the economy because it needs terrain, buildings and supplies in memory, and characters need its ticks and paths.
 
@@ -215,7 +215,7 @@ Trade expiry and the offline collection limit follow real time since stage 0 (sp
 | Stage   | Model and effort                                    |
 | ------- | --------------------------------------------------- |
 | 0       | Sonnet, medium                                      |
-| 1, 3, 6 | Sonnet, high (Opus to design the price feed in 3)   |
+| 1, 3, 6 | Sonnet, high (3 was built by Opus)                  |
 | 2, 8    | Opus, high                                          |
 | 4       | Opus, xhigh (4d: Sonnet, high)                      |
 | 5       | Opus, xhigh for the first system; then Sonnet, high |
@@ -289,23 +289,13 @@ Paths are under `apps/server/src/` unless they start with another folder. A stag
 
 #### Stage 3: market
 
+**Done 2027-01-01.** As built: spec 10.6, 17.16, 18.14, 19.3, 20.11 and 22.6.
+
 **Why:** prices that only players move make a dull market with nothing to play.
 
-**Starting point:** `packages/game-engine/src/economy/market.ts` gives the price from the stock; `config.market` holds one spread and a floor; `market/service.ts` trades at once; the market sells only what players sold to it (spec 10.6).
+**Changed from the plan (owner's decisions):** no outside commodities API. Prices drift by a random model with trends, seasons and a pull to normal, in steps of at most 0.8% per five minutes, and players' orders come on top without a limit. Merchants keep a modest stock, so goods on the market are no longer zero-sum.
 
-**Work:**
-
-1. Price = the present stock curve x a **price factor** per commodity, kept in the database. Spread per commodity. Keep the property that a round trip at an unchanged factor never profits.
-2. Admin controls (desktop only): factor, a drift towards a target over time, spread, and adding or removing stock.
-3. Price history, stored with a set life, and charted.
-4. Trial of an outside commodities API behind a switch, fetched hourly by the server, outside the world's command queue, with its key in the environment:
-   - Map each commodity to a real series, scale its percentage change, limit the step, and pull the factor slowly back towards 1.
-   - Keep the last factor when the service is unreachable.
-   - No provider is chosen. Check terms, rate limits, hourly coverage and price first. Some goods (potatoes, fish) may have no usable series.
-
-**Risk to design against:** players can read real prices before the game updates and trade on certain knowledge. Delay and smooth changes, keep the spread larger than a typical hourly move, or replay a past stretch of real data. Sales create coins, so a spike also inflates: cap daily sales if needed.
-
-**Done when:** an admin can move a price and see it, history is charted, and the feed can be switched off without effect on play.
+**Left for later:** news that explains price moves (backlog G42).
 
 #### Stage 4: world process
 
@@ -380,19 +370,19 @@ Any time after stage 2, best after raids have been played. Owners open a bank to
 
 Unless marked answered, the owner has not answered these. Each has a proposed answer: confirm it when planning the stage.
 
-| Stage | Question                                                                                     | Proposed                                                   |
-| ----- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                 |
-| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | Answered: a percentage of a player's total (2027-01-01)    |
-| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | Answered: at once (2027-01-01)                             |
-| 2     | How much does a raid take? What if the attacker's account is full?                           | Answered: by damage; what does not fit stays (2027-01-01)  |
+| Stage | Question                                                                                     | Proposed                                                                    |
+| ----- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                                  |
+| 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | Answered: a percentage of a player's total (2027-01-01)                     |
+| 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | Answered: at once (2027-01-01)                                              |
+| 2     | How much does a raid take? What if the attacker's account is full?                           | Answered: by damage; what does not fit stays (2027-01-01)                   |
 | 2     | What happens to coin income when the account is full?                                        | It spills into other accounts; then sales are refused, other income is lost |
-| 3     | Live real prices, or delayed or replayed ones?                                               | Delayed and smoothed                                       |
-| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                              |
-| 5     | Can the main inventory be raided?                                                            | No, as now                                                 |
-| 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                 |
-| 5     | Do units and trophies count towards the cap?                                                 | No                                                         |
-| 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals |
+| 3     | Live real prices, or delayed or replayed ones?                                               | Answered: none, prices are simulated (2027-01-01)                           |
+| 5     | Should some stores take only certain goods ("appropriate" storage), such as tanks for fuel?  | Ask the owner                                                               |
+| 5     | Can the main inventory be raided?                                                            | No, as now                                                                  |
+| 5     | What if a delivery or collection exceeds 20,000?                                             | The rest stays where it is                                                  |
+| 5     | Do units and trophies count towards the cap?                                                 | No                                                                          |
+| 6     | Without a delivery link, where does output go?                                               | It stays in the producer, collected as today near capitals                  |
 
 ### 6.6 Risks
 

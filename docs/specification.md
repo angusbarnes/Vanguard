@@ -458,7 +458,7 @@ Every timer follows one of two clocks, chosen on purpose.
 | Production, construction, repairs, research, armies, convoys, battles, people and income | Trade offer expiry, how long a player has been away (8.3), and the server tariff (9.8) |
 
 - **Game time** is the world's own: it follows the speed setting and stops while the game is paused.
-- **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Tariffs of bank owners, market price updates and player characters are to follow it as well (transition plan).
+- **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Market prices follow it too (10.6), and tariffs of bank owners and player characters are to (transition plan).
 - **In the code,** a scheduled event is due at `{ gameTime }` or at `{ realTime }` (18.9), so a new timer cannot be written without choosing.
 - **A real-time event takes its place among the game events** by the game time of its moment (`gameTimeAtReal`, from the stored timeline of 5.5). Its handler works at that game time, so it makes no difference how late the worker is. A real moment during a pause has the game time at which the world stands.
 
@@ -1609,39 +1609,66 @@ A transfer of a capital also transfers its associated protection and automatic c
 - **Safe conduct.** The other party of the trade leaves the column alone: their armies do not engage it, their guards and guns do not target it, their bombardment waits, and neither side joins a battle against the other. Without this, the columns of a two-way exchange of units would meet on the road and fight. **Third parties can attack it.**
 - Safe conduct ends with the new owner's next order to the army.
 
-## 10.6 The commodities market (2026-12-31)
+## 10.6 The commodities market (2026-12-31; prices reworked 2027-01-01)
 
-A bank gives access to a market for raw materials. It buys anything at any time, and sells only what players have sold to it. **Goods are therefore zero-sum**, while the money need not be.
+A bank gives access to a market for raw materials. It buys anything at any time, and sells what it has in stock: what players sold to it, and what merchants bring.
 
 **Commodities** are the resources with a `market` entry in their definition: all of them but Rations. Manufactured goods, including animal products, have none.
 
 ```text
-price(stock) = base * (floor + (1 - floor) * depth / (depth + stock))
+price          = base * drift * pressure factor
+pressure factor = floor + (1 - floor) * depth / (depth + p)   for p >= 0
+                  1 + (1 - floor) * -p / depth                for p < 0
 ```
 
-- With nothing in stock the price is `base`. It falls as players sell and rises as they buy. At a stock of `depth` it is a little over half, and it never falls below `floor`, 10%.
-- **An order pays the area under this curve,** as if it were made one piece at a time. Selling 1,000 at once brings the same as ten sales of 100, except for rounding, so there is nothing to gain from splitting.
-- **Buying costs 5% more** than selling pays (`spread`; an admin can change it, 22.5), and rounding favours the market. Nobody can earn anything by buying and selling the same goods against themselves.
-- **The price moves only with trade.** It does not recover over time.
+**The pressure `p` is the players.** It is what they sold more than they bought.
 
-| Commodity | Base | Depth |
-|---|---|---|
-| Iron | 10 | 5,000 |
-| Copper | 12 | 5,000 |
-| Gold | 100 | 500 |
-| Wood | 6 | 5,000 |
-| Crude oil | 15 | 4,000 |
-| Potatoes | 4 | 8,000 |
-| Fish | 5 | 8,000 |
-| Wheat, corn | 3 | 8,000 |
-| Sunflowers | 30 | 1,000 |
+- Every order moves it at once and without any limit: an order always comes before the model. With `p` = `depth`, the price is a little over half. Selling never takes it below `floor`, 10%; buying can raise it without end.
+- **An order pays the area under this curve,** as if it were made one piece at a time. Selling 1,000 at once brings the same as ten sales of 100, except for rounding.
+- **It is forgotten,** half of it every 24 hours (`pressureHalfLifeHours`), so a commodity that was dumped recovers without anybody having to buy it back.
+- Pressure is kept apart from the stock. What merchants bring does not change a price, and a large stock does not hold it down for ever.
 
-**Coins** are the money (9.8). The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, and lose them to raids on their banks.
+**The drift is the rest of the world.** Every five minutes (`stepMinutes`) it moves by the sum of:
+
+- **noise**, normally distributed, of a size that follows from the `volatility` of the commodity;
+- **a trend**, a small push that changes slowly (half-life 12 hours). It gives charts the stretches of rising and falling that plain noise lacks, and something to speculate on;
+- **a pull** back to the normal price, which covers half of the way in `reversionDays`. This is the usual model for commodities (mean reversion in the logarithm), as opposed to shares, which may wander off for good.
+
+`volatility` is how far noise and trend together typically move a price in a day. The normal price is the base price, times the **season** for crops, fish and honey: a yearly wave, highest in `peakMonth`.
+
+**The limit.** Drift and recovery together never move a price by more than 0.8% in a step (`maxStepPercent`), up or down. The drift goes first and the recovery gets the room that is left; the other way round, the drift would lean to one side during a long recovery.
+
+**The spread** is what the market asks above what it pays, per commodity. It must be larger than the limit, which the definitions and the admin route check. So buying just before a step and selling right after it loses money: **nobody earns anything by trading back and forth within five minutes, unless somebody else trades as well.** Holding for hours or days can pay, which is wanted (owner's decision). Rounding favours the market too. Searches with a throwaway script found no way for a player to gain from the movement of their own orders alone.
+
+**Merchants** from elsewhere fill the stock of each commodity up to half its `depth`, 3% of that an hour, in one ledger transaction an hour (`MARKET_DELIVERY`, from the system account `merchants`). They never take goods away. Without them the market was mostly empty, and there was nothing to speculate with. Goods are therefore no longer zero-sum (owner's decision), but those of the merchants cost coins, which are destroyed.
+
+| Commodity | Base | Depth | Spread | Volatility per day | Reversion, days | Season: peak, size |
+|---|---|---|---|---|---|---|
+| Iron | 10 | 5,000 | 2% | 3.5% | 10 | |
+| Copper | 12 | 5,000 | 1.5% | 2.5% | 10 | |
+| Gold | 100 | 500 | 1% | 1.5% | 20 | |
+| Wood | 6 | 5,000 | 2% | 3.5% | 10 | |
+| Crude oil | 15 | 4,000 | 2% | 5% | 10 | |
+| Potatoes | 4 | 8,000 | 1.5% | 0.8% | 5 | June, 5% |
+| Fish | 5 | 8,000 | 1.5% | 1.2% | 5 | February, 5% |
+| Wheat | 3 | 8,000 | 1.5% | 2% | 7 | May, 6% |
+| Corn | 3 | 8,000 | 1.5% | 2% | 7 | June, 6% |
+| Sunflowers | 30 | 1,000 | 2% | 2.5% | 7 | August, 8% |
+| Honey | 14 | 3,000 | 1.5% | 1% | 7 | March, 5% |
+
+Volatility is about twice that of the real world, so that something happens within a few days of play. Crude oil stays between 0.8 and 1.3 times its base price nine tenths of the time, and potatoes within 6%. Buying oil at a random moment and selling it again pays off in under 1% of cases after an hour, and in about 35% after a day.
+
+**Prices follow real time** (5.6), and go on while the game is paused or the server is down: the worker catches up on every step it missed. A new market, or a commodity that is new to it, starts with 30 days of made-up past, so that there is a chart to look at and a stock to buy.
+
+**No real-world prices.** The transition plan had a trial of an outside API. The owner decided against it (2027-01-01): it can be read ahead of the game, and depends on somebody else.
+
+**Coins** are the money (9.8). The game had none, and using gold would have made one commodity the price of all others. The market creates coins when it buys and destroys them when it sells (system account `mint`). Players can trade them with each other, and lose them to raids on their banks. Since prices recover, steady sellers earn more than they did when sales pressed a price down for good; the tariff (9.8) is there to take out what is too much.
 
 - **An order is carried out at once,** from or into any store of the player at any distance. The market has no place on the map, so there is no road for a convoy to take.
 - Coins are paid out of the paying account, and into the player's accounts (9.8).
-- The client sends the total it showed as a `limit`. If somebody else traded in between and the price is now worse, the order is refused (`PRICE_CHANGED`).
+- The client sends the total it showed as a `limit`. If the price has become worse in between, by an order or a step, the order is refused (`PRICE_CHANGED`).
 - Every world has one market, shared by all players. Its stock is the balance of an asset account, so the ledger guarantees that it cannot sell what it does not have.
+- An admin can set a price, a target, a spread and the stock, and stop the random movement (22.5, 22.6).
 
 Rules: `economy/market.ts`; server: `apps/server/src/market/`.
 
@@ -2914,7 +2941,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 - **Warehouse card:** contents, room, name, the two switches, and Ship and Fill, which open the shipping tab with this warehouse on one side.
 - **The warehouse's circle** is drawn only while it is selected.
 - **Convoys on the map** (`ConvoyLayer`) are carts in the colour of their owner, with a line ahead of the player's own. Selecting a foreign one offers a raid with one of the player's armies; the army card has the switch for raiding whatever comes close.
-- **Market tab:** prices, stock and holdings, and an order form that lists every store with what it has. The client works out the total with the same rules as the server.
+- **Market tab:** prices, their change in 24 hours, stock and holdings; a chart of the chosen commodity over 24 hours, 7 or 30 days, which ends at the price of this moment; and an order form that lists every store with what it has. On phones, the chart and the order come above the list. The chart is plain SVG (`components/PriceChart.tsx`), not a library. The client works out the total with the same rules as the server.
 - **Trade offers:** open listings of other players, "Anyone" as the recipient, and the store on each side.
 - **Tags in recipes** show as the picture of their first member with the name of the tag; the tooltip lists what counts.
 
@@ -3538,7 +3565,7 @@ All manual changes should create an auditable record.
 
 `convoys` (migration `0025_convoys`) holds one row per convoy: world, owner, `kind` (`transfer`, `trade`, `plunder`), `status` (`travelling`, `arrived`, `plundered`), its asset account, start, destination and times, the building it goes to, `raidable_from`, and the player who leaves it alone. Rows are kept after arrival as a record.
 
-The market has no table. Its stock is the balances of one account of type `MARKET` per world, opened by the first sale, and prices are calculated from it.
+The stock of the market is the balances of one account of type `MARKET` per world. Its prices are in 18.14.
 
 `pnpm ledger:verify` also checks that travelling convoys carry something and others are empty.
 
@@ -3555,6 +3582,15 @@ Migration `0027_wonders` adds `supplied_from` and `supplied_until` to `buildings
 The migration also moved the coins that lay in stores, buildings and convoys into accounts, through the ledger: first into the own account up to its limit, then into the banks, and what was left into the own account above its limit.
 
 `pnpm ledger:verify` also checks that coins are only in accounts and escrow, that accounts hold nothing else, and that closed accounts are empty.
+
+## 18.14 Market prices (2027-01-01)
+
+Migration `0032_market_prices`. Both tables are in real time.
+
+- `market_prices` has a row per world and commodity: `drift` and `target` (logarithms of the price compared to the base price), `trend`, `pressure` (goods), `spread` (null for that of the definition) and `stepped_at`. A commodity without a row is at its base price.
+- `market_price_history` is what the market paid at each step. Every step is kept for two days and then one an hour for 31 days, which is what the charts show (19.3).
+
+Prices are not assets, so they are not in the ledger. Changes by an admin are recorded in `world_setting_changes` with the key `market:<commodity>`.
 
 # 19. Background processing and event scheduler
 
@@ -3624,9 +3660,11 @@ These can be executed periodically by the worker.
 - A failed run is logged and does not stop the worker.
 - On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
 
-Tasks so far: `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
+Tasks so far: `advance-market` (below), `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
 
-**Purge (2027-01-01).** `purge-finished-work` deletes processed events and finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. Failed events are kept, for somebody to look into. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged.
+**Purge (2027-01-01).** `purge-finished-work` deletes processed events and finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. Failed events are kept, for somebody to look into. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged. The task also thins out the price history of the market (18.14).
+
+**Market (2027-01-01).** `advance-market` looks every five seconds whether a price step is due (10.6). It is not a scheduled event, because one run can catch up on any number of steps, and there would be 288 events a day. It takes the world lock only when there is something to do.
 
 ## 19.4 Recovery
 
@@ -3939,8 +3977,11 @@ Refusals: `NOT_A_STORE`, `SAME_STORE`, `WAREHOUSE_FULL`, `CONVOY_LIMIT_REACHED`,
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/market` | Every commodity with its stock and prices, and the spread |
+| `GET /api/market` | Every commodity with its stock, prices, spread, what the price is made of (`drift`, `pressure`), and the price a day ago |
+| `GET /api/market/:assetId/history?range=` | What the market paid: `day` (every 5 minutes), `week` (hourly) or `month` (every 4 hours) |
 | `POST /api/market/orders` | `{ side: 'sell' or 'buy', assetId, quantity, warehouseId?, limit? }` → the coins paid, the new listing and the main inventory |
+| `GET /api/admin/market` | The same for admins, with the normal price, target and normal stock |
+| `PUT /api/admin/market/:assetId` | `{ changes: { price?, target?, spread?, stock? }, reason }`; null for `target` or `spread` means the normal one. Refuses a spread within a price step (`SPREAD_TOO_SMALL`) |
 
 Refusals: `NO_BANK`, `NOT_A_COMMODITY`, `MARKET_SOLD_OUT`, `WORTH_NOTHING`, `PRICE_CHANGED`, `WAREHOUSE_FULL`, `INSUFFICIENT_ASSETS`, `ACCOUNT_FROZEN`, `ACCOUNTS_FULL`.
 
@@ -4031,11 +4072,11 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Since Milestone 8** `player.trade.changed` tells both parties that an offer was made or closed.
 
-**Logistics overhaul.** World events `world.convoy.changed` (the public view of a convoy) and `world.convoy.removed`, `world.trade.changed` (an open listing appeared or closed), and `world.market.changed` (a commodity's new stock and prices). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
+**Logistics overhaul.** World events `world.convoy.changed` (the public view of a convoy) and `world.convoy.removed`, `world.trade.changed` (an open listing appeared or closed), `world.market.changed` (a commodity's new stock and prices after an order), and since 2027-01-01 `world.market.moved` (all prices took a step, or an admin changed one: reload them). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
 
 **Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
-**Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, and `world.settings.changed` tells everybody that an admin changed the spread or the tariff. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
+**Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, and `world.settings.changed` tells everybody that an admin changed the tariff or whether prices move. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
 
 # 22. Administration and debugging
 
@@ -4113,13 +4154,19 @@ Values that an admin changes while the game runs, per world. The default of each
 | Setting | Default | Used by |
 |---|---|---|
 | `serverTariffPercent`: part of all the coins of each player that is taken each real day | 0 | The server tariff (9.8) |
-| `marketSpread`: how much more the market asks than it pays, as a fraction (0 to 1) | `market.spread` | The market (10.6) |
+| `marketDrift`: whether market prices move at random; if not, they go to their normal price or target | true | The market (10.6) |
 
-Price factors are per commodity and come with the market work (stage 3).
+Spreads were a setting for all commodities at once until the market got its own prices. They are now per commodity, like the other controls of the market (22.6).
 
 ## 22.6 The economy page (2027-01-01)
 
-For administrators, on large screens only (owner's requirement), opened from the player menu. It changes the tariff and the spread, with a reason, and shows what they do:
+For administrators, on large screens only (owner's requirement), opened from the player menu. It changes the tariff and whether market prices move at random, with a reason, and controls each commodity:
+
+- **Set the price:** at once. It drifts on from there, back towards normal.
+- **Target price:** the price covers half of the way there each day, within the limit per step, until the target is removed. What players do comes on top.
+- **Spread**, and goods **added to or taken from the stock** (through the ledger).
+
+It also shows what all this does:
 
 - The coins in the world, and those of each player, in accounts and in open offers.
 - **Coins created and destroyed per real day** (UTC), for two weeks. Created means paid out by a system account, destroyed means paid to one. A tariff only removes money, so both are needed to judge inflation.
@@ -4662,6 +4709,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 10.6, 17.16, 18.11, 18.14 (new), 19.3, 20.11, 21, 22.5, 22.6 | Transition plan stage 3: market prices drift by themselves, recover from orders and have charts; spreads per commodity; merchants; admin controls. No outside price service (owner's decision). |
 | 2027-01-01 | After M8 | 5.6, 7.2, 8.1, 8.8, 8.12, 9.8 (new), 10.2, 10.4, 10.6, 16.7, 18.13 (new), 20.4, 20.9, 20.11, 20.13 (new), 21, 22.5, 22.6 (new) | Transition plan stage 2: coins are in accounts and no longer an item; banks hold and lose money; the server tariff; the economy page. |
 | 2027-01-01 | After M8 | 6.7 (new), 17.2, 17.7, 20.2, 21 | Transition plan stage 1: the map in chunks with an overview, three levels of detail, and events that reload one building. |
 | 2027-01-01 | After M8 | 5.4, 5.6 (new), 7.2, 8.3, 10, 18.4, 18.9, 18.10, 19.2, 19.3, 20.9, 22.5 (new) | Transition plan stage 0: old events and jobs are deleted; free foundings have their own table; trade expiry and time away follow real time; world settings. |
@@ -4775,6 +4823,7 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Market rules chosen without review (10.6).** Claude decided these: orders are carried out at once rather than by convoy; prices do not recover over time, so a commodity that everybody sells and nobody buys stays cheap.
 - **Wonders chosen without review (7.6 to 8.12, 12.7, 14.13).** Claude decided these: auras of one type do not add up; tolls cannot be avoided except by another route; museums lose all their trophies when they fall; the only Clock Tower goes to whoever begins it first, not whoever finishes.
 - **Limits and trade (7.7).** Somebody who is given a second museum in a trade may keep both. Should the limit apply to trades as well?
+- **Inflation from recovering prices (10.6).** A price forgets sales, so large stores can be sold over and over at good prices. Is the tariff enough, or should the market buy less per day?
 - **Decoys and trophies (14.7).** Inflatable tanks count towards the 5 units a side needs for a trophy, so two friends could stage battles with them. Should they be left out?
 - **Trading posts of existing players (10.3).** Players who had a bank for trading now need a trading post as well. Should they be given one?
 - **Trade rules chosen without review (10).** Claude decided these: a building on offer still works for its seller; trophies cannot be asked for; units march with safe conduct against the other party only.
