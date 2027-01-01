@@ -11,6 +11,13 @@ export interface Vault {
   frozen: boolean;
 }
 
+/**
+ * The accounts that something can be paid from, the fullest first, so that few
+ * are touched and the next one only pays what the one before could not.
+ */
+export const fullestVaults = <T extends Vault>(vaults: readonly T[]): T[] =>
+  vaults.filter((v) => !v.frozen).sort((a, b) => b.balance - a.balance);
+
 export interface Spread {
   /** What goes into each account; those that get nothing are left out. */
   placed: Map<string, number>;

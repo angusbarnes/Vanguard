@@ -33,7 +33,7 @@ import {
 import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
-import { payFrom, purseOf } from '../logistics/sources';
+import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { completedAt, loadResearch, scheduleCompletion } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
@@ -93,16 +93,10 @@ export async function constructBuilding(
         entries: [
           ...(free
             ? []
-            : payFrom(
+            : await payForOrder(
                 ctx.definitions,
-                await purseOf(
-                  ctx.definitions,
-                  tx,
-                  world.id,
-                  playerId,
-                  now,
-                  definition.construction.cost,
-                ),
+                tx,
+                { worldId: world.id, playerId, now },
                 definition.construction.cost,
                 constructionAccountId,
               )),

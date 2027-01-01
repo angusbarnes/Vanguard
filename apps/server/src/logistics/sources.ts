@@ -2,6 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { buildings, type Transaction } from '@vanguard/db';
 import {
   drawFrom,
+  fullestFirst,
+  fullestVaults,
   isMoney,
   isWarehouse,
   needName,
@@ -14,7 +16,8 @@ import {
 import type { Needs } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { findPlayerAccountId, getBalances, getBalancesByAccount } from '../assets/accounts';
-import { loadVaults, payingVault } from '../bank/accounts';
+import { loadPayingChoice } from '../assets/paying';
+import { loadVaults, notEnoughCoins, payingVaults } from '../bank/accounts';
 import { byAge, loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 
 /** Where the things come from that players and their buildings use up (spec 8.8, 8.9). */
@@ -59,8 +62,9 @@ async function toSources(tx: Transaction, stores: readonly BuildingRecord[]): Pr
 }
 
 /**
- * The account for money, if any is needed. An order of the player is refused
- * while it is frozen; a building that works by itself finds nothing there.
+ * The accounts for money, if any is needed, in the order in which they pay. An
+ * order of the player is refused while the only one is frozen; a building that
+ * works by itself finds nothing there.
  */
 async function moneyFor(
   registry: DefinitionRegistry,
@@ -73,29 +77,44 @@ async function moneyFor(
   const { currency } = registry.config.money;
   if (!needs[currency]) return [];
   const vaults = await loadVaults(registry, tx, worldId, playerId, now);
-  if (!ordered && vaults[0]?.frozen) return [];
-  const { accountId, balance } = payingVault(vaults);
-  return [{ accountId, holds: { [currency]: balance } }];
+  const payers = ordered ? payingVaults(vaults) : fullestVaults(vaults.filter((v) => v.pays));
+  return payers.map(({ accountId, balance }) => ({ accountId, holds: { [currency]: balance } }));
 }
 
-/**
- * What a player pays from when they order something: the main inventory, and
- * then every warehouse wherever it is, the oldest first. Money comes from the
- * account that they have chosen, and from no other.
- */
-export async function purseOf(
+/** The main inventory, and every finished warehouse wherever it is. */
+const storesOf = async (
   registry: DefinitionRegistry,
   tx: Transaction,
   worldId: string,
   playerId: string,
   now: number,
+): Promise<Source[]> => [
+  await mainInventory(tx, worldId, playerId),
+  ...(await toSources(tx, await loadWarehouses(registry, tx, worldId, playerId, now))),
+];
+
+/**
+ * Ledger entries that pay for what a player orders (spec 8.8). Goods come from
+ * the store that they have chosen and from no other, or from all stores, the
+ * fullest first. A chosen store that they no longer have does not count. Money
+ * works the same way, with accounts.
+ */
+export async function payForOrder(
+  registry: DefinitionRegistry,
+  tx: Transaction,
+  { worldId, playerId, now }: { worldId: string; playerId: string; now: number },
   cost: Readonly<Needs>,
-): Promise<Source[]> {
-  return [
-    await mainInventory(tx, worldId, playerId),
-    ...(await toSources(tx, await loadWarehouses(registry, tx, worldId, playerId, now))),
+  toAccountId: string,
+): Promise<JournalEntry[]> {
+  const stores = await storesOf(registry, tx, worldId, playerId, now);
+  const { goodsAccountId } = await loadPayingChoice(tx, worldId, playerId);
+  const chosen = stores.filter((s) => s.accountId === goodsAccountId);
+  const sources = [
+    ...(chosen.length > 0 ? chosen : fullestFirst(stores)),
     ...(await moneyFor(registry, tx, { worldId, playerId }, now, cost, true)),
   ];
+  const where = chosen.length > 0 ? ' in the store that you pay from' : '';
+  return payFrom(registry, sources, cost, toAccountId, where);
 }
 
 /**
@@ -126,12 +145,14 @@ export function payFrom(
   sources: readonly Source[],
   needs: Readonly<Needs>,
   toAccountId: string,
+  /** Added to the refusal when goods are missing. */
+  where = '',
 ): JournalEntry[] {
   const { taken, missing } = drawFrom(registry, needs, sources);
   const [short] = Object.keys(missing);
   if (short) {
+    if (isMoney(registry, short)) throw notEnoughCoins();
     const name = needName(registry, short).toLowerCase();
-    const where = isMoney(registry, short) ? ' in the account that you pay from' : '';
     throw new AppError(409, 'INSUFFICIENT_ASSETS', `Not enough ${name}${where}.`);
   }
   return [...taken].flatMap(([from, amounts]) => transferEntries(from, toAccountId, amounts));

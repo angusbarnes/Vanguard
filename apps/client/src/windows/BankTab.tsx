@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { BankAccount } from '@vanguard/shared';
+import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon } from '../components/Assets';
 import { accountName, allCoins, COINS } from '../game/bank';
 import { formatDuration } from '../game/format';
-import { useAct, usePlay, useRealNow } from '../state/play';
+import { usePlay, useRealNow } from '../state/play';
 import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
 import { Failure, Group, Hint, Meter } from '../ui/controls';
@@ -28,7 +29,8 @@ export function BankTab() {
           Your own account cannot be raided, but it holds little. Every bank you own has an account
           that holds far more. Whoever damages a bank takes coins out of it, and while it is damaged
           or under attack nothing goes in or out. Everything is paid from the account you choose
-          here, and sales are paid into it.
+          here, and sales are paid into it. With Automatic, everything is paid from the fullest
+          account and then from the next, and sales go into your own account while there is room.
         </Hint>
       </div>
       {tariff.percent > 0 && (
@@ -39,6 +41,7 @@ export function BankTab() {
           </span>
         </p>
       )}
+      <AccountSelect />
       <ul className="cards">
         {accounts.map((a) => (
           <Account key={a.id} account={a} only={accounts.length === 1} />
@@ -54,9 +57,7 @@ export function BankTab() {
 }
 
 function Account({ account: a, only }: { account: BankAccount; only: boolean }) {
-  const { game } = usePlay();
   const { showTile } = useUi();
-  const { busy, act } = useAct();
   const { building } = a;
   return (
     <li className="tile-card">
@@ -83,23 +84,12 @@ function Account({ account: a, only }: { account: BankAccount; only: boolean }) 
         <span className="number">
           {a.balance.toLocaleString()} <span className="muted">of {a.limit.toLocaleString()}</span>
         </span>
-        {a.paying
-          ? !only && (
-              <span className="with-icon gain">
-                <Icon name="check" size={16} />
-                Pays
-              </span>
-            )
-          : !only && (
-              <button
-                type="button"
-                className="btn small"
-                disabled={busy}
-                onClick={() => act(() => game.chooseAccount(a.id))}
-              >
-                Pay from this
-              </button>
-            )}
+        {a.paying && !a.frozen && !only && (
+          <span className="with-icon gain">
+            <Icon name="check" size={16} />
+            Pays
+          </span>
+        )}
       </div>
     </li>
   );

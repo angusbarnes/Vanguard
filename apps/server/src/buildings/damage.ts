@@ -20,7 +20,7 @@ import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults } from '../bank/accounts';
 import { runInWorld, type Military } from '../battles/military';
 import type { GameContext } from '../context';
-import { payFrom, purseOf } from '../logistics/sources';
+import { payForOrder } from '../logistics/sources';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 import { interruptResearch } from '../research/service';
 import { scheduleEvent } from '../scheduler/events';
@@ -122,9 +122,10 @@ export async function repairBuilding(
     }
 
     const cost = repairCost(ctx.definitions, definition, building.health);
-    const payment = payFrom(
+    const payment = await payForOrder(
       ctx.definitions,
-      await purseOf(ctx.definitions, tx, world.id, playerId, now, cost),
+      tx,
+      { worldId: world.id, playerId, now },
       cost,
       await getSystemAccountId(tx, world.id, 'construction'),
     );

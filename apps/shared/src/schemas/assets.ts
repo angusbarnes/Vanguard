@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { definitionIdSchema } from './definitions';
+import { goodsSourceSchema } from './paying';
 
 /** Asset API contracts (spec 20.4). */
 
@@ -45,6 +46,8 @@ export const playerAssetsResponseSchema = z.object({
   accountId: z.string().uuid(),
   balances: assetBalancesSchema,
   uniqueAssets: z.array(uniqueAssetSchema),
+  /** What the player has chosen to pay orders from. */
+  goodsFrom: goodsSourceSchema,
 });
 
 export const accountResponseSchema = z.object({

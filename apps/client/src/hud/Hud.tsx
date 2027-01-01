@@ -43,15 +43,18 @@ export function Hud({ player }: { player: CurrentPlayer }) {
 function Coins() {
   const { game } = usePlay();
   const { open } = useUi();
+  if (!game.bank) return null;
   const account = payingAccount(game.bank);
-  if (!account) return null;
   const all = allCoins(game.bank);
-  const frozen = account.frozen ? ', which is frozen' : '';
+  const frozen = account?.frozen ? ', which is frozen' : '';
+  const pays = account
+    ? `${account.balance.toLocaleString()} in the account that pays (${accountName(account)})${frozen}`
+    : `${game.coins.toLocaleString()} can be spent`;
   return (
     <button
       type="button"
-      className={account.frozen ? 'hud-chip frozen' : 'hud-chip'}
-      title={`${all.toLocaleString()} coins, of which ${account.balance.toLocaleString()} in the account that pays (${accountName(account)})${frozen}`}
+      className={account?.frozen ? 'hud-chip frozen' : 'hud-chip'}
+      title={`${all.toLocaleString()} coins, of which ${pays}`}
       onClick={() => open('trade', 'bank')}
     >
       <AssetIcon id={COINS} />
@@ -70,7 +73,7 @@ function Pinned() {
   return (
     <div className="hud-goods" aria-label="Pinned goods" role="group">
       {ids.map((id) => {
-        const all = game.purse[id] ?? 0;
+        const all = game.holdings[id] ?? 0;
         const stored = all - (game.balances[id] ?? 0);
         return (
           <button

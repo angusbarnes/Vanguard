@@ -232,6 +232,13 @@
       "when": 1798778718918,
       "tag": "0032_market_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798780876529,
+      "tag": "0033_paying_choices",
+      "breakpoints": true
     }
   ]
 }

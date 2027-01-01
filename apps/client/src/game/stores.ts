@@ -7,11 +7,14 @@ import {
   travelTime,
   warehousesAround,
 } from '@vanguard/game-engine';
-import type {
-  AssetAmounts,
-  AssetBalances,
-  OwnedBuilding,
-  ResearchResponse,
+import {
+  AUTOMATIC,
+  MAIN_INVENTORY,
+  type AssetAmounts,
+  type AssetBalances,
+  type GoodsSource,
+  type OwnedBuilding,
+  type ResearchResponse,
 } from '@vanguard/shared';
 import { auraSiteOf } from './abilities';
 import { buildingName, definitions } from './definitions';
@@ -61,6 +64,13 @@ export function everythingIn(
 ): Record<string, number> {
   return sum([balances, ...warehousesOf(own).map(goodsIn)]);
 }
+
+/** What a store is called when it is chosen to pay. */
+export const sourceOf = (store: Store): GoodsSource => store.id || MAIN_INVENTORY;
+
+/** The store that orders are paid from; none if the game finds them, or it is gone. */
+export const payingStore = (stores: readonly Store[], from: GoodsSource): Store | undefined =>
+  from === AUTOMATIC ? undefined : stores.find((s) => sourceOf(s) === from);
 
 /** What a building can use: the main inventory, and the warehouses around it that supply it. */
 export function suppliesAt(

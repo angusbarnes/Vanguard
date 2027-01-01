@@ -35,7 +35,7 @@ export function GoodsTab() {
   const [search, setSearch] = useState('');
   const stores = storesOf(game.balances, game.ownBuildings);
   const store = stores.find((s) => s.id === storeId);
-  const goods = store?.goods ?? game.purse;
+  const goods = store?.goods ?? game.holdings;
 
   const wanted = search.trim().toLowerCase();
   const raw = new Set(RESOURCE_IDS);
@@ -225,7 +225,7 @@ function ItemDetails({ id, stores }: { id: string; stores: readonly Store[] }) {
         <div>
           <h3>{assetName(id)}</h3>
           <span className="number">
-            {(game.purse[id] ?? 0).toLocaleString()}
+            {(game.holdings[id] ?? 0).toLocaleString()}
             {income !== 0 && <span className="gain"> {formatRate(income)}/h</span>}
           </span>
         </div>

@@ -1,37 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
-import type {
-  AcceptTradeRequest,
-  Army,
-  ArmyStance,
-  BombardmentTarget,
-  AssetBalances,
-  BankResponse,
-  BankTransferRequest,
-  Battle,
-  ClockState,
-  ClockTimeline,
-  CollectResponse,
-  ConstructBuildingRequest,
-  Convoy,
-  CreateArmyRequest,
-  CreateTradeRequest,
-  IntelligenceResponse,
-  JoinBattleRequest,
-  MarketResponse,
-  MarketOrderRequest,
-  MoveArmyRequest,
-  MoveStockRequest,
-  OwnedBuilding,
-  PublicBuilding,
-  RealtimeEvent,
-  ResearchResponse,
-  SendConvoyRequest,
-  SetLogisticsRequest,
-  StartJobRequest,
-  Trade,
-  TransferArmyUnitsRequest,
-  TransferUnitsRequest,
+import {
+  AUTOMATIC,
+  type GoodsSource,
+  type AcceptTradeRequest,
+  type Army,
+  type ArmyStance,
+  type BombardmentTarget,
+  type AssetBalances,
+  type BankResponse,
+  type BankTransferRequest,
+  type Battle,
+  type ClockState,
+  type ClockTimeline,
+  type CollectResponse,
+  type ConstructBuildingRequest,
+  type Convoy,
+  type CreateArmyRequest,
+  type CreateTradeRequest,
+  type IntelligenceResponse,
+  type JoinBattleRequest,
+  type MarketResponse,
+  type MarketOrderRequest,
+  type MoveArmyRequest,
+  type MoveStockRequest,
+  type OwnedBuilding,
+  type PublicBuilding,
+  type RealtimeEvent,
+  type ResearchResponse,
+  type SendConvoyRequest,
+  type SetLogisticsRequest,
+  type StartJobRequest,
+  type Trade,
+  type TransferArmyUnitsRequest,
+  type TransferUnitsRequest,
 } from '@vanguard/shared';
 import * as armyApi from '../api/armies';
 import * as bankApi from '../api/bank';
@@ -44,7 +46,7 @@ import { attackersOf } from '../game/activity';
 import { COINS, spendable } from '../game/bank';
 import { buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
-import { everythingIn } from '../game/stores';
+import { everythingIn, payingStore, storesOf } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
 import { useOwnBuildings, useWorldBuildings } from './ownBuildings';
 import { useRealtime, type ConnectionStatus } from '../sockets/useRealtime';
@@ -70,11 +72,15 @@ export interface GameState {
   balances: AssetBalances;
   /** The player's accounts; null until loaded. */
   bank: BankResponse | null;
-  /** The coins that can be spent: those in the account that pays, unless it is frozen. */
+  /** The coins that can be spent: those in the accounts that pay, unless they are frozen. */
   coins: number;
+  /** All goods, in the main inventory and every warehouse. */
+  holdings: AssetBalances;
+  /** The store that orders take their goods from, or every store. */
+  goodsFrom: GoodsSource;
   /**
-   * The main inventory and all warehouses, and the coins that can be spent: what
-   * construction, repairs and research are paid from.
+   * What construction, repairs and research can be paid with: the goods in the
+   * store that is chosen, or in all of them, and the coins that can be spent.
    */
   purse: AssetBalances;
   /** Every building in the world, as any player sees it. */
@@ -100,7 +106,9 @@ export interface GameState {
   /** Open offers to and from the player and all open listings, then the last closed ones. */
   trades: readonly Trade[];
   /** Everything is paid from this account from now on. */
+  /** Or `AUTOMATIC`. */
   chooseAccount: (accountId: string) => Promise<void>;
+  chooseGoodsSource: (goodsFrom: GoodsSource) => Promise<void>;
   transferMoney: (request: BankTransferRequest) => Promise<void>;
   sendOffer: (request: CreateTradeRequest) => Promise<void>;
   acceptOffer: (tradeId: string, request: AcceptTradeRequest) => Promise<void>;
@@ -216,6 +224,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [realTimeOffset, setRealTimeOffset] = useState(0);
   const [balances, setBalances] = useState<AssetBalances>({});
+  const [goodsFrom, setGoodsFrom] = useState<GoodsSource>(AUTOMATIC);
   const [bank, setBank] = useState<BankResponse | null>(null);
   const { own, refreshOwn, refreshSome } = useOwnBuildings();
   const { worldBuildings, refreshWorld, changeWorld } = useWorldBuildings();
@@ -234,6 +243,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const nextToastId = useRef(0);
   const latestTimeline = useLatest();
   const latestAssets = useLatest();
+  const latestSource = useLatest();
   const latestBank = useLatest();
   const latestResearch = useLatest();
   const latestArmies = useLatest();
@@ -267,6 +277,21 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     () => latestTimeline(fetchTimeline, (t) => setTimeline(toTimeline(t))).catch(console.warn),
     [latestTimeline],
   );
+
+  const refreshAssets = useCallback(async () => {
+    // Newer balances may arrive by event meanwhile, which say nothing about the store.
+    const answer = gameApi.fetchAssets();
+    await Promise.all([
+      latestAssets(
+        () => answer,
+        (a) => setBalances(a.balances),
+      ),
+      latestSource(
+        () => answer,
+        (a) => setGoodsFrom(a.goodsFrom),
+      ),
+    ]).catch(console.warn);
+  }, [latestAssets, latestSource]);
 
   const refreshBank = useCallback(
     () => latestBank(bankApi.fetchBank, setBank).catch(console.warn),
@@ -359,7 +384,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         void refreshTrades();
         void refreshPins();
         void refreshBank();
-        latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
+        void refreshAssets();
         return;
       case 'world.clock.changed':
         setClock(toLocalClock(payload));
@@ -368,6 +393,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'player.assets.changed':
         void latestAssets(async () => payload.balances, setBalances);
+        return;
+      case 'player.store.chosen':
+        void latestSource(async () => payload.goodsFrom, setGoodsFrom);
         return;
       case 'player.bank.changed':
         void refreshBank();
@@ -468,7 +496,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     const reportCollection = ({ collected, balances }: CollectResponse) => {
       setBalances(balances);
       // A building that waited for these goods may have taken some already.
-      latestAssets(gameApi.fetchAssets, (a) => setBalances(a.balances)).catch(console.warn);
+      void refreshAssets();
       notify(
         Object.keys(collected).length > 0
           ? `Collected ${formatAmounts(collected)}.`
@@ -589,6 +617,10 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         const answer = await bankApi.choosePayingAccount(accountId);
         await latestBank(async () => answer, setBank);
       },
+      chooseGoodsSource: async (source: GoodsSource) => {
+        const { goodsFrom: chosen } = await logisticsApi.chooseGoodsSource(source);
+        await latestSource(async () => chosen, setGoodsFrom);
+      },
       transferMoney: async (request: BankTransferRequest) => {
         const answer = await bankApi.transferMoney(request);
         await latestBank(async () => answer, setBank);
@@ -623,15 +655,17 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     refreshConvoys,
     refreshTrades,
     refreshTrophies,
-    latestAssets,
+    refreshAssets,
+    latestSource,
     latestBank,
   ]);
 
   const coins = spendable(bank);
-  const purse = useMemo(
-    () => ({ ...everythingIn(balances, own.buildings), [COINS]: coins }),
-    [balances, own.buildings, coins],
-  );
+  const holdings = useMemo(() => everythingIn(balances, own.buildings), [balances, own.buildings]);
+  const purse = useMemo(() => {
+    const store = payingStore(storesOf(balances, own.buildings), goodsFrom);
+    return { ...(store?.goods ?? holdings), [COINS]: coins };
+  }, [balances, own.buildings, goodsFrom, holdings, coins]);
 
   return {
     connection,
@@ -641,6 +675,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     balances,
     bank,
     coins,
+    holdings,
+    goodsFrom,
     purse,
     worldBuildings,
     ownBuildings: own.buildings,

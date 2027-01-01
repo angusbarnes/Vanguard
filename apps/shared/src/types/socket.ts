@@ -5,6 +5,7 @@ import type { PublicBuilding } from '../schemas/buildings';
 import type { Convoy } from '../schemas/convoys';
 import type { ClockState } from '../schemas/clock';
 import type { MarketListing } from '../schemas/market';
+import type { GoodsSourceChoice } from '../schemas/paying';
 import type { Preferences } from '../schemas/preferences';
 
 /** Payload of the `session.ready` socket event. */
@@ -83,6 +84,8 @@ export interface ServerToClientEvents {
   'player.stocks.changed': (payload: PlayerStocksChangedPayload) => void;
   /** Private: the player's money moved, or they pay from another account now. */
   'player.bank.changed': (payload: Record<string, never>) => void;
+  /** Private: orders take their goods from another store now. */
+  'player.store.chosen': (payload: GoodsSourceChoice) => void;
   /** Private: research started or completed. */
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: an offer to or from the player was made or closed. */

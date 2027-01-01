@@ -41,7 +41,14 @@ import { insertArmyRow } from '../armies/units';
 import { legColumns } from '../armies/records';
 import { createEscrowAccount, findPlayerAccountId, getBalances } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
-import { deposit, holdsMoney, loadVaults, payingVault, payOut, preferring } from '../bank/accounts';
+import {
+  deposit,
+  holdsMoney,
+  loadVaults,
+  payingVaults,
+  payOut,
+  preferring,
+} from '../bank/accounts';
 import { runInWorld, toArmyState, type Military } from '../battles/military';
 import { buildingName } from '../buildings/construction';
 import { settleBuildings } from '../buildings/jobs';
@@ -152,6 +159,8 @@ export async function createTrade(
     const { currency } = ctx.definitions.config.money;
     const usesMoney = !!(offer.goods[currency] ?? wanted.goods[currency]);
     const vaults = await loadVaults(ctx.definitions, tx, world.id, sellerId, now);
+    // If several accounts pay, the coins come back into the one that gave the most.
+    const moneyAccount = offer.goods[currency] ? payingVaults(vaults)[0] : vaults[0];
 
     const escrowAccountId = await createEscrowAccount(tx, world.id);
     const entries: JournalEntry[] = [];
@@ -160,7 +169,7 @@ export async function createTrade(
     for (const [assetId, quantity] of Object.entries(offer.goods)) {
       entries.push(
         ...(assetId === currency
-          ? payOut(ctx.definitions, payingVault(vaults), quantity, escrowAccountId)
+          ? payOut(ctx.definitions, vaults, quantity, escrowAccountId)
           : transferEntries(goodsAccountId, escrowAccountId, { [assetId]: quantity })),
       );
       lines.push({ side: 'offer', assetDefinitionId: assetId, quantity });
@@ -271,7 +280,7 @@ export async function createTrade(
         receiveAtBuildingId,
         goodsFromBuildingId: goodsFrom?.record.id ?? null,
         goodsToBuildingId: goodsTo?.record.id ?? null,
-        moneyAccountId: usesMoney ? (vaults[0]?.accountId ?? null) : null,
+        moneyAccountId: usesMoney ? (moneyAccount?.accountId ?? null) : null,
         createdAt: new Date(now),
         expiresAt: new Date(expiresAt),
       })
@@ -715,7 +724,6 @@ async function exchangeMoney(
   const buyer = await loadVaults(definitions, tx, offer.worldId, buyerId, now);
   const entries: JournalEntry[] = [];
   if (requested > 0) {
-    const from = payingVault(buyer);
     const seller = await loadVaults(definitions, tx, offer.worldId, offer.sellerPlayerId, now);
     if (spreadMoney(requested, seller).left > 0) {
       throw new AppError(
@@ -727,7 +735,7 @@ async function exchangeMoney(
     // Through the escrow, so that the ledger shows both halves of the exchange.
     const accounts = preferring(seller, offer.moneyAccountId);
     entries.push(
-      ...payOut(definitions, from, requested, offer.escrowAccountId),
+      ...payOut(definitions, buyer, requested, offer.escrowAccountId),
       ...deposit(definitions, accounts, requested, offer.escrowAccountId, 'refuse'),
     );
   }

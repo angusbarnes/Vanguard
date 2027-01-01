@@ -24,6 +24,7 @@ import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
 import { ensurePlayerAccount, getBalances, getSystemAccountId } from './accounts';
 import { postTransaction } from './ledger';
+import { getGoodsSource } from './paying';
 
 /** Asset queries and administrative adjustments (spec 20.4, 22.2). */
 
@@ -60,7 +61,12 @@ export async function getPlayerAssets(
       )
       .orderBy(assetInstances.createdAt),
   ]);
-  return { accountId, balances, uniqueAssets };
+  return {
+    accountId,
+    balances,
+    uniqueAssets,
+    goodsFrom: await getGoodsSource(ctx.db, world.id, playerId, accountId),
+  };
 }
 
 /**

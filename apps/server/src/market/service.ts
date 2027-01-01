@@ -16,7 +16,7 @@ import type {
   ResourceDefinition,
 } from '@vanguard/shared';
 import { AppError } from '../api/errors';
-import { deposit, loadVaults, payingVault, payOut } from '../bank/accounts';
+import { deposit, loadVaults, payOut } from '../bank/accounts';
 import {
   ensurePlayerAccount,
   findMarketAccountId,
@@ -136,7 +136,7 @@ export async function placeOrder(
     const payment =
       side === 'sell'
         ? deposit(ctx.definitions, vaults, coins, mintAccountId, 'refuse')
-        : payOut(ctx.definitions, payingVault(vaults), coins, mintAccountId);
+        : payOut(ctx.definitions, vaults, coins, mintAccountId);
     await postTransaction(tx, {
       worldId: world.id,
       type: side === 'sell' ? 'MARKET_SALE' : 'MARKET_PURCHASE',

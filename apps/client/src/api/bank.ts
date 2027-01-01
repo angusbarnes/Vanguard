@@ -11,7 +11,7 @@ import { apiRequest } from './http';
 
 export const fetchBank = () => apiRequest<BankResponse>('GET', '/api/bank');
 
-/** Everything is paid from this account from now on. */
+/** Everything is paid from this account from now on, or from all with `AUTOMATIC`. */
 export const choosePayingAccount = (accountId: string) =>
   apiRequest<BankResponse>('PUT', '/api/bank/paying', { accountId });
 

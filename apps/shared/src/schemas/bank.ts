@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { AUTOMATIC } from './paying';
 
 /**
- * Money and accounts API contracts (spec 9.8, 20.13). Everything that costs
- * money is paid from one account: the one the player chose last.
+ * Money and accounts API contracts (spec 9.8, 20.13). What costs money
+ * is paid from the account the player chose last, or from all of them.
  */
 
 export const bankAccountSchema = z.object({
@@ -20,13 +21,18 @@ export const bankAccountSchema = z.object({
   limit: z.number().int().positive(),
   /** The bank is damaged or under attack: nothing goes in or out. */
   frozen: z.boolean(),
-  /** Whether orders are paid from it, and sales paid into it. */
+  /** Whether orders can be paid from it: only the chosen one, or all of them if `automatic`. */
   paying: z.boolean(),
 });
 
 export const bankResponseSchema = z.object({
-  /** The paying one first, then the player's own, then the banks, the oldest first. */
+  /**
+   * In the order in which they are paid into: the chosen one (unless `automatic`),
+   * then the player's own, then the banks, the oldest first.
+   */
   accounts: z.array(bankAccountSchema),
+  /** Orders are paid from the fullest account, and then from the next. */
+  automatic: z.boolean(),
   tariff: z.object({
     /** What the server takes of everything that a player has, each real day. */
     percent: z.number(),
@@ -35,7 +41,9 @@ export const bankResponseSchema = z.object({
   }),
 });
 
-export const choosePayingAccountRequestSchema = z.object({ accountId: z.string().uuid() });
+export const choosePayingAccountRequestSchema = z.object({
+  accountId: z.union([z.literal(AUTOMATIC), z.string().uuid()]),
+});
 
 export const bankTransferRequestSchema = z.object({
   fromId: z.string().uuid(),

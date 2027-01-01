@@ -11,7 +11,7 @@ import {
   type OwnedBuilding,
   type PublicBuilding,
 } from '@vanguard/shared';
-import { AccountSelect } from '../components/AccountSelect';
+import { PayFrom } from '../components/PayFrom';
 import { AmountList, AssetIcon } from '../components/Assets';
 import { ArmyLink } from '../components/links';
 import { OwnedBy } from '../components/PlayerName';
@@ -200,7 +200,7 @@ function RepairCost({ building }: { building: PublicBuilding }) {
             {formatDuration(minutesToMs(definitions.config.construction.repairMinutes))}
           </span>
         </p>
-        <AccountSelect cost={repairs.cost} />
+        <PayFrom cost={repairs.cost} />
       </>
     )
   );

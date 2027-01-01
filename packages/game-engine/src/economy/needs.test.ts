@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { amountMeeting, assetsMeeting, drawFrom, needName, timesAffordable } from './needs';
+import {
+  amountMeeting,
+  assetsMeeting,
+  drawFrom,
+  fullestFirst,
+  needName,
+  timesAffordable,
+} from './needs';
 
 const registry = loadDefaultDefinitions();
 
@@ -22,6 +29,21 @@ describe('needs that several goods can meet', () => {
     ]);
     expect(Object.fromEntries(taken)).toEqual({ near: { corn: 3, wheat: 2 }, far: { wheat: 5 } });
     expect(missing).toEqual({});
+  });
+
+  it('can start with the source that holds the most, and spill over into the next', () => {
+    const sources = fullestFirst([
+      { accountId: 'small', holds: { iron: 50 } },
+      { accountId: 'large', holds: { iron: 10, wood: 900 } },
+      { accountId: 'as small', holds: { wood: 50 } },
+    ]);
+    expect(sources.map((s) => s.accountId)).toEqual(['large', 'small', 'as small']);
+    const { taken } = drawFrom(registry, { iron: 30, wood: 920 }, sources);
+    expect(Object.fromEntries(taken)).toEqual({
+      large: { iron: 10, wood: 900 },
+      small: { iron: 20 },
+      'as small': { wood: 20 },
+    });
   });
 
   it('keeps for a particular need what a tag could also have taken', () => {

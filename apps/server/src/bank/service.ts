@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import { assetAccounts, bankAccounts, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   collectMoney,
@@ -7,10 +7,11 @@ import {
   tariffOn,
   transferEntries,
 } from '@vanguard/game-engine';
-import type { BankResponse, BankTransferRequest } from '@vanguard/shared';
+import { AUTOMATIC, type BankResponse, type BankTransferRequest } from '@vanguard/shared';
 import { AppError } from '../api/errors';
 import { ensurePlayerAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { loadPayingChoice, savePayingChoice } from '../assets/paying';
 import { runInWorld } from '../battles/military';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
@@ -30,8 +31,9 @@ export async function getBank(
   const now = await getGameTime(ctx, ctx.db, world.id);
   const vaults = await loadVaults(ctx.definitions, ctx.db, world.id, playerId, now);
   const { serverTariffPercent } = await getWorldSettings(ctx.db, ctx.definitions, world.id);
+  const { anyAccount } = await loadPayingChoice(ctx.db, world.id, playerId);
   return {
-    accounts: vaults.map(({ accountId, building, balance, limit, frozen }, i) => ({
+    accounts: vaults.map(({ accountId, building, balance, limit, frozen, pays }) => ({
       id: accountId,
       building: building && {
         id: building.id,
@@ -42,8 +44,9 @@ export async function getBank(
       balance,
       limit,
       frozen,
-      paying: i === 0,
+      paying: pays,
     })),
+    automatic: anyAccount,
     tariff: {
       percent: serverTariffPercent,
       nextAt: new Date(nextOccurrence(ctx.wallClock.now().getTime(), DAY_MS)).toISOString(),
@@ -53,7 +56,10 @@ export async function getBank(
 
 const notFound = () => new AppError(404, 'ACCOUNT_NOT_FOUND', 'You have no such account.');
 
-/** From now on, orders are paid from this account, and sales into it. */
+/**
+ * From now on, orders are paid from this account, and sales into it. Or, with
+ * `AUTOMATIC`, orders are paid from the fullest account and then from the next.
+ */
 export async function choosePayingAccount(
   ctx: GameContext,
   world: WorldRow,
@@ -61,21 +67,22 @@ export async function choosePayingAccount(
   accountId: string,
 ): Promise<BankResponse> {
   await runInWorld(ctx, world.id, async (tx, now) => {
-    const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
-    if (!vaults.some((v) => v.accountId === accountId)) throw notFound();
-    // Always later than the choice before, however fast the two were.
-    const [last] = await tx
-      .select({ at: bankAccounts.chosenAt })
-      .from(bankAccounts)
-      .where(
-        and(eq(bankAccounts.playerId, playerId), eq(bankAccounts.accountId, vaults[0]!.accountId)),
-      )
-      .orderBy(desc(bankAccounts.chosenAt));
-    const chosenAt = Math.max(ctx.wallClock.now().getTime(), (last?.at?.getTime() ?? 0) + 1);
-    await tx
-      .update(bankAccounts)
-      .set({ chosenAt: new Date(chosenAt) })
-      .where(eq(bankAccounts.accountId, accountId));
+    const anyAccount = accountId === AUTOMATIC;
+    if (!anyAccount) {
+      const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
+      if (!vaults.some((v) => v.accountId === accountId)) throw notFound();
+      // Always later than the choice before, however fast the two were.
+      const [last] = await tx
+        .select({ at: max(bankAccounts.chosenAt) })
+        .from(bankAccounts)
+        .where(and(eq(bankAccounts.worldId, world.id), eq(bankAccounts.playerId, playerId)));
+      const chosenAt = Math.max(ctx.wallClock.now().getTime(), (last?.at?.getTime() ?? 0) + 1);
+      await tx
+        .update(bankAccounts)
+        .set({ chosenAt: new Date(chosenAt) })
+        .where(eq(bankAccounts.accountId, accountId));
+    }
+    await savePayingChoice(tx, world.id, playerId, { anyAccount });
     await publishToPlayer(tx, playerId, 'player.bank.changed', {});
   });
   return getBank(ctx, world, playerId);

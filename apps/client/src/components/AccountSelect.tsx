@@ -1,10 +1,11 @@
+import { AUTOMATIC } from '@vanguard/shared';
 import { accountName, COINS, payingAccount } from '../game/bank';
 import { useAct, usePlay } from '../state/play';
 
 /**
- * Chooses the account that everything is paid from. The server remembers it, so
- * the choice holds everywhere. Says nothing to a player with one account, nor
- * beside a cost without coins.
+ * Chooses the account that everything is paid from, or leaves it to the game.
+ * The server remembers it, so the choice holds everywhere. Says nothing to a
+ * player with one account, nor beside a cost without coins.
  */
 export function AccountSelect({
   income = false,
@@ -18,17 +19,22 @@ export function AccountSelect({
 }) {
   const { game } = usePlay();
   const { busy, act } = useAct();
-  const accounts = game.bank?.accounts ?? [];
-  const paying = payingAccount(game.bank);
-  if ((cost && !cost[COINS]) || !paying || (accounts.length < 2 && !paying.frozen)) return null;
+  const { bank } = game;
+  if (!bank || bank.accounts.length < 2 || (cost && !cost[COINS])) return null;
+  const { accounts } = bank;
+  const paying = payingAccount(bank);
+  const free = accounts.filter((a) => !a.frozen).reduce((sum, a) => sum + a.balance, 0);
   return (
     <label className="field">
       {label}
       <select
-        value={paying.id}
+        value={paying?.id ?? AUTOMATIC}
         disabled={busy}
         onChange={(e) => act(() => game.chooseAccount(e.target.value))}
       >
+        <option value={AUTOMATIC}>
+          {income ? 'Automatic: own account first' : `Automatic: ${free.toLocaleString()}`}
+        </option>
         {accounts.map((a) => (
           <option key={a.id} value={a.id}>
             {accountName(a)}: {a.balance.toLocaleString()}
@@ -36,7 +42,7 @@ export function AccountSelect({
           </option>
         ))}
       </select>
-      {paying.frozen && (
+      {paying?.frozen && (
         <span className="warn">
           {income
             ? 'Frozen: coins go into another account.'

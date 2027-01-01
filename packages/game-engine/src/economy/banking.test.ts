@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { collectMoney, raidedMoney, spreadMoney, tariffOn, type Vault } from './banking';
+import {
+  collectMoney,
+  fullestVaults,
+  raidedMoney,
+  spreadMoney,
+  tariffOn,
+  type Vault,
+} from './banking';
 
 const vault = (accountId: string, balance: number, limit = 100, frozen = false): Vault => ({
   accountId,
@@ -33,6 +40,18 @@ describe('money in accounts', () => {
       ['c', 10],
     ]);
     expect(tariffOn([vault('a', 9)], 10)).toBe(0);
+  });
+
+  it('pays from the fullest account that is not frozen, and then from the next', () => {
+    const vaults = [vault('a', 30), vault('b', 90, 100, true), vault('c', 40), vault('d', 30)];
+    const payers = fullestVaults(vaults);
+    expect(payers.map((v) => v.accountId)).toEqual(['c', 'a', 'd']);
+    expect([...collectMoney(25, payers)]).toEqual([['c', 25]]);
+    expect([...collectMoney(75, payers)]).toEqual([
+      ['c', 40],
+      ['a', 30],
+      ['d', 5],
+    ]);
   });
 
   it('yields the same part of a bank in one hit or in many', () => {

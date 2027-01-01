@@ -199,7 +199,7 @@ function IncomingOffer({ trade, canTrade }: { trade: Trade; canTrade: boolean })
   const problem = !canTrade
     ? 'You need a trading post that works.'
     : asked.coins > game.coins
-      ? 'There are not enough coins in the account that pays.'
+      ? 'There are not enough coins where you pay from.'
       : Object.entries(asked.goods).some(([id, n]) => (from.goods[id] ?? 0) < n)
         ? `There is not enough for this in the ${from.name}.`
         : missingUnits(wanted, sources)

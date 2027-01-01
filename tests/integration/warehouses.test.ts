@@ -280,20 +280,9 @@ describe('supplying', () => {
   });
 });
 
-it('pays for buildings from warehouses once the main inventory is empty', async () => {
-  const id = await store();
-  const { wood } = await alice.balances();
-  await post(id, 'stock', { direction: 'in', goods: { wood: wood! - 10 } });
-  await place('outpost', 12, 3); // 80 wood
-  expect((await alice.balances()).wood ?? 0).toBe(0);
-  expect((await contents(id)).wood).toBe(wood! - 80);
-});
-
-it('gives trophies back to their owner when it is destroyed', async () => {
+async function destroy(id: string) {
   const { destroyBuilding } = await import('../../apps/server/src/buildings/destruction');
   const { loadBuildings } = await import('../../apps/server/src/buildings/records');
-  const id = await store();
-  const [banner] = await fill(id, { iron: 100 }, 1);
   const { accountId } = await alice.assets();
   await t.ctx.db.transaction(async (tx) => {
     const [record] = await loadBuildings(tx, eq(buildings.id, id), { lock: true });
@@ -306,6 +295,57 @@ it('gives trophies back to their owner when it is destroyed', async () => {
       description: 'test',
     });
   });
+}
+
+describe('what orders are paid from', () => {
+  const source = (goodsFrom: string) => alice.request('PUT', '/api/stores/paying', { goodsFrom });
+  const wood = async (id: string) => (await contents(id)).wood ?? 0;
+
+  it('is the fullest store and then the next, unless the player chooses one', async () => {
+    const id = await store();
+    const far = await place('warehouse', 12, 12);
+    t.clock.advanceHours(2);
+    const cost = t.ctx.definitions.buildings.get('outpost')!.construction.cost.wood!;
+    // The oldest has all it takes, but the other one holds more things.
+    await fill(id, { wood: 1000, iron: 1000 });
+    await fill(far, { wood: cost - 10, iron: 50_000 });
+    const main = (await alice.balances()).wood!;
+    expect((await alice.assets()).goodsFrom).toBe('automatic');
+    await place('outpost', 12, 3);
+    expect(await wood(far)).toBe(0);
+    expect((await alice.balances()).wood).toBe(main - 10); // The next fullest.
+    expect(await wood(id)).toBe(1000);
+
+    expect((await source(id)).json()).toEqual({ goodsFrom: id });
+    expect((await alice.assets()).goodsFrom).toBe(id);
+    await place('outpost', 15, 3);
+    expect(await wood(id)).toBe(1000 - cost);
+
+    // Nothing but the chosen one pays, whatever there is elsewhere.
+    await source(far);
+    const refused = await alice.build({ buildingType: 'outpost', x: 18, y: 3 });
+    expect(error(refused)).toBe('INSUFFICIENT_ASSETS');
+    await source('main');
+    await place('outpost', 18, 3);
+    expect((await alice.balances()).wood).toBe(main - 10 - cost);
+  });
+
+  it('is any store again when the chosen one is lost', async () => {
+    const id = await store();
+    expect(error(await source(alice.id))).toBe('STORE_NOT_FOUND');
+    expect((await source('nowhere')).statusCode).toBe(400);
+    await source(id);
+    await destroy(id);
+    expect((await alice.assets()).goodsFrom).toBe('automatic');
+    await place('outpost', 12, 3);
+  });
+});
+
+it('gives trophies back to their owner when it is destroyed', async () => {
+  const id = await store();
+  const [banner] = await fill(id, { iron: 100 }, 1);
+  const { accountId } = await alice.assets();
+  await destroy(id);
   const [instance] = await t.ctx.db
     .select()
     .from(assetInstances)

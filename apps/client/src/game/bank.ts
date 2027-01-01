@@ -10,14 +10,15 @@ export const COINS = definitions.config.money.currency;
 export const accountName = ({ building }: BankAccount): string =>
   building ? placeName({ ...building, buildingType: 'bank' }) : 'Own account';
 
+/** The one account that pays; none if the game finds them by itself. */
 export const payingAccount = (bank: BankResponse | null): BankAccount | undefined =>
-  bank?.accounts.find((a) => a.paying);
+  bank?.automatic ? undefined : bank?.accounts.find((a) => a.paying);
 
-/** What can be spent now: everything is paid from one account, which may be frozen. */
-export function spendable(bank: BankResponse | null): number {
-  const account = payingAccount(bank);
-  return account && !account.frozen ? account.balance : 0;
-}
+/** What can be spent now: what is in the accounts that pay, as far as they are not frozen. */
+export const spendable = (bank: BankResponse | null): number =>
+  (bank?.accounts ?? [])
+    .filter((a) => a.paying && !a.frozen)
+    .reduce((sum, a) => sum + a.balance, 0);
 
 export const allCoins = (bank: BankResponse | null): number =>
   (bank?.accounts ?? []).reduce((sum, a) => sum + a.balance, 0);

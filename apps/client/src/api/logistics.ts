@@ -2,6 +2,8 @@ import type {
   BuildingCommandResponse,
   ConvoyListResponse,
   ConvoyResponse,
+  GoodsSource,
+  GoodsSourceChoice,
   IntelligenceResponse,
   MarketHistoryResponse,
   MarketOrderRequest,
@@ -25,6 +27,10 @@ export const setLogistics = (warehouseId: string, settings: SetLogisticsRequest)
 /** Between a warehouse and the main inventory, at once. */
 export const moveStock = (warehouseId: string, request: MoveStockRequest) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${warehouseId}/stock`, request);
+
+/** Orders take their goods from here from now on. */
+export const chooseGoodsSource = (goodsFrom: GoodsSource) =>
+  apiRequest<GoodsSourceChoice>('PUT', '/api/stores/paying', { goodsFrom });
 
 export const fetchConvoys = () => apiRequest<ConvoyListResponse>('GET', '/api/convoys');
 

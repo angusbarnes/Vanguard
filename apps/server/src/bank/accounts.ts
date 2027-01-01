@@ -10,7 +10,9 @@ import {
   type Transaction,
 } from '@vanguard/db';
 import {
+  collectMoney,
   distanceBetween,
+  fullestVaults,
   positionAt,
   raidedMoney,
   spreadMoney,
@@ -24,6 +26,7 @@ import { AppError } from '../api/errors';
 import { legOf } from '../armies/records';
 import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
+import { loadPayingChoice } from '../assets/paying';
 import { byAge, loadBuildings, statusAt, type BuildingRecord } from '../buildings/records';
 import type { GameContext } from '../context';
 import { publishToPlayer } from '../realtime/publish';
@@ -37,6 +40,8 @@ import { publishToPlayer } from '../realtime/publish';
 export interface PlayerVault extends Vault {
   /** The bank it is in; null for the player's own account. */
   building: BuildingRecord | null;
+  /** Whether orders can be paid from it: only the chosen one, or all of them. */
+  pays: boolean;
 }
 
 /** Which of these buildings have an army next to them that is ordered to attack them. */
@@ -77,8 +82,10 @@ async function underAttack(
 }
 
 /**
- * The accounts of a player that can be used: the one they pay from first, then
- * their own, then those in finished banks, the oldest first.
+ * The accounts of a player that can be used, in the order in which they are paid
+ * into: the one they have chosen first, then their own, then those in finished
+ * banks, the oldest first. With automatic payment none is chosen, so that coins
+ * go first where nobody can raid them.
  */
 export async function loadVaults(
   registry: DefinitionRegistry,
@@ -88,6 +95,7 @@ export async function loadVaults(
   /** Game time, ms. */
   now: number,
 ): Promise<PlayerVault[]> {
+  const { anyAccount } = await loadPayingChoice(db, worldId, playerId);
   const rows = await db
     .select()
     .from(bankAccounts)
@@ -110,7 +118,7 @@ export async function loadVaults(
     db,
     rows.map((r) => r.accountId),
   );
-  const vaults = rows.flatMap((row): (PlayerVault & { row: BankAccountRow })[] => {
+  const vaults = rows.flatMap((row): (Omit<PlayerVault, 'pays'> & { row: BankAccountRow })[] => {
     const building = row.bankBuildingId ? banks.get(row.bankBuildingId) : null;
     if (building === undefined) return [];
     const limit = building
@@ -129,44 +137,51 @@ export async function loadVaults(
     ];
   });
   const chosen = (v: { row: BankAccountRow }) => v.row.chosenAt?.getTime() ?? 0;
-  const usual = (a: PlayerVault, b: PlayerVault) =>
+  const usual = (a: Pick<PlayerVault, 'building'>, b: Pick<PlayerVault, 'building'>) =>
     a.building && b.building
       ? byAge(a.building, b.building)
       : Number(a.building !== null) - Number(b.building !== null);
   vaults.sort(usual);
-  const latest = vaults.reduce((a, b) => (chosen(b) > chosen(a) ? b : a), vaults[0]!);
-  return [latest, ...vaults.filter((v) => v !== latest)]
+  const first = anyAccount
+    ? vaults[0]
+    : vaults.reduce((a, b) => (chosen(b) > chosen(a) ? b : a), vaults[0]!);
+  return [first, ...vaults.filter((v) => v !== first)]
     .filter((v) => v !== undefined)
-    .map(({ row: _row, ...vault }) => vault);
+    .map(({ row: _row, ...vault }, i) => ({ ...vault, pays: anyAccount || i === 0 }));
 }
 
-/** The account that orders are paid from. Refuses one that is frozen. */
-export function payingVault(vaults: readonly PlayerVault[]): PlayerVault {
-  const [vault] = vaults;
-  if (!vault) throw new Error('A player without an account for money');
-  if (vault.frozen) throw accountFrozen();
-  return vault;
+/**
+ * The accounts that orders are paid from, in the order in which they are used
+ * up. Refuses to pay from a chosen one that is frozen.
+ */
+export function payingVaults(vaults: readonly PlayerVault[]): PlayerVault[] {
+  const payers = fullestVaults(vaults.filter((v) => v.pays));
+  if (payers.length === 0) throw accountFrozen();
+  return payers;
 }
 
-/** Ledger entries that pay out of one account. Brings its balance up to date, like `deposit`. */
+/** Ledger entries that pay for an order. Brings the balances up to date, like `deposit`. */
 export function payOut(
   registry: DefinitionRegistry,
-  vault: PlayerVault,
+  vaults: readonly PlayerVault[],
   amount: number,
   toAccountId: string,
 ): JournalEntry[] {
-  if (amount > vault.balance) {
-    throw new AppError(
-      409,
-      'INSUFFICIENT_ASSETS',
-      'Not enough coins in the account that you pay from.',
-    );
-  }
-  vault.balance -= amount;
-  return transferEntries(vault.accountId, toAccountId, {
-    [registry.config.money.currency]: amount,
+  const payers = payingVaults(vaults);
+  const taken = collectMoney(amount, payers);
+  if ([...taken.values()].reduce((sum, n) => sum + n, 0) < amount) throw notEnoughCoins();
+  return payers.flatMap((vault) => {
+    const n = taken.get(vault.accountId) ?? 0;
+    if (n === 0) return [];
+    vault.balance -= n;
+    return transferEntries(vault.accountId, toAccountId, {
+      [registry.config.money.currency]: n,
+    });
   });
 }
+
+export const notEnoughCoins = () =>
+  new AppError(409, 'INSUFFICIENT_ASSETS', 'Not enough coins where you pay from.');
 
 export const accountFrozen = () =>
   new AppError(

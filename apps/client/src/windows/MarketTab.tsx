@@ -78,7 +78,7 @@ export function MarketTab() {
                     {resourceName(l.assetId)}
                   </button>
                 </td>
-                <td className="numeric held">{(game.purse[l.assetId] ?? 0).toLocaleString()}</td>
+                <td className="numeric held">{(game.holdings[l.assetId] ?? 0).toLocaleString()}</td>
                 <td className="numeric">{formatPrice(l.sellPrice)}</td>
                 <td className="numeric">{l.buyPrice === null ? '–' : formatPrice(l.buyPrice)}</td>
                 <td className="numeric">
@@ -130,7 +130,7 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
           ? 'The market has none.'
           : 'This store is full.'
       : side === 'buy' && total > game.coins
-        ? 'There are not enough coins in the account that pays.'
+        ? 'There are not enough coins where you pay from.'
         : side === 'sell' && quantity > 0 && total === 0
           ? 'So little is not worth a single coin.'
           : null;

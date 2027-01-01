@@ -28,6 +28,15 @@ export interface Source {
   holds: Readonly<Record<string, number>>;
 }
 
+/**
+ * Puts the source that holds the most things first, whatever they are. Equal
+ * ones stay in the order given.
+ */
+export function fullestFirst(sources: readonly Source[]): Source[] {
+  const total = (s: Source) => Object.values(s.holds).reduce((sum, n) => sum + n, 0);
+  return [...sources].sort((a, b) => total(b) - total(a));
+}
+
 export interface Draw {
   /** What to take from each account; accounts that give nothing are left out. */
   taken: Map<string, AssetAmounts>;

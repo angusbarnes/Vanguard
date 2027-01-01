@@ -2,7 +2,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildings, players } from '@vanguard/db';
 import { transferEntries } from '@vanguard/game-engine';
-import type { Army, BankAccount, CreateTradeRequest, EconomyResponse } from '@vanguard/shared';
+import {
+  AUTOMATIC,
+  type Army,
+  type BankAccount,
+  type CreateTradeRequest,
+  type EconomyResponse,
+} from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
@@ -72,7 +78,7 @@ const inBank = async (player: TestPlayer, id: string): Promise<BankAccount> =>
   (await player.bank()).accounts.find((a) => a.building?.id === id)!;
 const move = (player: TestPlayer, fromId: string, toId: string, amount: number) =>
   player.request('POST', '/api/bank/transfers', { fromId, toId, amount });
-const choose = (player: TestPlayer, accountId: string) =>
+const choose = (player: TestPlayer, accountId: string | typeof AUTOMATIC) =>
   player.request('PUT', '/api/bank/paying', { accountId });
 const settings = (changes: object) =>
   bob.request('PUT', '/api/admin/settings', { changes, reason: 'a test' });
@@ -169,6 +175,78 @@ describe('accounts', () => {
     await move(bob, mine.id, id, mine.balance - 5);
     const costly = await trade(buy);
     expect(code(costly)).toBe('INSUFFICIENT_ASSETS');
+  });
+
+  it('pays from the fullest account and then the next, if the player leaves it to the game', async () => {
+    const sale = { side: 'sell', assetId: 'iron', quantity: 100 };
+    await bob.request('POST', '/api/market/orders', sale); // So that there is some to buy.
+    await move(bob, (await own(bob)).id, (await inBank(bob, bank)).id, (await own(bob)).balance);
+    await fillBank(10_000);
+    await give(bob, { coins: 200 });
+    const mine = await own(bob);
+    const vault = await inBank(bob, bank);
+    await choose(bob, vault.id);
+    const automatic = (await choose(bob, AUTOMATIC)).json();
+    expect(automatic).toMatchObject({
+      automatic: true,
+      accounts: [
+        { id: mine.id, paying: true },
+        { id: vault.id, paying: true },
+      ],
+    });
+    const buy = (quantity: number) =>
+      bob.request('POST', '/api/market/orders', { side: 'buy', assetId: 'iron', quantity });
+    const paid = (await buy(10)).json().coins as number;
+    expect((await inBank(bob, bank)).balance).toBe(vault.balance - paid);
+    expect((await own(bob)).balance).toBe(200);
+
+    // More than the bank holds: the own account pays the rest.
+    const before = await bob.coins();
+    const held = (await inBank(bob, bank)).balance;
+    const offer = { offer: { goods: { coins: held + 90 } }, request: { goods: { iron: 1 } } };
+    await place(bob, 'trading_post', 22, 10);
+    t.clock.advanceHours(3);
+    await work();
+    const { id } = (await bob.request('POST', '/api/trades', offer)).json().trade;
+    expect((await inBank(bob, bank)).balance).toBe(0);
+    expect((await own(bob)).balance).toBe(110);
+    // All of it comes back into the one that gave the most.
+    expect((await bob.request('POST', `/api/trades/${id}/cancel`)).statusCode).toBe(200);
+    expect((await inBank(bob, bank)).balance).toBe(held + 90);
+    expect(await bob.coins()).toBe(before);
+
+    const tooMuch = { ...offer, offer: { goods: { coins: before + 1 } } };
+    expect(code(await bob.request('POST', '/api/trades', tooMuch))).toBe('INSUFFICIENT_ASSETS');
+
+    // A choice of one account ends it.
+    expect((await choose(bob, vault.id)).json()).toMatchObject({
+      automatic: false,
+      accounts: [
+        { id: vault.id, paying: true },
+        { id: mine.id, paying: false },
+      ],
+    });
+  });
+
+  it('goes round a frozen bank when it pays from any account', async () => {
+    await place(bob, 'trading_post', 22, 10);
+    t.clock.advanceHours(3);
+    await work();
+    await fillBank(10_000);
+    await give(bob, { coins: 5000 });
+    await t.ctx.db.update(buildings).set({ damagedAt: new Date() }).where(eq(buildings.id, bank));
+    const offer = (coins: number) =>
+      bob.request('POST', '/api/trades', {
+        offer: { goods: { coins } },
+        request: { goods: { iron: 1 } },
+      });
+    await choose(bob, (await inBank(bob, bank)).id);
+    expect(code(await offer(600))).toBe('ACCOUNT_FROZEN');
+    await choose(bob, AUTOMATIC);
+    expect(code(await offer(5001))).toBe('INSUFFICIENT_ASSETS');
+    expect((await offer(600)).statusCode).toBe(200);
+    expect((await own(bob)).balance).toBe(4400);
+    expect((await inBank(bob, bank)).balance).toBe(10_000);
   });
 
   it('refuses a sale when every account is full', async () => {
