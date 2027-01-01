@@ -190,13 +190,13 @@ The database still **stores** the simulation's state. It just stops being where 
 | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Player characters, bank tariffs, server tariff, trade offer expiry, market price updates, time away from the game | Production, construction, research, armies, convoys, battles, NPC units |
 
-Trade expiry (`trade/service.ts`) and the offline collection limit (`realtime/presence.ts`) use game time today. "Time away" and "market price updates" are Claude's additions to the owner's list.
+Trade expiry and the offline collection limit follow real time since stage 0 (spec 5.6). "Time away" and "market price updates" are Claude's additions to the owner's list.
 
 ### 6.3 Order of stages
 
 | Stage | Content                                 | Size | Needs | Status      |
 | ----- | --------------------------------------- | ---- | ----- | ----------- |
-| 0     | Groundwork                              | S    |       | Not started |
+| 0     | Groundwork                              | S    |       | Done 2027-01-01 |
 | 1     | Map chunks and level of detail          | M    |       | Not started |
 | 2     | Money and banks                         | L    | 0     | Not started |
 | 3     | Market                                  | M    | 2     | Not started |
@@ -224,6 +224,8 @@ Trade expiry (`trade/service.ts`) and the offline collection limit (`realtime/pr
 Paths are under `apps/server/src/` unless they start with another folder. A stage is done when its "done when" holds, typecheck, lint and tests pass, and the spec describes what was built.
 
 #### Stage 0: groundwork
+
+**Done 2027-01-01.** As built: spec 5.6, 18.4, 18.9, 19.3 and 22.5. Price factors are left to stage 3.
 
 **Why:** small fixes that later stages depend on, and that stop the worst clutter now.
 
@@ -369,11 +371,11 @@ Any time after stage 2, best after raids have been played. Owners open a bank to
 
 ### 6.5 Questions to settle
 
-The owner has not answered these. Each has a proposed answer: confirm it when planning the stage.
+Unless marked answered, the owner has not answered these. Each has a proposed answer: confirm it when planning the stage.
 
 | Stage | Question                                                                                     | Proposed                                                   |
 | ----- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Yes. Only characters are exempt                            |
+| 0     | Are armies and convoys "NPC units" that follow simulation speed?                             | Answered: yes (2027-01-01)                                 |
 | 2     | Is the server tariff a charge on balances, or a tax on transactions?                         | A charge on balances                                       |
 | 2     | Are raided coins credited at once, or carried home by the army where they can be taken back? | At once, first                                             |
 | 2     | How much does a raid take? What if the attacker's account is full?                           | A share per strike; what does not fit stays                |

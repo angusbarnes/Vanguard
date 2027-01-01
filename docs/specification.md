@@ -434,7 +434,7 @@ The server remains authoritative.
 - **One clock row per world** (`game_clocks`), holding the anchors from 5.1. The formula is a pure engine function (`gameTimeAt`). The row is read inside each command's own transaction and never cached, so the API and the worker always agree.
 - **Changing speed or pausing re-anchors the clock first.** Game time therefore never jumps, and never runs backwards.
 - **Game time starts equal to real time** when a world is created. At 1× without pauses it stays equal to it. After a speed-up it runs ahead permanently; there is no way to rewind.
-- **Which timestamps are which.** `created_at`, `updated_at`, `processed_at` and `retry_at` are real time, for auditing. Every other timestamp on a game table is game time.
+- **Which timestamps are which.** `created_at`, `updated_at`, `processed_at` and `retry_at` are real time, for auditing. So do the timers that follow real time (5.6). Every other timestamp on a game table is game time.
 - **Speed limits:** 0.01× to 3600× (one game hour per real second). `INITIAL_GAME_SPEED` sets the speed of a newly created world.
 - **Client synchronisation:** the clock state arrives with `session.ready` on every connection and with `world.clock.changed`. The client anchors it to `performance.now()`, a monotonic timer, so a wrong or changing computer clock has no effect.
 
@@ -448,6 +448,19 @@ Rules and stored timestamps use game time, as before. Only the display changed:
 - **The alternative was a second, real timestamp on every event.** That would need a column in each table, and it would be wrong when the worker was late: what is due at 14:00 happened at 14:00, whenever it was processed.
 - Clients load the points from `GET /api/world/timeline` when they connect and whenever the clock changes.
 - **Worlds from before migration `0015`** get their points from the ledger, which recorded both times whenever a player gave a command. Their older dates are accurate to a few minutes, except where nobody played while the speed was changed.
+
+## 5.6 Two clocks (transition plan stage 0, 2027-01-01)
+
+Every timer follows one of two clocks, chosen on purpose.
+
+| Follows game time | Follows real time |
+|---|---|
+| Production, construction, repairs, research, armies, convoys, battles, people and income | Trade offer expiry, and how long a player has been away (8.3) |
+
+- **Game time** is the world's own: it follows the speed setting and stops while the game is paused.
+- **Real time** does neither. It is for agreements between players and for the players themselves, who do not live any faster because the world does. Bank tariffs, the server tariff, market price updates and player characters are to follow it as well (transition plan).
+- **In the code,** a scheduled event is due at `{ gameTime }` or at `{ realTime }` (18.9), so a new timer cannot be written without choosing.
+- **A real-time event takes its place among the game events** by the game time of its moment (`gameTimeAtReal`, from the stored timeline of 5.5). Its handler works at that game time, so it makes no difference how late the worker is. A real moment during a pause has the game time at which the world stands.
 
 # 6. World map and geography
 
@@ -788,7 +801,7 @@ A definition consists of `placement` (terrain, deposit rule), `construction` (co
 
 **Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. It is paid like everything else, from the main inventory and then the warehouses (8.8), and repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
 
-**Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. Later ones cost the normal price and time.
+**Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. What a player has had free is counted in `building_foundings` (18.4), not read from the ledger. Later ones cost the normal price and time.
 
 **A lost capital is replaced (Milestone 7).** A player whose last capital was destroyed founds the next one free as well (`freeAfterLoss`). Without a capital there is no income (8.6), so there would be no way back, and the MVP has no player elimination (2.2). Each capital lost earns at most one, and only while the player has no other. It is judged by destroyed buildings, so a capital that is sold (Milestone 8) does not count.
 
@@ -1085,8 +1098,8 @@ The worker should check eligible buildings periodically.
 - It is one repeating scheduled event per world (19.2), so it follows game speed and pausing.
 - Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
 - Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
-- **It stops 12 game hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31). A last collection takes place exactly then, by the event `OFFLINE_COLLECTION`. After that buildings fill up, so a player who is away finds at most 24 hours of goods: 12 collected and 12 in store. It resumes with the first hourly run after they return.
-- **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the game time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
+- **It stops 12 real hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31, on the real clock since 2027-01-01, 5.6). A last collection takes place exactly then, by the event `OFFLINE_COLLECTION`. After that buildings fill up; at speed 1 a player who is away therefore finds at most 24 hours of goods, 12 collected and 12 in store. It resumes with the first hourly run after they return. In a fast world the 12 real hours cover many more game hours of collecting (720 at speed 60).
+- **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the real time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
 - **Income (8.6) is not affected,** because it is not collected from anywhere.
 - **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
@@ -1491,12 +1504,12 @@ When an offer expires or is cancelled, the escrowed assets are returned.
 
 **Implementation (Milestone 8).** `apps/server/src/trade/`; the rules are in `packages/game-engine/src/trade/rules.ts`. The decisions are D6 to D9 of the [Milestone 8 plan](milestone-8-plan.md).
 
-- **An offer goes to one named player**, who can accept or decline it, or to everyone (since the logistics overhaul). An open listing is visible to every player, and the first to accept has it. The seller can cancel it. It lasts 24 game hours unless the seller chooses otherwise, at most 168, and a seller can have 20 open at once (`GAME_CONFIG.trade`).
+- **An offer goes to one named player**, who can accept or decline it, or to everyone (since the logistics overhaul). An open listing is visible to every player, and the first to accept has it. The seller can cancel it. It lasts 24 real hours unless the seller chooses otherwise, at most 168 (5.6: speed and pause do not move it), and a seller can have 20 open at once (`GAME_CONFIG.trade`).
 - **What can be offered:** goods and trophies from one store, the main inventory or a warehouse, units from own finished buildings, and buildings. **What can be asked for:** goods, units by type, and buildings. Trophies cannot be asked for, because nobody can see who holds which. Offering without asking is allowed: it is a gift.
 - **Each offer has its own escrow account**, an ordinary asset account. Offered goods, units, buildings and trophies move into it when the offer is made (`TRADE_OFFER`), so nothing can be promised twice. There is no escrow table.
 - **A building in escrow keeps working for the seller** until the offer is accepted. What it holds at that moment goes with it; the offer promises nothing about its contents.
 - **Accepting is one database transaction** under the world lock, with one ledger transaction (`TRADE_ACCEPT`) that moves both sides. The buyer chooses which of their buildings the units come from. The buyer's side never enters escrow, since it does not wait for anything.
-- **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
+- **States:** `open`, then `accepted`, `declined`, `cancelled`, `expired` or `void`. All but `accepted` return the escrow to where it came from (`TRADE_RETURN`). Expiry is a real-time `TRADE_EXPIRY` event; an offer past its time cannot be accepted even if the worker is late.
 - **Offers are never deleted.** The closed ones are each player's trade history.
 - **An offer becomes void** when a building it offers or asks for, took units from, or delivers to is destroyed. The escrow is returned first, so units that came from a destroyed building are lost with it.
 
@@ -3169,6 +3182,8 @@ This should support future building bonuses without hardcoding every interaction
 
 **Logistics overhaul.** Migration `0023_farming` adds `crop`, and `0024_warehouses` adds `auto_collect` and `auto_supply`. What a warehouse holds is the balance of its inventory account.
 
+**Free foundings (2027-01-01, migration `0028_building_foundings`).** `building_foundings` holds one row per world, player and building type: how many of that type the player has founded for free. It is only counted up, in the transaction that founds, so neither selling nor losing a building takes a founding back. The migration filled it from the `FOUNDING` transactions of existing worlds. It is not in `player_settings`, which players can change.
+
 ## 18.5 Military tables
 
 ### unit_definitions
@@ -3402,7 +3417,8 @@ id
 event_type
 entity_type
 entity_id
-due_game_time
+due_game_time    # or
+due_real_time    # exactly one of the two (5.6)
 status
 payload
 idempotency_key
@@ -3432,6 +3448,8 @@ UNIQUE(idempotency_key)
 
 **Implementation notes (Milestone 3).** The table adds `world_id`, `attempts`, `last_error` and `retry_at`. `status` is `pending`, `processed` or `failed`. Event types so far: `BUILDING_CONSTRUCTION_COMPLETE` and `AUTO_COLLECTION`; since Milestone 4 also `MANUFACTURING_COMPLETE` and `RESEARCH_COMPLETE`, since Milestone 5 `ARMY_ARRIVAL`, and since Milestone 6 `MILITARY_UPDATE`, which replaces `BATTLE_RESOLUTION` and `WORLD_PROXIMITY_SCAN` (13.2). Sieges, stationing and guards are part of `MILITARY_UPDATE` too, so `CAPITAL_SIEGE_RESOLUTION` is not needed. Since 2026-12-31 also `OFFLINE_COLLECTION` (8.3) and `BUILDING_REPAIR_COMPLETE` (16.5).
 
+**Two clocks (2027-01-01).** `due_game_time` is now empty for an event that follows real time, which has `due_real_time` instead; the database requires exactly one. `TRADE_EXPIRY` and `OFFLINE_COLLECTION` are real-time events. Processed events are deleted after three days (19.3).
+
 **Since Milestone 8** there is a `TRADE_EXPIRY` event for each offer. People eat at the hourly `AUTO_COLLECTION` event (7.5), and gunfire and bombardment are times in the military simulation like any other (`MILITARY_UPDATE`).
 
 ## 18.10 Administrative tables
@@ -3449,6 +3467,10 @@ created_at
 ```
 
 All manual changes should create an auditable record.
+
+### world_setting_changes
+
+`world_id`, `key`, `value`, `changed_by`, `reason`, `created_at` (migration `0030_world_settings`). One row for every change an admin makes to a world setting (22.5). It is only added to, so it is the audit record too: the latest row of a key counts.
 
 ## 18.11 Convoys and the market (2026-12-31)
 
@@ -3506,7 +3528,7 @@ All state changes belonging to one event must be transactionally consistent.
 **Implementation (Milestone 3).** The worker task `process-scheduled-events` runs every 2 seconds of real time (`EVENT_POLL_INTERVAL_MS`) and works through due events, oldest first.
 
 - **One transaction per event** covers claiming it (`FOR UPDATE SKIP LOCKED`), its effects and marking it processed. A crash midway undoes all of it, and the event is simply picked up again. Several workers can run safely.
-- **The event's due time is its "now".** A building due at 14:00 completes at 14:00 game time even if the worker reaches it at 14:07 or was offline all night. Results never depend on worker lag.
+- **The event's due time is its "now".** A building due at 14:00 completes at 14:00 game time even if the worker reaches it at 14:07 or was offline all night. Results never depend on worker lag. A real-time event is placed by the game time of its moment (5.6).
 - **Failures** are retried with increasing delays (from 5 seconds). After 5 attempts the event is parked as `failed` with its last error, so one bad event cannot block the rest.
 - **Repeating events** schedule their next occurrence in the same transaction. They continue even if one occurrence fails permanently. After downtime every missed occurrence runs in order.
 - **Status is not blocked on the worker.** A building whose completion time has passed is treated as active at once, even in the seconds before its event is processed.
@@ -3530,7 +3552,9 @@ These can be executed periodically by the worker.
 - A failed run is logged and does not stop the worker.
 - On SIGINT/SIGTERM the worker stops scheduling and waits for in-flight runs to finish.
 
-Tasks so far: `purge-expired-sessions` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still use game-clock time.
+Tasks so far: `purge-expired-sessions` (hourly), `purge-finished-work` (hourly) and `process-scheduled-events` (19.2). Automatic collection is a repeating scheduled event rather than a periodic task, so it follows game time. Task intervals are wall-clock infrastructure timing; any game rule a task runs must still pick its clock (5.6).
+
+**Purge (2027-01-01).** `purge-finished-work` deletes processed events and finished or lost production jobs after three real days, in batches (`workers/purge.ts`). Nothing reads them again. Failed events are kept, for somebody to look into. A job has no real time of finishing, so its age counts from when it was started. The ledger is not purged.
 
 ## 19.4 Recovery
 
@@ -3823,6 +3847,8 @@ Every administrative write operation must record the administrator and reason.
 
 Clock changes are written to the server log with the administrator's id, but not yet to an audit table.
 
+- `GET` / `PUT /api/admin/settings` (2027-01-01): read or change the world settings (22.5). A change names the settings and gives a reason.
+
 ## 20.10 Convoys (2026-12-31)
 
 | Endpoint | Purpose |
@@ -3992,6 +4018,17 @@ game_speed_multiplier
 ```
 
 Configuration changes should be audited.
+
+## 22.5 World settings (2027-01-01)
+
+Values that an admin changes while the game runs, per world. The default of each comes from the game configuration (22.4), and a world stores only what was changed (18.10). Commands read them in their own transaction, as they do the clock, so a change takes effect everywhere at once. There is no screen for them yet.
+
+| Setting | Default | Used by |
+|---|---|---|
+| `serverTariffPercent`: share of every bank balance taken each real day | 0 | Nothing yet; it comes with the banks (transition plan, stage 2) |
+| `marketSpread`: how much more the market asks than it pays, as a fraction (0 to 1) | `market.spread` | The market (10.6) |
+
+Price factors are per commodity and come with the market work (stage 3).
 
 # 23. Data integrity, security and operational requirements
 
@@ -4528,6 +4565,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 5.4, 5.6 (new), 7.2, 8.3, 10, 18.4, 18.9, 18.10, 19.2, 19.3, 20.9, 22.5 (new) | Transition plan stage 0: old events and jobs are deleted; free foundings have their own table; trade expiry and time away follow real time; world settings. |
 | 2027-01-01 | After M8 | 7.2, 8.9, 11.1, 20.3 | Storage buildings state whether they collect and supply; the fulfilment centre does neither. Buildings and research can cost any mixture of resources and items, coins included (owner's request). |
 | 2027-01-01 | After M8 | 17.10 | The mark of a full storage stays; it disappeared after updates when the browser's clock was behind the server's. |
 | 2027-01-01 | After M8 | 17.18 | Stores show only goods that the player has (owner's decision). |

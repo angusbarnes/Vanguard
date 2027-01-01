@@ -590,7 +590,7 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
   return (
     <Group
       title="Region"
-      hint={`Collects from your buildings within ${collectionRadius} tiles every game hour while you are online, and for ${definitions.config.offlineCollectionHours} hours after. Other players cannot build there, and your armies there take less damage, as if they were ${defenceBonusPercent}% stronger.`}
+      hint={`Collects from your buildings within ${collectionRadius} tiles every game hour while you are online, and for ${definitions.config.offlineCollectionHours} real hours after. Other players cannot build there, and your armies there take less damage, as if they were ${defenceBonusPercent}% stronger.`}
     >
       <ul className="facts">
         <li>
