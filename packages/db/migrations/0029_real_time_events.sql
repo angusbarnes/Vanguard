@@ -6,6 +6,10 @@ ALTER TABLE "scheduled_events" ADD CONSTRAINT "scheduled_events_one_due_time" CH
 -- clock: an open offer gets the whole of its term again, and an absence begins now.
 UPDATE "trade_offers" SET "expires_at" = now() + ("expires_at" - "created_at")
 WHERE "status" = 'open';--> statement-breakpoint
+-- An offer that is closed already has no use for its alarm.
+DELETE FROM "scheduled_events" e USING "trade_offers" o
+WHERE e."event_type" = 'TRADE_EXPIRY' AND e."status" = 'pending' AND e."entity_id" = o."id"::text
+AND o."status" <> 'open';--> statement-breakpoint
 UPDATE "scheduled_events" e SET "due_game_time" = NULL, "due_real_time" = o."expires_at"
 FROM "trade_offers" o
 WHERE e."event_type" = 'TRADE_EXPIRY' AND e."status" = 'pending' AND e."entity_id" = o."id"::text;--> statement-breakpoint
