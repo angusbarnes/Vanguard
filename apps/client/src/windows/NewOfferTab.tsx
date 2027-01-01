@@ -158,7 +158,7 @@ export function NewOfferTab() {
               .sort((a, b) => a - b)
               .map((h) => (
                 <option key={h} value={h}>
-                  {h} game hours
+                  {h} hours
                 </option>
               ))}
           </select>

@@ -6,7 +6,7 @@ import {
   type Transaction,
 } from '@vanguard/db';
 import { nextOccurrence } from '@vanguard/game-engine';
-import { getGameTime } from '../clock/service';
+import { getGameTime, getGameTimeAtReal } from '../clock/service';
 import type { GameContext } from '../context';
 import { scheduleEvent, type NewScheduledEvent, type ScheduledEventType } from './events';
 import { eventHandlers, type EventHandlers } from './handlers';
@@ -53,8 +53,9 @@ async function processNextEvent(
   let claimed: ScheduledEventRow | undefined;
   try {
     return await ctx.db.transaction(async (tx) => {
-      claimed = await claimDueEvent(ctx, tx, worldId);
-      if (!claimed) return 'idle';
+      const due = await claimDueEvent(ctx, tx, worldId);
+      if (!due) return 'idle';
+      claimed = due.row;
 
       const type = claimed.eventType as ScheduledEventType;
       const handler = handlers[type];
@@ -62,7 +63,8 @@ async function processNextEvent(
       await handler.handle(ctx, tx, {
         worldId,
         entityId: claimed.entityId,
-        dueGameTime: claimed.dueGameTime.getTime(),
+        dueGameTime: due.gameTime,
+        dueRealTime: claimed.dueRealTime?.getTime() ?? null,
       });
       await tx
         .update(scheduledEvents)
@@ -79,23 +81,42 @@ async function processNextEvent(
   }
 }
 
+/**
+ * The earliest event that is due on either clock. A real-time one takes its
+ * place among the game events by the game time of its moment, so that it makes
+ * no difference how late the worker is.
+ */
 async function claimDueEvent(ctx: GameContext, tx: DbExecutor, worldId: string) {
+  const realNow = ctx.wallClock.now();
   const gameNow = await getGameTime(ctx, tx, worldId);
-  const [event] = await tx
-    .select()
-    .from(scheduledEvents)
-    .where(
-      and(
-        eq(scheduledEvents.worldId, worldId),
-        eq(scheduledEvents.status, 'pending'),
-        lte(scheduledEvents.dueGameTime, new Date(gameNow)),
-        or(isNull(scheduledEvents.retryAt), lte(scheduledEvents.retryAt, ctx.wallClock.now())),
-      ),
-    )
-    .orderBy(asc(scheduledEvents.dueGameTime), asc(scheduledEvents.id))
-    .limit(1)
-    .for('update', { skipLocked: true });
-  return event;
+  const claim = async (
+    column: typeof scheduledEvents.dueGameTime | typeof scheduledEvents.dueRealTime,
+    now: Date,
+  ) => {
+    const [event] = await tx
+      .select()
+      .from(scheduledEvents)
+      .where(
+        and(
+          eq(scheduledEvents.worldId, worldId),
+          eq(scheduledEvents.status, 'pending'),
+          lte(column, now),
+          or(isNull(scheduledEvents.retryAt), lte(scheduledEvents.retryAt, realNow)),
+        ),
+      )
+      .orderBy(asc(column), asc(scheduledEvents.id))
+      .limit(1)
+      .for('update', { skipLocked: true });
+    return event;
+  };
+
+  const game = await claim(scheduledEvents.dueGameTime, new Date(gameNow));
+  const real = await claim(scheduledEvents.dueRealTime, realNow);
+  if (real) {
+    const gameTime = await getGameTimeAtReal(tx, worldId, real.dueRealTime!.getTime());
+    if (!game || gameTime < game.dueGameTime!.getTime()) return { row: real, gameTime };
+  }
+  return game && { row: game, gameTime: game.dueGameTime!.getTime() };
 }
 
 async function scheduleRepeat(
@@ -112,7 +133,9 @@ async function scheduleRepeat(
     type,
     entityType: event.entityType as NewScheduledEvent['entityType'],
     entityId: event.entityId,
-    dueGameTime: nextOccurrence(event.dueGameTime.getTime(), interval),
+    due: event.dueRealTime
+      ? { realTime: nextOccurrence(event.dueRealTime.getTime(), interval) }
+      : { gameTime: nextOccurrence(event.dueGameTime!.getTime(), interval) },
   });
 }
 

@@ -56,10 +56,12 @@ export async function initialiseWorldState(
       type: 'AUTO_COLLECTION',
       entityType: 'world',
       entityId: worldId,
-      dueGameTime: nextOccurrence(
-        gameNow,
-        registry.config.autoCollectionIntervalMinutes * MINUTE_MS,
-      ),
+      due: {
+        gameTime: nextOccurrence(
+          gameNow,
+          registry.config.autoCollectionIntervalMinutes * MINUTE_MS,
+        ),
+      },
     });
   }
 }

@@ -311,7 +311,7 @@ async function resumeJob(tx: Transaction, building: BuildingRecord, pause: numbe
     type: 'MANUFACTURING_COMPLETE',
     entityType: 'production_job',
     entityId: job.id,
-    dueGameTime: completesAt,
+    due: { gameTime: completesAt },
   });
 }
 

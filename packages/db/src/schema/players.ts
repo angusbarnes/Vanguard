@@ -95,7 +95,6 @@ export const playerAbsences = pgTable(
     playerId: uuid('player_id')
       .notNull()
       .references(() => players.id, { onDelete: 'cascade' }),
-    /** Game time, unlike everything else in this file. */
     since: timestamp('since', { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.worldId, t.playerId] })],

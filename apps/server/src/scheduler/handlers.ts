@@ -15,14 +15,17 @@ export interface DueEvent {
   entityId: string;
   /**
    * Game time the event was due, in ms. Handlers treat this as "now", so
-   * results do not depend on how late the worker got to it.
+   * results do not depend on how late the worker got to it. For a real-time
+   * event, the game time at that moment.
    */
   dueGameTime: number;
+  /** The real time a real-time event was due, in ms; null for a game event. */
+  dueRealTime: number | null;
 }
 
 export interface EventHandler {
   handle: (ctx: GameContext, tx: Transaction, event: DueEvent) => Promise<void>;
-  /** For repeating events: game time between occurrences, in ms. */
+  /** For repeating events: time between occurrences, in ms, on the event's own clock. */
   repeatEvery?: (ctx: GameContext) => number;
 }
 

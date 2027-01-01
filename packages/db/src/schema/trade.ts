@@ -5,7 +5,7 @@ import { players } from './players';
 import { worlds } from './world';
 
 /**
- * Trade offers (spec 10, 18.8). Timestamps are game time. An offer is never
+ * Trade offers (spec 10, 18.8). Timestamps are game time, except `expires_at`. An offer is never
  * deleted: closed ones are the history.
  */
 
@@ -47,6 +47,7 @@ export const tradeOffers = pgTable(
     goodsFromBuildingId: uuid('goods_from_building_id').references(() => buildings.id),
     goodsToBuildingId: uuid('goods_to_building_id').references(() => buildings.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    /** Real time (spec 5.6). */
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     /** Why it was voided. */

@@ -14,7 +14,7 @@ import {
   unitHolders,
   unitsIn,
 } from '../game/trades';
-import { useNow, usePlay } from '../state/play';
+import { usePlay, useRealNow } from '../state/play';
 import { useUi } from '../state/ui';
 import { useCommand } from '../state/useCommand';
 import { Empty, Failure, Group } from '../ui/controls';
@@ -73,7 +73,7 @@ export function OffersTab() {
 }
 
 function TimeLeft({ trade }: { trade: Trade }) {
-  const left = Date.parse(trade.expiresAt) - useNow();
+  const left = Date.parse(trade.expiresAt) - useRealNow();
   return (
     <span className="with-icon number muted">
       <Icon name="clock" size={14} />

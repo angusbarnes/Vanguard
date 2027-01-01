@@ -7,8 +7,9 @@ import type { DefinitionRegistry } from '../definitions/registry';
  */
 export const isCollectedFor = (
   registry: DefinitionRegistry,
-  /** Game time, ms; null for a player who is online. */
+  /** Real time, ms (spec 5.6); null for a player who is online. */
   absentSince: number | null,
-  now: number,
+  /** Real time, ms. */
+  realNow: number,
 ): boolean =>
-  absentSince === null || now <= absentSince + registry.config.offlineCollectionHours * HOUR_MS;
+  absentSince === null || realNow <= absentSince + registry.config.offlineCollectionHours * HOUR_MS;

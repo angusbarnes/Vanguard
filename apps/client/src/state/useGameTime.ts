@@ -20,3 +20,20 @@ export function useGameTime(clock: GameClock): number {
 
   return now;
 }
+
+/** The server's real time in ms, updated every second, for what follows it (spec 5.6). */
+export function useRealTime(offset: number): number {
+  const [now, setNow] = useState(() => performance.now() + offset);
+
+  useEffect(() => {
+    const tick = () => setNow(performance.now() + offset);
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [offset]);
+
+  return now;
+}

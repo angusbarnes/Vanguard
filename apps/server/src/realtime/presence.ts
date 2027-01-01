@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { playerAbsences, players, type DbExecutor, type Transaction } from '@vanguard/db';
 import { HOUR_MS } from '@vanguard/game-engine';
-import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { scheduleEvent } from '../scheduler/events';
 
@@ -9,9 +8,9 @@ import { scheduleEvent } from '../scheduler/events';
  * Who is playing (spec 8.3). A player is present while a browser is connected,
  * and automatic collection stops some time after the last one is gone.
  *
- * Absence is stored as the moment in game time at which it began. A "last seen"
- * that is refreshed now and then would not do: when the game runs fast, whole
- * game days pass between two refreshes.
+ * Absence is stored as the real time at which it began, and the limit is real
+ * hours: how fast the world runs has nothing to do with how long somebody has
+ * been away (spec 5.6).
  */
 
 export async function setPresence(
@@ -49,7 +48,7 @@ async function beginAbsence(
   playerIds: readonly string[],
 ): Promise<void> {
   if (playerIds.length === 0) return;
-  const now = await getGameTime(ctx, tx, worldId);
+  const now = ctx.wallClock.now().getTime();
   const left = await tx
     .insert(playerAbsences)
     .values(playerIds.map((playerId) => ({ worldId, playerId, since: new Date(now) })))
@@ -61,12 +60,12 @@ async function beginAbsence(
       type: 'OFFLINE_COLLECTION',
       entityType: 'player',
       entityId: playerId,
-      dueGameTime: now + ctx.definitions.config.offlineCollectionHours * HOUR_MS,
+      due: { realTime: now + ctx.definitions.config.offlineCollectionHours * HOUR_MS },
     });
   }
 }
 
-/** Since when players have been away (game time, ms), by player id. Those present are missing. */
+/** Since when players have been away (real time, ms), by player id. Those present are missing. */
 export async function loadAbsences(db: DbExecutor, worldId: string): Promise<Map<string, number>> {
   const rows = await db.select().from(playerAbsences).where(eq(playerAbsences.worldId, worldId));
   return new Map(rows.map((r) => [r.playerId, r.since.getTime()]));

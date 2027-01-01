@@ -106,6 +106,7 @@ export const tradeSchema = z.object({
   offered: tradeSideSchema,
   requested: tradeSideSchema,
   createdAt: z.string(),
+  /** Real time, unlike the other dates here, which are game time (spec 5.6). */
   expiresAt: z.string(),
   closedAt: z.string().nullable(),
   closedReason: z.string().nullable(),

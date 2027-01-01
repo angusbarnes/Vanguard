@@ -246,7 +246,8 @@ export async function createTrade(
       receiveAtBuildingId = garrison;
     }
 
-    const expiresAt = now + hours * HOUR_MS;
+    // An agreement between players, so on the real clock (spec 5.6).
+    const expiresAt = ctx.wallClock.now().getTime() + hours * HOUR_MS;
     const [created] = await tx
       .insert(tradeOffers)
       .values({
@@ -280,7 +281,7 @@ export async function createTrade(
       type: 'TRADE_EXPIRY',
       entityType: 'trade_offer',
       entityId: created.id,
-      dueGameTime: expiresAt,
+      due: { realTime: expiresAt },
     });
 
     const [trade] = await toTrades(ctx, tx, world.id, [created]);
@@ -313,7 +314,7 @@ export async function acceptTrade(
       throw new AppError(409, 'OWN_OFFER', 'This is your own listing.');
     }
     requireOpen(offer);
-    if (offer.expiresAt.getTime() <= now) {
+    if (offer.expiresAt.getTime() <= ctx.wallClock.now().getTime()) {
       throw new AppError(409, 'TRADE_EXPIRED', 'This offer has expired.');
     }
     const sellerId = offer.sellerPlayerId;
@@ -555,8 +556,9 @@ export async function expireTrade(
   event: DueEvent,
 ): Promise<void> {
   const offer = await lockOffer(tx, event.worldId, event.entityId);
-  if (!offer || offer.status !== 'open' || offer.expiresAt.getTime() > event.dueGameTime) return;
-  await returnOffer(ctx, tx, offer, 'expired', offer.expiresAt.getTime());
+  if (!offer || offer.status !== 'open' || event.dueRealTime === null) return;
+  if (offer.expiresAt.getTime() > event.dueRealTime) return;
+  await returnOffer(ctx, tx, offer, 'expired', event.dueGameTime);
   await publishToPlayer(tx, offer.sellerPlayerId, 'player.notification', {
     message: 'A trade offer of yours expired. You have everything back.',
   });

@@ -235,7 +235,7 @@ async function beginJob(
     type: 'MANUFACTURING_COMPLETE',
     entityType: 'production_job',
     entityId: jobId,
-    dueGameTime: completesAt,
+    due: { gameTime: completesAt },
   });
   return row;
 }

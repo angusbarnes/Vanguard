@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adjustClock, DAY_MS, gameTimeAt, HOUR_MS, type GameClock } from './game-clock';
-import { gameDayAt, realTimeAt, type Timeline } from './timeline';
+import { gameDayAt, gameTimeAtReal, realTimeAt, type Timeline } from './timeline';
 
 describe('the timeline of a world', () => {
   // Every change of the clock adds a point, exactly as the server does it.
@@ -29,6 +29,13 @@ describe('the timeline of a world', () => {
     for (const real of [0, 400, 1_000, 1_250, 1_999, 5_500, 6_000, 9_000]) {
       const then = history.find((h) => real <= h.until)!.clock;
       expect(realTimeAt(timeline, gameTimeAt(then, real))).toBeCloseTo(real, 6);
+    }
+  });
+
+  it('finds the game time of a real moment, past or present', () => {
+    for (const real of [0, 400, 1_000, 1_999, 3_000, 5_500, 6_000, 9_000]) {
+      const then = history.find((h) => real <= h.until)!.clock;
+      expect(gameTimeAtReal(timeline, clock, real)).toBe(gameTimeAt(then, real));
     }
   });
 

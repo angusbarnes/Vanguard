@@ -57,6 +57,8 @@ export interface GameState {
   connection: ConnectionStatus;
   /** Null until the first synchronisation with the server. */
   clock: GameClock | null;
+  /** The server's real time (ms) is this much ahead of `performance.now()`. */
+  realTimeOffset: number;
   /** Tells when things happened in the real world. Null until loaded. */
   timeline: Timeline | null;
   /** The main inventory. */
@@ -163,6 +165,10 @@ const toLocalClock = (state: ClockState): GameClock => ({
   paused: state.paused,
 });
 
+/** For what follows real time (spec 5.6): the computer's own clock may be wrong. */
+const toRealOffset = (state: ClockState): number =>
+  Date.parse(state.serverRealTime) - performance.now();
+
 const toTimeline = ({ points, speedMultiplier }: ClockTimeline): Timeline => ({
   points: points.map((p) => ({
     realTime: Date.parse(p.realTime),
@@ -192,6 +198,7 @@ function useLatest() {
 export function useGame(playerId: string, onUnauthenticated: () => void): GameState {
   const [clock, setClock] = useState<GameClock | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
+  const [realTimeOffset, setRealTimeOffset] = useState(0);
   const [balances, setBalances] = useState<AssetBalances>({});
   const [own, setOwn] = useState<BuildingListResponse>(NO_BUILDINGS);
   const [research, setResearch] = useState<ResearchResponse | null>(null);
@@ -311,6 +318,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'session.ready':
         if (!payload.clock) return; // No world yet; the map reports that.
         setClock(toLocalClock(payload.clock));
+        setRealTimeOffset(toRealOffset(payload.clock));
         void refreshTimeline();
         void refreshOwn();
         void refreshWorld();
@@ -326,6 +334,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.clock.changed':
         setClock(toLocalClock(payload));
+        setRealTimeOffset(toRealOffset(payload));
         void refreshTimeline();
         return;
       case 'player.assets.changed':
@@ -565,6 +574,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   return {
     connection,
     clock,
+    realTimeOffset,
     timeline,
     balances,
     purse,

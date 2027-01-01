@@ -174,7 +174,7 @@ async function setAlarm(tx: Transaction, { simulation, state, worldId }: Militar
       type: 'MILITARY_UPDATE',
       entityType: 'world',
       entityId: worldId,
-      dueGameTime: next,
+      due: { gameTime: next },
     });
   }
 }
@@ -614,7 +614,7 @@ async function storeArmies(tx: Transaction, military: Military): Promise<void> {
         type: 'ARMY_ARRIVAL',
         entityType: 'army',
         entityId: id,
-        dueGameTime: army.leg.arrivalAt,
+        due: { gameTime: army.leg.arrivalAt },
       });
     }
     const holdings = { units: army.units, supplies: army.supplies };

@@ -15,8 +15,10 @@ import { worlds } from './world';
  * One virtual clock per world (spec 5.1). Current game time is derived from
  * the anchors by the game engine; it is never stored as a ticking value.
  *
- * Convention for all tables: `created_at`, `updated_at` and `processed_at`
- * hold real time. Every other timestamp on a game table is game time.
+ * Convention for all tables: `created_at`, `updated_at`, `processed_at` and
+ * `retry_at` hold real time, as do the timers that follow real time (spec 5.6),
+ * each marked where it is defined. Every other timestamp on a game table is
+ * game time.
  */
 export const gameClocks = pgTable(
   'game_clocks',

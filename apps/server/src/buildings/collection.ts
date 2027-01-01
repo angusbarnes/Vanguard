@@ -32,6 +32,7 @@ import { runInWorld } from '../battles/military';
 import type { GameContext } from '../context';
 import { isAtWork } from '../logistics/sources';
 import { loadFreeSpace } from '../logistics/space';
+import { getRealTimeAt } from '../clock/service';
 import { loadAbsences } from '../realtime/presence';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
@@ -271,6 +272,8 @@ async function collectAutomatically(
     ),
   );
   const absences = await loadAbsences(tx, event.worldId);
+  // Time away is counted on the real clock (spec 5.6).
+  const realNow = event.dueRealTime ?? (await getRealTimeAt(tx, event.worldId, now));
   const collectors = all.filter(
     (b) => b.autoCollect && isAtWork(b) && statusAt(b, now) === 'active',
   );
@@ -283,7 +286,7 @@ async function collectAutomatically(
     );
   const isServed = (b: BuildingRecord) =>
     isCollectable(ctx, b, now) &&
-    isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, now) &&
+    isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, realNow) &&
     (warehousesFor(b).length > 0 || isServedBy(ctx, b, all, now));
   const relevant = all.filter((b) => isServed(b) || hasIncome(ctx, b));
   if (relevant.length === 0) return;

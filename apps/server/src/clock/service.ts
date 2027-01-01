@@ -1,6 +1,13 @@
 import { asc, eq } from 'drizzle-orm';
 import { gameClockPoints, gameClocks, type DbExecutor, type GameClockRow } from '@vanguard/db';
-import { adjustClock, gameTimeAt, type GameClock } from '@vanguard/game-engine';
+import {
+  adjustClock,
+  gameTimeAt,
+  gameTimeAtReal,
+  realTimeAt,
+  type GameClock,
+  type Timeline,
+} from '@vanguard/game-engine';
 import type { ClockState, ClockTimeline, UpdateClockRequest } from '@vanguard/shared';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
@@ -33,6 +40,45 @@ export async function getGameTime(
   return gameTimeAt(await loadClock(db, worldId), ctx.wallClock.now().getTime());
 }
 
+async function loadPoints(db: DbExecutor, worldId: string) {
+  return db
+    .select({ realTime: gameClockPoints.realTime, gameTime: gameClockPoints.gameTime })
+    .from(gameClockPoints)
+    .where(eq(gameClockPoints.worldId, worldId))
+    .orderBy(asc(gameClockPoints.id));
+}
+
+async function loadHistory(db: DbExecutor, worldId: string) {
+  const clock = await loadClock(db, worldId);
+  const timeline: Timeline = {
+    points: (await loadPoints(db, worldId)).map((p) => ({
+      realTime: p.realTime.getTime(),
+      gameTime: p.gameTime.getTime(),
+    })),
+    speedMultiplier: clock.speedMultiplier,
+  };
+  return { clock, timeline };
+}
+
+/** The game time (ms) that a real moment fell on. */
+export async function getGameTimeAtReal(
+  db: DbExecutor,
+  worldId: string,
+  realTime: number,
+): Promise<number> {
+  const { clock, timeline } = await loadHistory(db, worldId);
+  return gameTimeAtReal(timeline, clock, realTime);
+}
+
+/** The real time (ms) of a moment in game time. */
+export async function getRealTimeAt(
+  db: DbExecutor,
+  worldId: string,
+  gameTime: number,
+): Promise<number> {
+  return realTimeAt((await loadHistory(db, worldId)).timeline, gameTime);
+}
+
 const describeClock = (clock: GameClock, realNow: Date): ClockState => ({
   gameTime: new Date(gameTimeAt(clock, realNow.getTime())).toISOString(),
   speedMultiplier: clock.speedMultiplier,
@@ -45,11 +91,7 @@ export async function getClockState(ctx: GameContext, worldId: string): Promise<
 }
 
 export async function getClockTimeline(ctx: GameContext, worldId: string): Promise<ClockTimeline> {
-  const points = await ctx.db
-    .select({ realTime: gameClockPoints.realTime, gameTime: gameClockPoints.gameTime })
-    .from(gameClockPoints)
-    .where(eq(gameClockPoints.worldId, worldId))
-    .orderBy(asc(gameClockPoints.id));
+  const points = await loadPoints(ctx.db, worldId);
   return {
     points: points.map((p) => ({
       realTime: p.realTime.toISOString(),

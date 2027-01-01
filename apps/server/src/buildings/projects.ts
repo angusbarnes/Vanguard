@@ -119,7 +119,7 @@ export const scheduleProjectEnd = (
     type: EVENT[kind],
     entityType: 'building',
     entityId: buildingId,
-    dueGameTime: completesAt,
+    due: { gameTime: completesAt },
   });
 
 /** Replans the waiting projects after one ended before its time, or the number of builders changed. */

@@ -19,7 +19,7 @@ import {
   type TradeParty,
   type TradeSideView,
 } from '@vanguard/shared';
-import { getGameTime } from '../clock/service';
+import { getGameTimeAtReal } from '../clock/service';
 import { playersWithWorking } from '../buildings/abilities';
 import type { GameContext } from '../context';
 
@@ -157,11 +157,17 @@ export async function toTrades(
     return side;
   };
 
-  const now = await getGameTime(ctx, db, worldId);
+  const realNow = ctx.wallClock.now().getTime();
+  // Over, even if the worker has not come round to it.
+  const isOverdue = (o: TradeOfferRow) => o.status === 'open' && o.expiresAt.getTime() <= realNow;
+  // `closedAt` is game time, like the rest of the history.
+  const lapsedAt = new Map<string, Date>();
+  for (const o of offers.filter(isOverdue)) {
+    lapsedAt.set(o.id, new Date(await getGameTimeAtReal(db, worldId, o.expiresAt.getTime())));
+  }
   return offers.map((o) => {
     const own = lines.filter((l) => l.tradeOfferId === o.id);
-    // Over, even if the worker has not come round to it.
-    const overdue = o.status === 'open' && o.expiresAt.getTime() <= now;
+    const overdue = isOverdue(o);
     return {
       id: o.id,
       status: overdue ? 'expired' : o.status,
@@ -173,7 +179,7 @@ export async function toTrades(
       requested: sideOf(own.filter((l) => l.side === 'request')),
       createdAt: o.createdAt.toISOString(),
       expiresAt: o.expiresAt.toISOString(),
-      closedAt: (overdue ? o.expiresAt : o.closedAt)?.toISOString() ?? null,
+      closedAt: (lapsedAt.get(o.id) ?? o.closedAt)?.toISOString() ?? null,
       closedReason: o.closedReason,
     };
   });

@@ -429,7 +429,7 @@ export const researchDefinitionSchema = z.object({
 export const gameConfigSchema = z.object({
   startingGrant: assetAmountsSchema,
   autoCollectionIntervalMinutes: z.number().int().positive(),
-  /** Automatic collection goes on for this many game hours after a player has left. */
+  /** Automatic collection goes on for this many real hours after a player has left. */
   offlineCollectionHours: z.number().nonnegative(),
   /** Units can be moved from where they were made to a garrison this many tiles away. */
   unitTransferRange: z.number().positive(),

@@ -305,7 +305,7 @@ export async function scheduleCompletion(
     type: 'RESEARCH_COMPLETE',
     entityType: 'player_research',
     entityId: project.row.id,
-    dueGameTime: project.completesAt,
+    due: { gameTime: project.completesAt },
   });
 }
 

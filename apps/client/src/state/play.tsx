@@ -3,7 +3,7 @@ import type { GameClock } from '@vanguard/game-engine';
 import type { WorldMapData } from '../game/map/WorldMapData';
 import type { GameState } from './useGame';
 import { useCommand } from './useCommand';
-import { useGameTime } from './useGameTime';
+import { useGameTime, useRealTime } from './useGameTime';
 
 /** What every part of the game screen works with. */
 export interface Play {
@@ -25,6 +25,9 @@ export function usePlay(): Play {
 
 /** The game time in ms, updated about once a second. */
 export const useNow = (): number => useGameTime(usePlay().clock);
+
+/** The server's real time in ms, for what does not follow the speed of the game. */
+export const useRealNow = (): number => useRealTime(usePlay().game.realTimeOffset);
 
 /**
  * Gives a command and reports a failure as a message on the screen. For buttons

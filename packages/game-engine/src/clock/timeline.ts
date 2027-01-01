@@ -1,4 +1,4 @@
-import { DAY_MS } from './game-clock';
+import { DAY_MS, gameTimeAt, type GameClock } from './game-clock';
 
 /**
  * When things happened in the real world (spec 5.5).
@@ -24,6 +24,21 @@ export function realTimeAt({ points, speedMultiplier }: Timeline, gameTime: numb
   if (!after) return before.realTime + (gameTime - before.gameTime) / speedMultiplier;
   const part = (gameTime - before.gameTime) / (after.gameTime - before.gameTime);
   return before.realTime + part * (after.realTime - before.realTime);
+}
+
+/**
+ * The game time (ms) at a real moment, past or present: how a timer that
+ * follows real time (spec 5.6) finds its place among game events.
+ */
+export function gameTimeAtReal({ points }: Timeline, clock: GameClock, realTime: number): number {
+  if (realTime >= clock.anchorRealTime) return gameTimeAt(clock, realTime);
+  const next = points.findIndex((p) => p.realTime > realTime);
+  const after = points[next];
+  const before = points[next - 1];
+  // Before the world began, or a world without a history: nothing happened yet.
+  if (!after || !before) return points[0]?.gameTime ?? clock.anchorGameTime;
+  const part = (realTime - before.realTime) / (after.realTime - before.realTime);
+  return Math.floor(before.gameTime + part * (after.gameTime - before.gameTime));
 }
 
 /** The day of the world, counted from 1, and how much of it has passed (ms). */
