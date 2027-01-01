@@ -60,6 +60,8 @@ export const GAME_CONFIG = {
   /** The hours are real ones (spec 5.6). */
   trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
   market: { currency: 'coins', priceFloor: 0.1, spread: 0.05 },
+  /** Nothing takes it yet: it comes with the banks (transition plan, stage 2). */
+  serverTariffPercent: 0,
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },
   repairCostPercent: 80,

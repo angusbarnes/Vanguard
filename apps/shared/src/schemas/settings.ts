@@ -1,0 +1,27 @@
+import { z } from 'zod';
+
+/**
+ * What an admin can change while the game runs (spec 22.5). The defaults come
+ * from the game configuration; a world stores only what was changed.
+ */
+export const worldSettingsSchema = z.object({
+  /** Share of every bank balance that the server takes each real day, in percent. */
+  serverTariffPercent: z.number().min(0).max(100),
+  /** How much more the market asks for something than it pays for it, as a fraction. */
+  marketSpread: z.number().min(0).max(1),
+});
+
+export const updateWorldSettingsRequestSchema = z.object({
+  changes: worldSettingsSchema
+    .partial()
+    .strict()
+    .refine((c) => Object.keys(c).length > 0, 'Change at least one setting'),
+  reason: z.string().trim().min(3, 'A reason is required').max(500),
+});
+
+export type WorldSettings = z.infer<typeof worldSettingsSchema>;
+export type UpdateWorldSettingsRequest = z.infer<typeof updateWorldSettingsRequestSchema>;
+export interface WorldSettingsResponse {
+  settings: WorldSettings;
+  defaults: WorldSettings;
+}

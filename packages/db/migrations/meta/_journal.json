@@ -211,6 +211,13 @@
       "when": 1798771987892,
       "tag": "0029_real_time_events",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798772362249,
+      "tag": "0030_world_settings",
+      "breakpoints": true
     }
   ]
 }

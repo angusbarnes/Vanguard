@@ -550,7 +550,7 @@ export const gameConfigSchema = z.object({
   trade: z.object({
     /** Open offers that one player can have at once. */
     maxOpenOffers: z.number().int().positive(),
-    /** Game hours an offer stays open, unless its maker says otherwise, and at most. */
+    /** Real hours an offer stays open, unless its maker says otherwise, and at most. */
     defaultHours: z.number().int().positive(),
     maxHours: z.number().int().positive(),
   }),
@@ -560,9 +560,14 @@ export const gameConfigSchema = z.object({
     currency: definitionIdSchema,
     /** The part of its base price that a commodity never falls below, however much there is. */
     priceFloor: z.number().positive().max(1),
-    /** How much more the market asks for something than it pays for it, as a fraction. */
-    spread: z.number().nonnegative(),
+    /**
+     * How much more the market asks for something than it pays for it, as a
+     * fraction. The default of a world setting (spec 22.5).
+     */
+    spread: z.number().min(0).max(1),
   }),
+  /** Percent of every balance per real day. The default of a world setting (spec 22.5). */
+  serverTariffPercent: z.number().min(0).max(100),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({
     /** Builders that every player has, without any building that houses more. Each works on one project. */

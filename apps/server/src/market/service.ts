@@ -1,4 +1,4 @@
-import type { Transaction, WorldRow } from '@vanguard/db';
+import type { DbExecutor, Transaction, WorldRow } from '@vanguard/db';
 import {
   assetName,
   commoditiesOf,
@@ -6,6 +6,7 @@ import {
   purchaseCost,
   saleProceeds,
   transferEntries,
+  type DefinitionRegistry,
 } from '@vanguard/game-engine';
 import type {
   MarketListing,
@@ -28,6 +29,7 @@ import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
 import { requireSpace, requireWarehouse } from '../logistics/stock';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
+import { getWorldSettings } from '../world/settings';
 
 /**
  * The commodities market (spec 10.6). Raw goods are zero-sum: the market sells
@@ -38,16 +40,26 @@ import { publishToPlayer, publishToWorld } from '../realtime/publish';
 export async function listMarket(ctx: GameContext, world: WorldRow): Promise<MarketListing[]> {
   const accountId = await findMarketAccountId(ctx.db, world.id);
   const stock = accountId ? await getBalances(ctx.db, accountId) : {};
-  return commoditiesOf(ctx.definitions).map((r) => listingOf(ctx, r, stock[r.id] ?? 0));
+  const terms = await marketTerms(ctx, ctx.db, world.id);
+  return commoditiesOf(ctx.definitions).map((r) => listingOf(terms, r, stock[r.id] ?? 0));
+}
+
+/** The terms of the market, with the spread as the world has it set now. */
+async function marketTerms(
+  ctx: GameContext,
+  db: DbExecutor,
+  worldId: string,
+): Promise<DefinitionRegistry['config']['market']> {
+  const { marketSpread } = await getWorldSettings(db, ctx.definitions, worldId);
+  return { ...ctx.definitions.config.market, spread: marketSpread };
 }
 
 function listingOf(
-  ctx: GameContext,
+  terms: DefinitionRegistry['config']['market'],
   { id, market }: ResourceDefinition,
   stock: number,
 ): MarketListing {
   if (!market) throw new Error(`"${id}" is not a commodity`);
-  const terms = ctx.definitions.config.market;
   return {
     assetId: id,
     stock,
@@ -68,7 +80,6 @@ export async function placeOrder(
     throw new AppError(400, 'NOT_A_COMMODITY', 'The market trades in raw materials only.');
   }
   const { market } = commodity;
-  const terms = ctx.definitions.config.market;
   const name = assetName(ctx.definitions, assetId);
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
@@ -81,6 +92,7 @@ export async function placeOrder(
       ? await activeWarehouse(ctx, tx, playerId, warehouseId, now)
       : undefined;
     const goodsAccountId = store?.inventoryAccountId ?? playerAccountId;
+    const terms = await marketTerms(ctx, tx, world.id);
     const stockAccountId = await marketAccountId(tx, world.id);
     const mintAccountId = await getSystemAccountId(tx, world.id, 'mint');
     const stock = (await getBalances(tx, stockAccountId))[assetId] ?? 0;
@@ -126,7 +138,7 @@ export async function placeOrder(
               ...transferEntries(stockAccountId, goodsAccountId, goods),
             ],
     });
-    const listing = listingOf(ctx, commodity, left);
+    const listing = listingOf(terms, commodity, left);
     const balances = await getBalances(tx, playerAccountId);
     await publishToWorld(tx, world.id, 'world.market.changed', listing);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
