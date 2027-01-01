@@ -1,4 +1,6 @@
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { buildings } from '@vanguard/db';
 import {
   addPlayer,
   capitalAt,
@@ -38,4 +40,24 @@ it('gives every player a free capital, mine, lumbermill, farm and storage hut, o
   }
   expect((await alice.buildings()).freeConstructions).toEqual([]);
   expect((await alice.mustBuild(mineAt(3, 0))).building.status).toBe('under_construction');
+});
+
+it('replaces a free capital only once the player has none left', async () => {
+  await t.reset();
+  await importGameWorld(t);
+  const alice = await addPlayer(t, 'Alice');
+  const first = (await alice.mustBuild(capitalAt(5, 3))).building;
+  const second = (await alice.mustBuild(capitalAt(20, 15))).building; // Paid for.
+  /** As a siege leaves it, without fighting one here. */
+  const wipeOut = (id: string) =>
+    t.ctx.db
+      .update(buildings)
+      .set({ status: 'destroyed', health: 0, destroyedAt: t.clock.now() })
+      .where(and(eq(buildings.id, id), eq(buildings.ownerPlayerId, alice.id)));
+  const freeCapital = async () => (await alice.buildings()).freeConstructions.includes('capital');
+
+  await wipeOut(first.id);
+  expect(await freeCapital()).toBe(false);
+  await wipeOut(second.id);
+  expect(await freeCapital()).toBe(true);
 });

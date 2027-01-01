@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { and, between, countDistinct, eq, ne } from 'drizzle-orm';
+import { and, between, eq, ne, sql } from 'drizzle-orm';
 import {
-  assetJournalEntries,
-  assetTransactions,
+  buildingFoundings,
   buildings,
   tileResourceDeposits,
   worldTiles,
@@ -125,6 +124,7 @@ export async function constructBuilding(
         lastProductionAt: free ? new Date(now) : null,
       });
       if (!free) await scheduleProjectEnd(tx, world.id, buildingId, 'construction', completesAt);
+      if (free) await recordFounding(tx, world.id, playerId, definition.id);
 
       // Another university brings the current research project forward.
       if (definition.research) await scheduleCompletion(ctx, tx, world.id, playerId);
@@ -277,10 +277,7 @@ async function isFree(
   return own.every((b) => b.status === 'destroyed') && founded <= own.length;
 }
 
-/**
- * How many buildings of a type the player has had for free. Read from the
- * ledger, which never forgets, so selling one does not earn another.
- */
+/** How many buildings of a type the player has had for free. */
 async function countFoundings(
   db: DbExecutor,
   worldId: string,
@@ -288,18 +285,35 @@ async function countFoundings(
   buildingType: string,
 ): Promise<number> {
   const [row] = await db
-    .select({ n: countDistinct(assetTransactions.id) })
-    .from(assetTransactions)
-    .innerJoin(assetJournalEntries, eq(assetJournalEntries.transactionId, assetTransactions.id))
+    .select({ n: buildingFoundings.count })
+    .from(buildingFoundings)
     .where(
       and(
-        eq(assetTransactions.actorPlayerId, playerId),
-        eq(assetTransactions.transactionType, 'FOUNDING'),
-        eq(assetTransactions.worldId, worldId),
-        eq(assetJournalEntries.assetDefinitionId, buildingType),
+        eq(buildingFoundings.worldId, worldId),
+        eq(buildingFoundings.playerId, playerId),
+        eq(buildingFoundings.buildingType, buildingType),
       ),
     );
   return row?.n ?? 0;
+}
+
+async function recordFounding(
+  tx: Transaction,
+  worldId: string,
+  playerId: string,
+  buildingType: string,
+): Promise<void> {
+  await tx
+    .insert(buildingFoundings)
+    .values({ worldId, playerId, buildingType, count: 1 })
+    .onConflictDoUpdate({
+      target: [
+        buildingFoundings.worldId,
+        buildingFoundings.playerId,
+        buildingFoundings.buildingType,
+      ],
+      set: { count: sql`${buildingFoundings.count} + 1` },
+    });
 }
 
 export async function listFreeConstructions(

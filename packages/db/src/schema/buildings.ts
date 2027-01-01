@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -110,6 +111,28 @@ export const buildings = pgTable(
       'buildings_active_has_production_time',
       sql`${t.status} <> 'active' or ${t.lastProductionAt} is not null`,
     ),
+  ],
+);
+
+/**
+ * How many buildings of a type a player has founded for free (spec 7.2). Only
+ * counted up, so selling or losing a building does not take a founding back.
+ */
+export const buildingFoundings = pgTable(
+  'building_foundings',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    playerId: uuid('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    buildingType: text('building_type').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.worldId, t.playerId, t.buildingType] }),
+    check('building_foundings_positive', sql`${t.count} > 0`),
   ],
 );
 

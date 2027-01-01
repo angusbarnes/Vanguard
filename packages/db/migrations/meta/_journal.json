@@ -197,6 +197,13 @@
       "when": 1798700103207,
       "tag": "0027_wonders",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798771825778,
+      "tag": "0028_building_foundings",
+      "breakpoints": true
     }
   ]
 }
