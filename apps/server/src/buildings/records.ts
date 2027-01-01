@@ -198,6 +198,19 @@ export async function loadCurrentJobs(
   return new Map(rows.map((job) => [job.buildingId, job]));
 }
 
+/** All jobs in progress in a world, by building id. See `getBuildingBalances` for why. */
+export async function loadJobsInWorld(
+  db: DbExecutor,
+  worldId: string,
+): Promise<Map<string, ProductionJobRow>> {
+  const rows = await db
+    .select({ job: productionJobs })
+    .from(productionJobs)
+    .innerJoin(buildings, eq(buildings.id, productionJobs.buildingId))
+    .where(and(eq(buildings.worldId, worldId), eq(productionJobs.status, 'in_progress')));
+  return new Map(rows.map(({ job }) => [job.buildingId, job]));
+}
+
 /** Private state of buildings in one world, by building id. */
 export async function loadBuildingStates(
   ctx: GameContext,

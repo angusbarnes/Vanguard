@@ -1,8 +1,9 @@
-import { and, eq, gt, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne } from 'drizzle-orm';
 import {
   assetAccounts,
   assetBalances,
   bankAccounts,
+  buildings,
   type DbExecutor,
   type Transaction,
 } from '@vanguard/db';
@@ -203,6 +204,39 @@ export async function getBalancesByAccount(
   for (const row of rows) {
     const balances = result.get(row.accountId);
     if (balances) balances[row.assetDefinitionId] = row.quantity;
+  }
+  return result;
+}
+
+/**
+ * Non-zero balances in all standing buildings of a world, keyed by account id.
+ * Asking by world instead of by hundreds of ids matters: a request of more than
+ * 16 KB takes 44 ms to reach PostgreSQL in Docker (spec 18.16).
+ */
+export async function getBuildingBalances(
+  db: DbExecutor,
+  worldId: string,
+): Promise<Map<string, AssetBalances>> {
+  const rows = await db
+    .select({
+      accountId: assetBalances.accountId,
+      assetId: assetBalances.assetDefinitionId,
+      quantity: assetBalances.quantity,
+    })
+    .from(assetBalances)
+    .innerJoin(buildings, eq(buildings.inventoryAccountId, assetBalances.accountId))
+    .where(
+      and(
+        eq(buildings.worldId, worldId),
+        ne(buildings.status, 'destroyed'),
+        gt(assetBalances.quantity, 0),
+      ),
+    );
+  const result = new Map<string, AssetBalances>();
+  for (const { accountId, assetId, quantity } of rows) {
+    const balances = result.get(accountId) ?? {};
+    balances[assetId] = quantity;
+    result.set(accountId, balances);
   }
   return result;
 }

@@ -39,6 +39,7 @@ import {
   findPlayerAccountId,
   getBalances,
   getBalancesByAccount,
+  getBuildingBalances,
   getSystemAccountId,
 } from '../assets/accounts';
 import { postTransaction } from '../assets/ledger';
@@ -58,7 +59,7 @@ import { getGameTime } from '../clock/service';
 import { buildingName } from '../buildings/construction';
 import { finishRepairs, nextRepairEnd } from '../buildings/damage';
 import { resumeProduction } from '../buildings/jobs';
-import { loadBuildings, loadCurrentJobs, suppliedTime } from '../buildings/records';
+import { loadBuildings, loadJobsInWorld, suppliedTime } from '../buildings/records';
 import type { GameContext } from '../context';
 import {
   loadConvoys,
@@ -391,14 +392,8 @@ async function loadStandingBuildings(
   worldId: string,
 ): Promise<Map<string, BuildingState>> {
   const records = await loadBuildings(tx, eq(buildings.worldId, worldId));
-  const contents = await getBalancesByAccount(
-    tx,
-    records.map((b) => b.inventoryAccountId),
-  );
-  const jobs = await loadCurrentJobs(
-    tx,
-    records.map((b) => b.id),
-  );
+  const contents = await getBuildingBalances(tx, worldId);
+  const jobs = await loadJobsInWorld(tx, worldId);
   const unitsIn = (amounts: Readonly<Record<string, number>>) =>
     splitContents(ctx.definitions, amounts).units;
   return new Map(
