@@ -7,8 +7,8 @@ import { getMarket } from '../market/service';
 
 /**
  * How much money there is, and what it is worth (spec 22.6). Everything follows
- * from the ledger, so nothing has to be recorded for it: coins are created when a
- * SYSTEM account pays them out, and destroyed when one takes them in.
+ * from the ledger and its totals, so nothing has to be recorded for it: coins are
+ * created when a SYSTEM account pays them out, and destroyed when one takes them in.
  */
 
 const DAYS = 14;
@@ -61,26 +61,32 @@ export async function getEconomy(ctx: GameContext, world: WorldRow): Promise<Eco
     group by 1`);
 
   // What was traded on the market, and for how much, so what an average commodity cost.
-  const traded = await db.execute<{ date: string; asset: string; quantity: string }>(sql`
-    select ${day} as date, e.asset_definition_id as asset, sum(abs(e.quantity_delta)) as quantity
+  const paid = await db.execute<{ date: string; quantity: string }>(sql`
+    select ${day} as date, sum(abs(e.quantity_delta)) as quantity
     from asset_transactions t
     join asset_journal_entries e on e.transaction_id = t.id
     join asset_accounts a on a.id = e.account_id
     where t.world_id = ${world.id} and t.created_at >= ${since}
       and t.transaction_type in ('MARKET_SALE', 'MARKET_PURCHASE')
-      and (a.account_type = 'MARKET' or (a.account_type = 'SYSTEM' and a.system_key = 'mint'))
+      and a.account_type = 'SYSTEM' and a.system_key = 'mint'
+    group by 1`);
+  const goods = await db.execute<{ date: string; asset: string; quantity: string }>(sql`
+    select to_char(day, 'YYYY-MM-DD') as date, asset_definition_id as asset,
+      sum(gained + lost) as quantity
+    from goods_flows
+    where world_id = ${world.id} and day >= (${since})::date and owner_id <> ${world.id}
+      and transaction_type in ('MARKET_SALE', 'MARKET_PURCHASE')
     group by 1, 2`);
 
   const byDate = new Map(flows.map((f) => [f.date, f]));
-  const orders = Map.groupBy(traded, (t) => t.date);
+  const paidOn = new Map(paid.map((p) => [p.date, Number(p.quantity)]));
+  const orders = Map.groupBy(goods, (t) => t.date);
   const indexOn = (date: string): number | null => {
-    let paid = 0;
-    let worth = 0;
-    for (const { asset, quantity } of orders.get(date) ?? []) {
-      if (asset === currency) paid += Number(quantity);
-      else worth += Number(quantity) * (basePrices.get(asset) ?? 0);
-    }
-    return worth > 0 ? (100 * paid) / worth : null;
+    const worth = (orders.get(date) ?? []).reduce(
+      (sum, { asset, quantity }) => sum + Number(quantity) * (basePrices.get(asset) ?? 0),
+      0,
+    );
+    return worth > 0 ? (100 * (paidOn.get(date) ?? 0)) / worth : null;
   };
   const dates = [...new Set([...byDate.keys(), ...orders.keys()])].sort().reverse();
 

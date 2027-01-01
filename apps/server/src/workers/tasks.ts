@@ -5,7 +5,7 @@ import { advanceMarket, purgeMarketHistory } from '../market/prices';
 import { isCatchingUp, processDueTimers } from '../scheduler/processor';
 import { findWorldByKey } from '../world/service';
 import type { PeriodicTask, TaskLogger } from './periodic';
-import { purgeFinishedWork } from './purge';
+import { purgeFinishedWork, purgeMovements } from './purge';
 
 /** The worker's periodic tasks. */
 export function createWorkerTasks(
@@ -57,6 +57,8 @@ export function createWorkerTasks(
       run: async () => {
         const removed = await purgeFinishedWork(ctx);
         if (removed > 0) log.info({ removed }, 'Purged finished jobs');
+        const movements = await purgeMovements(ctx);
+        if (movements > 0) log.info({ movements }, 'Purged old movements of goods');
         const prices = await purgeMarketHistory(ctx);
         if (prices > 0) log.info({ prices }, 'Purged old market prices');
       },

@@ -1479,15 +1479,30 @@ The ledger should be immutable during normal gameplay.
 
 If an administrative correction is necessary, record a new adjustment transaction rather than deleting history.
 
-**Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that writes balances, ownership, transactions or journal entries.
+**Implementation (Milestone 3).** `apps/server/src/assets/ledger.ts` is the only code that changes balances or ownership, or writes down that they changed.
+
+**What is written down (transition plan stage 5b, 2027-01-01).** Every movement goes through the same function and has to balance. How much is kept of it depends on what moved:
+
+| What | Kept | For how long |
+|---|---|---|
+| Coins, trophies, buildings | A journal entry for every movement | For ever |
+| Goods and units, when something happened (a trade, a convoy, a building, a battle) | What it changed in each player's main inventory (`goods_movements`) | 30 real days |
+| All goods and units | Totals: what each player gained and lost on a real day (UTC), by type of transaction (`goods_flows`) | For ever |
+
+- **Why:** a permanent journal of goods was 92% of the database, three quarters of it from automatic collection, and nobody read it. What prevents that something is spent twice is the turn and the check of the balance, not the journal.
+- **A total counts what a player has, wherever it is:** in stores, buildings, armies, convoys and offers. Moving goods between your own places is neither a gain nor a loss. What belongs to nobody, such as goods waiting at the market, is counted under the world itself.
+- **Ownership of a building** moves what is in it without a movement. The totals of players do not show that, and the audit does not need it, because it adds up all owners.
+- **Routine is not an event:** collection, production, food, supplies, income, and jobs that start by themselves are only in the totals.
+- **Players read both** in the History tab: Events (without the hourly income) and By day, for the last 30 days, coins included.
+- **Before the migration** (`0035`) the totals were worked out from the whole journal, so they go back to the beginning of the world.
 
 - **Balanced double entry.** For every asset, the entries of a transaction sum to zero, for unique assets as well as fungible ones. The engine's `validateJournal` checks this before anything is written.
 - **System accounts are the other side** of creation and consumption: `production` (output), `construction` (materials spent and buildings created), `grants` (starting resources), `admin` (corrections), since Milestone 4 `manufacturing` (job inputs and outputs) and `research` (project costs), and since Milestone 6 `battle` (units lost in battle, and since Milestone 7 destroyed buildings with what was lost in them). They exist only in the journal and have no balance row. That lets the database enforce `quantity >= 0` on every balance without exceptions.
 - **Overspending is impossible.** A debit is checked against the balance in memory (4.4), and turns never overlap, so two purchases cannot spend the same resources. The second gets 409 `INSUFFICIENT_ASSETS`, and its whole turn is taken back. The database refuses negative balances as well.
-- **Append-only.** Database triggers reject updates and deletes on transactions and journal entries, even from SQL tools.
+- **Append-only.** Database triggers reject updates and deletes on journal entries, and updates of transactions, even from SQL tools. A transaction can only be deleted when it has no entries, which happens after 30 days if it was about goods only.
 - **Ownership of a building** is the account holding its asset instance. A building's inventory account has no owner of its own; it belongs to whoever owns the building. Selling a building will therefore move its contents with it, with no extra work.
 - **Transaction types so far:** `GRANT`, `CONSTRUCTION`, `FOUNDING`, `COLLECTION`, `ADMIN_ADJUSTMENT`; since Milestone 4 also `RESEARCH_STARTED`, `JOB_STARTED`, `JOB_COMPLETED` and `UNIT_TRANSFER`; since Milestone 5 `ARMY_DEPLOYED` and `ARMY_UNITS_MOVED`; since Milestone 6 `BATTLE_LOSSES`, `INCOME` (8.6) and `TROPHY` (14.7); since Milestone 7 `REPAIR` and `BUILDING_DESTROYED` (16); since then `REPAIR_CANCELLED` and `PRODUCTION` (what a building had made before it was damaged, written down when it is repaired); since the logistics overhaul `STOCK_MOVED`, `CONVOY_SENT`, `CONVOY_ARRIVED`, `CONVOY_RAIDED`, `MARKET_SALE` and `MARKET_PURCHASE`, with the system account `mint`, where coins come from and go to (10.6).
-- **Audit:** `pnpm ledger:verify` recomputes every balance and owner from the journal and reports differences. It also checks that destroyed buildings hold nothing. The integration tests run the same check after every scenario.
+- **Audit:** `pnpm ledger:verify` recomputes the balance of every account of coins, and every owner, from the journal. For goods it adds up everything that exists in a world, item by item, and compares it with everything gained less everything lost. That finds goods that appeared or vanished, but not goods that went to the wrong place; the comparison of memory and database (4.4) and the tests cover that. It also checks that destroyed buildings hold nothing. The integration tests run the same check after every scenario.
 - **Asset definitions** are written in code and synced to `asset_definitions` when the API or worker starts. Definitions removed from code are marked retired, never deleted, because history refers to them. Resources, items, units and buildings share one id space.
 - **Player accounts open on first use**, not at registration, which also covers players who registered before Milestone 3.
 
@@ -3290,7 +3305,8 @@ Use indexes on account IDs, asset definitions and transaction references.
 - `asset_accounts` replaces `owner_reference` with `owner_player_id` (PLAYER accounts only) and `system_key` (SYSTEM accounts only), and adds `world_id`. A check constraint ties them to the account type.
 - `asset_balances` is keyed by (`account_id`, `asset_definition_id`) with `CHECK (quantity >= 0)`. Quantities are whole numbers (`bigint`).
 - `asset_transactions` adds `world_id`, `reference_type` and `game_time`.
-- `asset_transactions` and `asset_journal_entries` have triggers that reject updates and deletes.
+- `asset_journal_entries` has a trigger that rejects updates and deletes, and `asset_transactions` one that rejects updates.
+- Since migration `0035_goods_leave_the_journal` the journal has only coins and unique assets (9.5). `goods_movements` is keyed by player and transaction, and has the net change of the main inventory as JSON. `goods_flows` is keyed by world, owner (a player, or the world itself), day, type of transaction and asset, with `gained` and `lost`.
 
 ## 18.4 Building tables
 
@@ -3668,7 +3684,7 @@ Prices are not assets, so they are not in the ledger. Changes by an admin are re
 
 So what is sent for a change does not depend on the size of the world. Opening the map doubled because the same land had twice as many buildings. The server's time does grow, because it goes through all armies for each change; an index of armies by chunk would end that.
 
-What is left of collecting is almost all writing, and the journal is large. Stage 5 removes both.
+**Since stage 5b** goods are not in the journal (9.5). The database of the development world shrank from 426 to 35 MB, collect all went from 54 to 14 ms, and an hour of timers from 476 to 333 ms.
 
 Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
 
@@ -3890,11 +3906,12 @@ Starting a job in a damaged building is refused with `BUILDING_DAMAGED`.
 GET /api/assets
 GET /api/assets/accounts/:id
 GET /api/assets/transactions
+GET /api/assets/totals
 ```
 
 Players should only be able to inspect accounts they own or are authorised to view.
 
-**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account. Since 2027-01-01 the history covers all of their money accounts as well (9.8), and leaves out what only moved between them.
+**Implementation (Milestone 3).** `GET /api/assets` returns balances and unique assets with their `properties` (9.1). `GET /api/assets/transactions?cursor&limit` returns history newest first, a page at a time, showing only the changes to the player's own account. Since 2027-01-01 the history covers all of their money accounts as well (9.8), and leaves out what only moved between them. Since stage 5b it has no routine (9.5), and `GET /api/assets/totals` returns what was gained and lost on each of the last 30 days.
 
 `GET /api/assets` also says which store orders are paid from, as `goodsFrom`: `automatic`, `main` or the id of a warehouse. `PUT /api/stores/paying` with `{ goodsFrom }` changes it (8.8). Refusal: `STORE_NOT_FOUND`.
 
@@ -4380,7 +4397,7 @@ The following properties must always hold:
 2. No army can participate in two active battles simultaneously.
 3. Unit quantities cannot become negative.
 4. A completed trade cannot be reversed through normal player commands.
-5. Every asset transfer has a corresponding ledger record.
+5. Every transfer of coins or unique assets is in the journal, and all goods that exist are what was gained less what was lost.
 6. A destroyed capital provides no further protection or collection effects.
 7. A battle cannot resolve after being completed.
 8. A timer that has been handled cannot be due again.
@@ -4804,6 +4821,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-01 | After M8 | 9.5, 18.3, 18.16, 20.3, 24.3 | Transition plan stage 5b: goods and units leave the journal. There are totals per day, and events are kept for 30 days. The History tab shows both. |
 | 2027-01-01 | After M8 | 4.4, 9.5, 18.16, 24.3 | Transition plan stage 5a: changes happen in memory first, and each turn saves once. `tools/replay-world.ts` shows that two versions of the code play the same world in the same way. No game rule changed. |
 | 2027-01-01 | After M8 | 4.5, 6.7, 17.2, 18.16, 20.2, 20.6, 20.7, 20.10, 21, 21.1 (new) | Transition plan stage 4d: clients are told only about the area they look at, their own things, and armies on their way to their buildings. From far away the server sends settlements instead of buildings. Claims, a player's buildings and single battles have requests of their own. No game rule changed. Stage 4 is complete. |
 | 2027-01-01 | After M8 | 4.5 (new) | Transition plan stage 4d, first step: one module decides what a player may know. No change to what anybody sees. |

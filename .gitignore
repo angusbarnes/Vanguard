@@ -30,3 +30,6 @@ Thumbs.db
 # Claude Code local settings
 .claude/settings.local.json
 .claude/launch.json
+
+# Copies of the database made before a migration that deletes something.
+backups/

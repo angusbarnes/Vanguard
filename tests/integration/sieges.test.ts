@@ -498,8 +498,6 @@ describe('guards', () => {
     const { contents, health } = await view(outpost);
     expect(health).toBe(150);
     expect(contents.infantry).toBeGreaterThan(45);
-    const types = (await t.ctx.db.select().from(assetTransactions)).map((x) => x.transactionType);
-    expect(types).toContain('ARMY_DEPLOYED');
     const [stored] = await t.ctx.db.select().from(armies).where(eq(armies.id, guards!.id));
     expect(stored).toMatchObject({ status: 'disbanded', targetBuildingId: null });
   });

@@ -2,8 +2,9 @@ import { sql } from 'drizzle-orm';
 import type { DbExecutor } from '@vanguard/db';
 
 /**
- * Audits the ledger (spec 24.3): stored balances and ownership must be
- * exactly what the journal says. Returns a description of every problem.
+ * Audits the ledger (spec 24.3): stored money and ownership must be exactly what
+ * the journal says, and all goods together what was ever gained less what was lost.
+ * Returns a description of every problem.
  */
 export async function verifyLedger(db: DbExecutor): Promise<string[]> {
   const checks = [
@@ -16,7 +17,8 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
     sql`
       select 'transaction ' || t.id || ' has no journal entries' as problem
       from asset_transactions t
-      where not exists (select 1 from asset_journal_entries e where e.transaction_id = t.id)`,
+      where not exists (select 1 from asset_journal_entries e where e.transaction_id = t.id)
+        and not exists (select 1 from goods_movements m where m.transaction_id = t.id)`,
     sql`
       with journal as (
         select e.account_id, e.asset_definition_id, sum(e.quantity_delta) as total
@@ -24,14 +26,36 @@ export async function verifyLedger(db: DbExecutor): Promise<string[]> {
         join asset_accounts a on a.id = e.account_id
         where a.account_type <> 'SYSTEM' and e.unique_asset_instance_id is null
         group by e.account_id, e.asset_definition_id
+      ), money as (
+        select b.* from asset_balances b
+        join asset_definitions d on d.id = b.asset_definition_id
+        where d.category = 'currency'
       )
       select 'account ' || coalesce(j.account_id, b.account_id) || ' holds '
              || coalesce(b.quantity, 0) || ' ' || coalesce(j.asset_definition_id, b.asset_definition_id)
              || ' but its journal says ' || coalesce(j.total, 0) as problem
       from journal j
-      full join asset_balances b
+      full join money b
         on b.account_id = j.account_id and b.asset_definition_id = j.asset_definition_id
       where coalesce(j.total, 0) <> coalesce(b.quantity, 0)`,
+    sql`
+      with held as (
+        select a.world_id, b.asset_definition_id, sum(b.quantity) as total
+        from asset_balances b
+        join asset_accounts a on a.id = b.account_id
+        join asset_definitions d on d.id = b.asset_definition_id
+        where d.category <> 'currency'
+        group by 1, 2
+      ), moved as (
+        select world_id, asset_definition_id, sum(gained - lost) as total
+        from goods_flows
+        group by 1, 2
+      )
+      select 'all stores together hold ' || coalesce(h.total, 0) || ' ' || asset_definition_id
+             || ' but ' || coalesce(m.total, 0) || ' should be there' as problem
+      from held h
+      full join moved m using (world_id, asset_definition_id)
+      where coalesce(h.total, 0) <> coalesce(m.total, 0)`,
     sql`
       select 'asset instance ' || i.id || ' is not held by the account that last received it' as problem
       from asset_instances i

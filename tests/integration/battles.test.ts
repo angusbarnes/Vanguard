@@ -6,6 +6,7 @@ import {
   type Army,
   type Battle,
   type BattleDetailResponse,
+  type GoodsTotalsResponse,
   type UnitHolder,
 } from '@vanguard/shared';
 import { foreignArmyName } from '../../apps/server/src/armies/records';
@@ -156,11 +157,18 @@ describe('a battle', () => {
     expect(inBattle(over, b)).toMatchObject({ name: b.name, ownerColour: 2 });
     expect(messages).toContain(`You won: ${battle.name} (14, 5).`);
     expect(messages).toContain(`You lost: ${battle.name} (14, 5).`);
-    const losses = await t.ctx.db
-      .select()
-      .from(assetTransactions)
-      .where(eq(assetTransactions.transactionType, 'BATTLE_LOSSES'));
-    expect(losses.length).toBeGreaterThan(5);
+    const totals = (await alice.request('GET', '/api/assets/totals')).json<GoodsTotalsResponse>();
+    const fallen = totals.days.flatMap((d) => d.flows.filter((f) => f.type === 'BATTLE_LOSSES'));
+    const losses = inBattle(over, a)!.losses!;
+    expect(fallen).toEqual(
+      Object.entries(losses).map(([assetId, lost]) => ({
+        type: 'BATTLE_LOSSES',
+        assetId,
+        gained: 0,
+        lost,
+      })),
+    );
+    expect(losses.infantry).toBeGreaterThan(0);
   });
 
   it('gives the same result when the worker was away the whole time', async () => {

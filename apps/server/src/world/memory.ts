@@ -6,6 +6,7 @@ import {
   armies,
   assetAccounts,
   assetBalances,
+  assetDefinitions,
   assetInstances,
   bankAccounts,
   battleParticipants,
@@ -82,6 +83,8 @@ const KNOWN_ACCOUNTS = ['PLAYER', 'SYSTEM', 'MARKET', 'BANK'] as const;
 
 export class WorldMemory {
   private loaded = false;
+  /** The ids of everything that is money. */
+  readonly currencies = new Set<string>();
   /** Lines of history that wait to be saved with the rest. */
   private history: HistoryLine[] = [];
   /** Names a new row. A tool that repeats what happened can give its own. */
@@ -139,7 +142,7 @@ export class WorldMemory {
 
   readonly armies = this.table(
     (a: typeof armies.$inferSelect) => a.id,
-    { world: (a) => a.worldId },
+    { world: (a) => a.worldId, account: (a) => a.inventoryAccountId },
     (a) => a.status === 'active',
   );
   /** Those going on, and those whose victors still stand side by side. */
@@ -152,7 +155,11 @@ export class WorldMemory {
   );
   readonly convoys = this.table(
     (c: typeof convoys.$inferSelect) => c.id,
-    { world: (c) => c.worldId, destination: (c) => c.toBuildingId },
+    {
+      world: (c) => c.worldId,
+      destination: (c) => c.toBuildingId,
+      account: (c) => c.inventoryAccountId,
+    },
     (c) => c.status === 'travelling',
   );
 
@@ -185,7 +192,7 @@ export class WorldMemory {
   /** Open ones, for when they expire. What is in them is only in the database. */
   readonly offers = this.table(
     (o: typeof tradeOffers.$inferSelect) => o.id,
-    { world: (o) => o.worldId },
+    { world: (o) => o.worldId, account: (o) => o.escrowAccountId },
     (o) => o.status === 'open',
   );
 
@@ -297,6 +304,25 @@ export class WorldMemory {
     return player;
   }
 
+  /**
+   * Who has what is in an account: a player, or the world itself if it is nobody.
+   * Null for a SYSTEM account, which has nothing.
+   */
+  holderOf(accountId: string): string | null {
+    const known = this.accounts.get(accountId);
+    if (known)
+      return known.accountType === 'SYSTEM' ? null : (known.ownerPlayerId ?? known.worldId);
+    const [building] = this.buildings.by('account', accountId);
+    const [carrier] = [
+      ...this.armies.by('account', accountId),
+      ...this.convoys.by('account', accountId),
+    ];
+    const [offer] = this.offers.by('account', accountId);
+    const holder = building?.ownerPlayerId ?? carrier?.ownerPlayerId ?? offer?.sellerPlayerId;
+    if (!holder) throw new Error(`Account ${accountId} belongs to nothing`);
+    return holder;
+  }
+
   private describe(row: BuildingRow): BuildingRecord {
     const { name, colour } = this.player(row.ownerPlayerId);
     const at = this.deposits.get(row.depositId === null ? null : String(row.depositId));
@@ -325,6 +351,11 @@ export class WorldMemory {
   }
 
   private async read(tx: Transaction): Promise<void> {
+    const money = await tx
+      .select({ id: assetDefinitions.id })
+      .from(assetDefinitions)
+      .where(eq(assetDefinitions.category, 'currency'));
+    money.forEach(({ id }) => this.currencies.add(id));
     (await readPlayers(tx)).forEach((p) => this.players.put(p));
     const deposits = await tx
       .select({
@@ -436,6 +467,7 @@ export class WorldMemory {
 
   private clear(): void {
     this.history = [];
+    this.currencies.clear();
     for (const [, table] of this.tables()) table.clear();
   }
 

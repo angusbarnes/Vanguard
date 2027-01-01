@@ -246,6 +246,13 @@
       "when": 1798789605354,
       "tag": "0034_timers_from_the_world",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798799183834,
+      "tag": "0035_goods_leave_the_journal",
+      "breakpoints": true
     }
   ]
 }

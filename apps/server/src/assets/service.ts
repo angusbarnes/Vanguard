@@ -1,10 +1,12 @@
-import { and, desc, eq, exists, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import {
   assetAccounts,
   assetJournalEntries,
   assetTransactions,
   bankAccounts,
   buildings,
+  goodsFlows,
+  goodsMovements,
   players,
   type WorldRow,
 } from '@vanguard/db';
@@ -13,6 +15,7 @@ import type {
   AccountResponse,
   AdjustAssetsRequest,
   AssetBalances,
+  GoodsTotalsResponse,
   PlayerAssetsResponse,
   TransactionsResponse,
 } from '@vanguard/shared';
@@ -84,7 +87,7 @@ export async function getAccount(
   return { id: accountId, type: row.type, balances };
 }
 
-/** Ledger history of the player's main inventory and of all their money, newest first. */
+/** What happened to the player's main inventory and to all their money, newest first (spec 9.5). */
 export async function getTransactions(
   ctx: GameContext,
   playerId: string,
@@ -103,16 +106,31 @@ export async function getTransactions(
     .where(
       and(
         page.cursor ? lt(assetTransactions.id, page.cursor) : undefined,
-        exists(
-          ctx.db
-            .select({ id: assetJournalEntries.id })
-            .from(assetJournalEntries)
-            .where(
-              and(
-                eq(assetJournalEntries.transactionId, assetTransactions.id),
-                inArray(assetJournalEntries.accountId, own),
+        // It comes every hour, and is in the totals.
+        ne(assetTransactions.transactionType, 'INCOME'),
+        or(
+          exists(
+            ctx.db
+              .select({ id: assetJournalEntries.id })
+              .from(assetJournalEntries)
+              .where(
+                and(
+                  eq(assetJournalEntries.transactionId, assetTransactions.id),
+                  inArray(assetJournalEntries.accountId, own),
+                ),
               ),
-            ),
+          ),
+          exists(
+            ctx.db
+              .select({ id: goodsMovements.transactionId })
+              .from(goodsMovements)
+              .where(
+                and(
+                  eq(goodsMovements.transactionId, assetTransactions.id),
+                  eq(goodsMovements.playerId, playerId),
+                ),
+              ),
+          ),
         ),
       ),
     )
@@ -122,19 +140,21 @@ export async function getTransactions(
   const last = visible.at(-1);
   if (!last) return { transactions: [], nextCursor: null };
 
+  const ids = visible.map((t) => t.id);
   const entries = await ctx.db
     .select()
     .from(assetJournalEntries)
     .where(
       and(
         inArray(assetJournalEntries.accountId, own),
-        inArray(
-          assetJournalEntries.transactionId,
-          visible.map((t) => t.id),
-        ),
+        inArray(assetJournalEntries.transactionId, ids),
       ),
     );
-  const changes = new Map<number, Record<string, number>>();
+  const goods = await ctx.db
+    .select()
+    .from(goodsMovements)
+    .where(and(eq(goodsMovements.playerId, playerId), inArray(goodsMovements.transactionId, ids)));
+  const changes = new Map(goods.map((m) => [m.transactionId, { ...m.changes }]));
   for (const e of entries) {
     const change = changes.get(e.transactionId) ?? {};
     change[e.assetDefinitionId] = (change[e.assetDefinitionId] ?? 0) + e.quantityDelta;
@@ -152,6 +172,61 @@ export async function getTransactions(
       ),
     })),
     nextCursor: rows.length > page.limit ? last.id : null,
+  };
+}
+
+/** Real days of totals that a player can see. */
+const TOTAL_DAYS = 30;
+
+/** What the player got and lost on each day, by what it was for (spec 9.5). Newest first. */
+export async function getGoodsTotals(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+): Promise<GoodsTotalsResponse> {
+  const since = sql`(now() at time zone 'UTC')::date - ${TOTAL_DAYS}::int`;
+  const goods = await ctx.db
+    .select()
+    .from(goodsFlows)
+    .where(
+      and(
+        eq(goodsFlows.worldId, world.id),
+        eq(goodsFlows.ownerId, playerId),
+        gt(goodsFlows.day, since),
+      ),
+    );
+  // Coins are in the journal. Between the player's own accounts they cancel out.
+  const coins = await ctx.db.execute<typeof goodsFlows.$inferSelect>(sql`
+    select day, type as "transactionType", asset as "assetDefinitionId",
+      sum(greatest(delta, 0))::float8 as gained, sum(greatest(-delta, 0))::float8 as lost
+    from (
+      select to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+        t.transaction_type as type, e.asset_definition_id as asset, sum(e.quantity_delta) as delta
+      from bank_accounts k
+      join asset_journal_entries e on e.account_id = k.account_id
+      join asset_transactions t on t.id = e.transaction_id
+      where k.world_id = ${world.id} and k.player_id = ${playerId}
+        and (t.created_at at time zone 'UTC')::date > ${since}
+      group by t.id, e.asset_definition_id
+      having sum(e.quantity_delta) <> 0
+    ) changes
+    group by 1, 2, 3`);
+  const rows = [...goods, ...coins].sort(
+    (a, b) =>
+      b.day.localeCompare(a.day) ||
+      a.transactionType.localeCompare(b.transactionType) ||
+      a.assetDefinitionId.localeCompare(b.assetDefinitionId),
+  );
+  return {
+    days: [...Map.groupBy(rows, (r) => r.day)].map(([date, flows]) => ({
+      date,
+      flows: flows.map((f) => ({
+        type: f.transactionType,
+        assetId: f.assetDefinitionId,
+        gained: f.gained,
+        lost: f.lost,
+      })),
+    })),
   };
 }
 

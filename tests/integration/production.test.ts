@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { assetTransactions, playerResearch, players, productionJobs } from '@vanguard/db';
+import { playerResearch, players, productionJobs } from '@vanguard/db';
 import type { OwnedBuilding, ResearchResponse, StartResearchResponse } from '@vanguard/shared';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import {
@@ -92,13 +92,8 @@ describe('jobs', () => {
     // Reading shows it finished without writing anything...
     expect(await view(factory)).toMatchObject({ contents: { fuel: 10 }, job: null });
     expect((await t.ctx.db.select().from(productionJobs))[0]?.status).toBe('in_progress');
-    // ...and the next command settles it, dated when it was due.
+    // ...and the next command settles it.
     expect((await make(factory, 'fuel')).statusCode).toBe(201);
-    const [delivery] = await t.ctx.db
-      .select()
-      .from(assetTransactions)
-      .where(eq(assetTransactions.transactionType, 'JOB_COMPLETED'));
-    expect(delivery?.gameTime.toISOString()).toBe('2030-01-01T04:30:00.000Z');
     await work();
     expect((await view(factory)).contents).toEqual({ fuel: 10 });
   });

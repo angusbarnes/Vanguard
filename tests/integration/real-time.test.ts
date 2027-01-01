@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { assetTransactions, players, tradeOffers } from '@vanguard/db';
+import { buildings, players, tradeOffers } from '@vanguard/db';
 import { HOUR_MS } from '@vanguard/game-engine';
 import type { Trade } from '@vanguard/shared';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
@@ -83,13 +83,7 @@ it('counts time away in real hours, and gets the same result however late', asyn
   // The worker sleeps through the whole of it.
   await pass(limit * 3);
 
-  const collections = await t.ctx.db
-    .select()
-    .from(assetTransactions)
-    .where(eq(assetTransactions.transactionType, 'COLLECTION'))
-    .orderBy(assetTransactions.gameTime);
+  const [mine] = await t.ctx.db.select().from(buildings).where(eq(buildings.buildingType, 'mine'));
   // At speed 10, the game time of the last one is ten times the limit after leaving.
-  expect(collections.at(-1)!.gameTime.getTime()).toBe(
-    leftAt - HOUR_MS + 10 * HOUR_MS * (limit + 1),
-  );
+  expect(mine!.lastProductionAt!.getTime()).toBe(leftAt - HOUR_MS + 10 * HOUR_MS * (limit + 1));
 });

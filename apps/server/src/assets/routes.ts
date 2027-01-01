@@ -4,6 +4,7 @@ import {
   transactionsQuerySchema,
   type AccountResponse,
   type PlayerAssetsResponse,
+  type GoodsTotalsResponse,
   type TransactionsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -11,7 +12,7 @@ import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { ensurePlayerAccount } from './accounts';
-import { getAccount, getPlayerAssets, getTransactions } from './service';
+import { getAccount, getPlayerAssets, getGoodsTotals, getTransactions } from './service';
 
 const accountParamsSchema = z.object({ id: z.string().uuid() });
 
@@ -35,5 +36,10 @@ export async function assetRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const query = parseInput(transactionsQuerySchema, request.query);
     const accountId = await ensurePlayerAccount(ctx, await currentWorld(), player.id);
     return getTransactions(ctx, player.id, accountId, query);
+  });
+
+  app.get('/api/assets/totals', async (request): Promise<GoodsTotalsResponse> => {
+    const { player } = requireAuth(request);
+    return getGoodsTotals(ctx, await currentWorld(), player.id);
   });
 }

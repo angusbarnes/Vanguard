@@ -13,6 +13,7 @@ import type {
   OwnedBuildingResponse,
   StartJobRequest,
   StartResearchResponse,
+  GoodsTotalsResponse,
   TransactionsResponse,
   TransferUnitsRequest,
   TransferUnitsResponse,
@@ -27,6 +28,8 @@ export const fetchTransactions = (cursor?: number) =>
     'GET',
     `/api/assets/transactions${cursor ? `?cursor=${cursor}` : ''}`,
   );
+
+export const fetchGoodsTotals = () => apiRequest<GoodsTotalsResponse>('GET', '/api/assets/totals');
 
 /** All of the player's buildings, or only some. */
 export const fetchOwnBuildings = (ids?: readonly string[]) =>

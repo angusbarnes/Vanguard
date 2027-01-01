@@ -13,8 +13,12 @@ import { publishStocks, publishToPlayer } from '../realtime/publish';
  * The asset ledger (spec 9.5). This is the only code that may change a
  * balance or the holder of a unique asset.
  *
- * It always runs inside the caller's database transaction, so a movement
- * commits or rolls back together with whatever caused it (spec 23.1).
+ * Coins, trophies and buildings have a journal, which says for ever where they came
+ * from. Goods and units move too often for that: of those there are totals, and for
+ * a month what players may want to read.
+ *
+ * It always runs inside the caller's turn, so a movement happens or is taken back
+ * together with whatever caused it (spec 23.1).
  */
 
 export type TransactionType =
@@ -66,33 +70,89 @@ export interface LedgerPosting {
   entries: readonly JournalEntry[];
 }
 
+/** What goes on all the time by itself. Players see the totals of it. */
+const ROUTINE: ReadonlySet<TransactionType> = new Set([
+  'COLLECTION',
+  'PRODUCTION',
+  'CONSUMPTION',
+  'JOB_COMPLETED',
+  'INCOME',
+  'SUPPLY',
+]);
+
+const isRoutine = ({ type, actorPlayerId }: LedgerPosting) =>
+  ROUTINE.has(type) || (type === 'JOB_STARTED' && actorPlayerId === null);
+
 /**
  * Moves assets at once. Fails, and with it the turn, if somebody does not have
- * what they are to give. The journal is saved with everything else of the turn.
+ * what they are to give. What is written down is saved with the rest of the turn.
  */
 export async function postTransaction(tx: Transaction, posting: LedgerPosting): Promise<void> {
-  const { entries } = posting;
+  const { entries, worldId } = posting;
+  const memory = memoryOf(tx);
   validateJournal(entries);
   applyBalanceChanges(tx, entries);
   applyInstanceMoves(tx, entries);
-  memoryOf(tx).write({
-    transaction: {
-      worldId: posting.worldId,
+
+  const isJournaled = (e: JournalEntry) => !!e.instanceId || memory.currencies.has(e.assetId);
+  const journaled = entries.filter(isJournaled);
+  const goods = entries.filter((e) => !isJournaled(e));
+  const flows = [...netChanges(goods, (id) => memory.holderOf(id))].flatMap(([ownerId, changes]) =>
+    Object.entries(changes).map(([assetId, delta]) => ({
+      worldId,
+      ownerId,
       transactionType: posting.type,
-      actorPlayerId: posting.actorPlayerId,
-      referenceType: posting.reference?.type ?? null,
-      referenceId: posting.reference?.id ?? null,
-      description: posting.description,
-      gameTime: new Date(posting.gameTime),
-    },
-    entries: entries.map((e) => ({
-      accountId: e.accountId,
-      assetDefinitionId: e.assetId,
-      quantityDelta: e.delta,
-      uniqueAssetInstanceId: e.instanceId ?? null,
+      assetId,
+      delta,
     })),
-  });
+  );
+  if (flows.length > 0) memory.write({ flows });
+
+  const movements = isRoutine(posting)
+    ? []
+    : [...netChanges(goods, (id) => memory.accounts.get(id)?.ownerPlayerId ?? null)].map(
+        ([playerId, changes]) => ({ playerId, changes }),
+      );
+  if (journaled.length + movements.length > 0) {
+    memory.write({
+      transaction: {
+        worldId,
+        transactionType: posting.type,
+        actorPlayerId: posting.actorPlayerId,
+        referenceType: posting.reference?.type ?? null,
+        referenceId: posting.reference?.id ?? null,
+        description: posting.description,
+        gameTime: new Date(posting.gameTime),
+      },
+      entries: journaled.map((e) => ({
+        accountId: e.accountId,
+        assetDefinitionId: e.assetId,
+        quantityDelta: e.delta,
+        uniqueAssetInstanceId: e.instanceId ?? null,
+      })),
+      movements,
+    });
+  }
   await announceStocks(tx, entries);
+}
+
+/** What entries add up to for each holder. Left out is who ends with what they had. */
+function netChanges(
+  entries: readonly JournalEntry[],
+  holderOf: (accountId: string) => string | null,
+): Map<string, Record<string, number>> {
+  const all = new Map<string, Record<string, number>>();
+  for (const { accountId, assetId, delta } of entries) {
+    const holder = holderOf(accountId);
+    if (!holder) continue;
+    const changes = all.get(holder) ?? {};
+    const sum = (changes[assetId] ?? 0) + delta;
+    if (sum === 0) delete changes[assetId];
+    else changes[assetId] = sum;
+    all.set(holder, changes);
+  }
+  for (const [holder, changes] of all) if (Object.keys(changes).length === 0) all.delete(holder);
+  return all;
 }
 
 /** Tells owners which of their buildings something went into or out of, or that their money moved. */

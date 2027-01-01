@@ -56,7 +56,7 @@ export const accountResponseSchema = z.object({
   balances: assetBalancesSchema,
 });
 
-/** One ledger transaction as it affected the player's own account. */
+/** One transaction as it affected the player's main inventory and accounts. */
 export const ledgerTransactionSchema = z.object({
   id: z.number().int(),
   type: z.string(),
@@ -76,6 +76,25 @@ export const transactionsResponseSchema = z.object({
   transactions: z.array(ledgerTransactionSchema),
   /** Pass as `cursor` to load the next page; null on the last page. */
   nextCursor: z.number().int().nullable(),
+});
+
+/** What a player got and lost on a real day, wherever it was. */
+export const goodsTotalsResponseSchema = z.object({
+  days: z.array(
+    z.object({
+      /** UTC, as YYYY-MM-DD. */
+      date: z.string(),
+      flows: z.array(
+        z.object({
+          /** The type of the transactions. */
+          type: z.string(),
+          assetId: z.string(),
+          gained: z.number().int(),
+          lost: z.number().int(),
+        }),
+      ),
+    }),
+  ),
 });
 
 export const adjustAssetsRequestSchema = z.object({
@@ -102,4 +121,5 @@ export type PlayerAssetsResponse = z.infer<typeof playerAssetsResponseSchema>;
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
 export type LedgerTransaction = z.infer<typeof ledgerTransactionSchema>;
 export type TransactionsResponse = z.infer<typeof transactionsResponseSchema>;
+export type GoodsTotalsResponse = z.infer<typeof goodsTotalsResponseSchema>;
 export type AdjustAssetsRequest = z.infer<typeof adjustAssetsRequestSchema>;

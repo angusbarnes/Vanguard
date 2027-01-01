@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   jsonb,
   pgEnum,
@@ -20,8 +21,10 @@ import { worlds } from './world';
  * Assets and the ledger (spec 9, 18.3).
  *
  * Only the ledger service (apps/server/src/assets/ledger.ts) may write to
- * balances, instances, transactions and journal entries. Database triggers
- * additionally make transactions and journal entries append-only.
+ * balances, instances, transactions, journal entries, movements and flows.
+ * The journal has coins, trophies and buildings, for ever: database triggers make
+ * it append-only. Of goods and units there are only totals, and a history of a
+ * month (spec 9.5).
  */
 
 export const assetClassEnum = pgEnum('asset_class', ['fungible', 'unique']);
@@ -134,6 +137,7 @@ export const assetTransactions = pgTable(
   (t) => [
     index('asset_transactions_reference_idx').on(t.referenceType, t.referenceId),
     index('asset_transactions_actor_idx').on(t.actorPlayerId, t.transactionType),
+    index('asset_transactions_created_idx').on(t.createdAt),
   ],
 );
 
@@ -162,6 +166,58 @@ export const assetJournalEntries = pgTable(
       sql`${t.quantityDelta} <> 0
         and (${t.uniqueAssetInstanceId} is null or ${t.quantityDelta} in (-1, 1))`,
     ),
+  ],
+);
+
+/**
+ * What a transaction changed in the main inventory of a player, apart from what is
+ * in the journal. Only for the player to read, and deleted after a month.
+ */
+export const goodsMovements = pgTable(
+  'goods_movements',
+  {
+    transactionId: bigint('transaction_id', { mode: 'number' })
+      .notNull()
+      .references(() => assetTransactions.id, { onDelete: 'cascade' }),
+    playerId: uuid('player_id')
+      .notNull()
+      .references(() => players.id),
+    /** Signed amounts by asset id. */
+    changes: jsonb('changes').$type<Record<string, number>>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.playerId, t.transactionId] }),
+    index('goods_movements_transaction_idx').on(t.transactionId),
+  ],
+);
+
+/**
+ * How many goods and units a player got and lost on a real day, wherever they
+ * were, by the type of transaction. Moving them between one's own stores is
+ * neither. All of them together are what there is in the world.
+ */
+export const goodsFlows = pgTable(
+  'goods_flows',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    /** UTC. */
+    day: date('day', { mode: 'string' }).notNull(),
+    /** A player. Or the world itself, for what belongs to nobody, like the stock of the market. */
+    ownerId: uuid('owner_id').notNull(),
+    transactionType: text('transaction_type').notNull(),
+    assetDefinitionId: text('asset_definition_id')
+      .notNull()
+      .references(() => assetDefinitions.id),
+    gained: bigint('gained', { mode: 'number' }).notNull().default(0),
+    lost: bigint('lost', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({
+      name: 'goods_flows_pk',
+      columns: [t.worldId, t.ownerId, t.day, t.transactionType, t.assetDefinitionId],
+    }),
   ],
 );
 

@@ -20,7 +20,7 @@ import {
   type JournalEntry,
   type Vault,
 } from '@vanguard/game-engine';
-import { changeRow, memoryOf } from '../world/memory';
+import { changeRow, memoryOf, saveChanges } from '../world/memory';
 import { AppError } from '../api/errors';
 import { legOf } from '../armies/records';
 import { getBalancesByAccount, getSystemAccountId } from '../assets/accounts';
@@ -345,6 +345,7 @@ export async function raidedBy(
   bankBuildingId: string,
   playerId: string,
 ): Promise<number> {
+  await saveChanges(tx); // An earlier hit may be part of this turn.
   const [row] = await tx
     .select({ total: sum(assetJournalEntries.quantityDelta) })
     .from(assetTransactions)

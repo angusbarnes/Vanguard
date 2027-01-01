@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assetTransactions, armies, players } from '@vanguard/db';
+import { armies, goodsFlows, players } from '@vanguard/db';
 import { positionAt } from '@vanguard/game-engine';
 import type { Army, UnitHolder } from '@vanguard/shared';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
@@ -314,12 +314,12 @@ describe('other players', () => {
   });
 });
 
-it('records army movements of units in the ledger', async () => {
+it('counts neither a gain nor a loss when units move', async () => {
   const army = await mustCreate(barracks, 5);
   await transfer(ref(army), barracks, 5);
-  const rows = await t.ctx.db.select().from(assetTransactions);
-  expect(rows.filter((r) => r.referenceId === army.id).map((r) => r.description)).toEqual([
-    `Moved 5 × Infantry from Barracks at (5, 5) to ${army.name}`,
-    `Moved 5 × Infantry from ${army.name} to Barracks at (5, 5)`,
-  ]);
+  const moves = await t.ctx.db
+    .select()
+    .from(goodsFlows)
+    .where(like(goodsFlows.transactionType, 'ARMY_%'));
+  expect(moves).toEqual([]);
 });

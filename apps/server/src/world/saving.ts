@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { assetJournalEntries, assetTransactions, type Transaction } from '@vanguard/db';
+import {
+  assetJournalEntries,
+  assetTransactions,
+  goodsFlows,
+  goodsMovements,
+  type Transaction,
+} from '@vanguard/db';
 import { shapeOf, type Row, type TableShape } from './rows';
 
 /**
@@ -24,13 +30,26 @@ export interface UnsavedTable {
   mayExist: boolean;
 }
 
-/** A transaction of the ledger with its entries, or a line of some other history. */
+/** What a holder of goods has got, or lost, by a type of transaction. */
+export interface Flow {
+  worldId: string;
+  ownerId: string;
+  transactionType: string;
+  assetId: string;
+  delta: number;
+}
+
+/** What waits to be saved besides rows of the world. */
 export type HistoryLine =
   | { table: PgTable; values: Row }
+  /** A transaction of the ledger, with its journal and what players may read of it. */
   | {
       transaction: typeof assetTransactions.$inferInsert;
       entries: Omit<typeof assetJournalEntries.$inferInsert, 'transactionId'>[];
-    };
+      movements: Omit<typeof goodsMovements.$inferInsert, 'transactionId'>[];
+    }
+  /** These are added up, so they take no more room for happening more often. */
+  | { flows: Flow[] };
 
 /**
  * How much goes into one statement. The time that the database takes to receive
@@ -66,8 +85,15 @@ export async function writeChanges(
         shapeOf(assetJournalEntries),
         numbered.flatMap(({ id, entries }) => entries.map((e) => ({ ...e, transactionId: id }))),
       ),
+      ...inserts(
+        shapeOf(goodsMovements),
+        numbered.flatMap(({ id, movements }) =>
+          movements.map((m) => ({ ...m, transactionId: id })),
+        ),
+      ),
     );
   }
+  statements.push(...addFlows(history.flatMap((line) => ('flows' in line ? line.flows : []))));
   const others = Map.groupBy(
     history.flatMap((line) => ('table' in line ? [line] : [])),
     (line) => line.table,
@@ -177,6 +203,34 @@ function* updates(shape: TableShape, rows: readonly UnsavedRow[]) {
         expected: count,
       };
     }
+  }
+}
+
+/** Adds what was gained and lost to the totals of today. */
+function* addFlows(flows: readonly Flow[]) {
+  const totals = Map.groupBy(flows, (f) =>
+    [f.worldId, f.ownerId, f.transactionType, f.assetId].join(),
+  );
+  const sumOf = (list: readonly Flow[], sign: 1 | -1) =>
+    list.reduce((sum, f) => sum + Math.max(0, sign * f.delta), 0);
+  const rows = [...totals.values()].map((list) => ({
+    worldId: list[0]!.worldId,
+    ownerId: list[0]!.ownerId,
+    transactionType: list[0]!.transactionType,
+    assetDefinitionId: list[0]!.assetId,
+    gained: sumOf(list, 1),
+    lost: sumOf(list, -1),
+  }));
+  const shape = shapeOf(goodsFlows);
+  const keys = Object.keys(rows[0] ?? {});
+  const columns = keys.map((key) => name(shape.columns.find((c) => c.key === key)!.name));
+  for (const { source } of pieces(shape, keys, rows)) {
+    yield {
+      query: sql`insert into goods_flows as t (day, ${list(columns.map((c) => sql`${c}`))})
+        select (now() at time zone 'UTC')::date, ${list(keys.map((_, i) => from(i)))} from ${source}
+        on conflict (world_id, owner_id, day, transaction_type, asset_definition_id)
+        do update set gained = t.gained + excluded.gained, lost = t.lost + excluded.lost`,
+    };
   }
 }
 

@@ -2,10 +2,16 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assetBalances, assetTransactions, buildings, players } from '@vanguard/db';
 import { realTimeAt } from '@vanguard/game-engine';
-import type { ClockTimeline, CollectResponse, TransactionsResponse } from '@vanguard/shared';
+import type {
+  ClockTimeline,
+  CollectResponse,
+  GoodsTotalsResponse,
+  TransactionsResponse,
+} from '@vanguard/shared';
 import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { setPresence } from '../../apps/server/src/realtime/presence';
+import { purgeMovements } from '../../apps/server/src/workers/purge';
 import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/import';
 import {
   addPlayer,
@@ -332,15 +338,7 @@ describe('capitals', () => {
     t.clock.advanceHours(100);
     await runWorker(t, worldId);
 
-    const mined = async () =>
-      (
-        await t.ctx.db
-          .select()
-          .from(assetTransactions)
-          .where(eq(assetTransactions.transactionType, 'COLLECTION'))
-      ).at(-1);
     // The last collection is on the minute, not on the hour.
-    expect((await mined())?.gameTime.toISOString()).toBe('2030-01-01T17:30:00.000Z');
     const { iron = 0 } = await alice.balances();
     const income = Math.floor((105 / 24) * 10); // The capital itself still pays.
     expect(iron).toBe(180 + 155 + income);
@@ -365,11 +363,10 @@ describe('capitals', () => {
     t.clock.advanceHours(30);
     await runWorker(t, worldId);
     expect(await alice.balances()).toMatchObject({ wood: 210 + 12 + 10, iron: 60 + 12 + 10 });
-    const income = await t.ctx.db
-      .select()
-      .from(assetTransactions)
-      .where(eq(assetTransactions.transactionType, 'INCOME'));
-    expect(income[0]?.description).toBe('Income from Capital at (5, 3)');
+    const { days } = (await alice.request('GET', '/api/assets/totals')).json<GoodsTotalsResponse>();
+    const income = days[0]?.flows.filter((f) => f.type === 'INCOME');
+    // 54 hours of one capital, and 24 of the other.
+    expect(income).toContainEqual({ type: 'INCOME', assetId: 'wood', gained: 32, lost: 0 });
   });
 
   it('collect-all takes everything, or only what one capital can reach', async () => {
@@ -411,12 +408,11 @@ describe('game clock administration', () => {
     await makeAdmin(bob);
     const start = t.clock.now().getTime();
     const clock = (change: object) => bob.request('PUT', '/api/admin/clock', change);
-    const { building } = await alice.mustBuild(mineAt(2, 0));
     t.clock.advanceHours(1);
     await clock({ speedMultiplier: 60 });
     t.clock.advanceHours(1);
-    await collect(alice, building.id);
-    const collectedAt = t.clock.now().getTime();
+    await alice.mustBuild(mineAt(2, 0));
+    const builtAt = t.clock.now().getTime();
     t.clock.advanceHours(1);
     await clock({ paused: true });
     t.clock.advanceHours(5);
@@ -442,8 +438,8 @@ describe('game clock administration', () => {
     };
     const history = (await alice.request('GET', '/api/assets/transactions')).json();
     const [latest] = (history as TransactionsResponse).transactions;
-    expect(latest?.type).toBe('COLLECTION');
-    expect(realTimeAt(timeline, Date.parse(latest!.gameTime))).toBeCloseTo(collectedAt, 0);
+    expect(latest?.type).toBe('CONSTRUCTION');
+    expect(realTimeAt(timeline, Date.parse(latest!.gameTime))).toBeCloseTo(builtAt, 0);
   });
 
   it('is for administrators only, and validates input', async () => {
@@ -470,12 +466,15 @@ describe('ledger', () => {
   it('lists the player history newest first, in pages', async () => {
     const { building } = await alice.mustBuild(mineAt(2, 0));
     t.clock.advanceHours(4);
-    await collect(alice, building.id);
+    await collect(alice, building.id); // Routine, so not in the history.
+    await makeAdmin(bob);
+    const gift = { playerId: alice.id, assets: { iron: 7 }, reason: 'a gift' };
+    await bob.request('POST', '/api/admin/assets/adjust', gift);
     const page = async (query: string) =>
       (await alice.request('GET', `/api/assets/transactions${query}`)).json<TransactionsResponse>();
     const first = await page('?limit=2');
     expect(first.transactions.map((x) => [x.type, x.changes])).toEqual([
-      ['COLLECTION', { iron: 20 }],
+      ['ADMIN_ADJUSTMENT', { iron: 7 }],
       ['CONSTRUCTION', { wood: -60, iron: -20, mine: 1 }],
     ]);
     const second = await page(`?limit=2&cursor=${first.nextCursor}`);
@@ -484,7 +483,7 @@ describe('ledger', () => {
   });
 
   it('is append-only and cannot go negative, even with direct SQL', async () => {
-    await alice.balances();
+    await alice.mustBuild(mineAt(2, 0));
     const { db } = t.ctx;
     const rejected = async (query: PromiseLike<unknown>, message: RegExp) => {
       const error = await Promise.resolve(query).then(
@@ -512,9 +511,49 @@ describe('ledger', () => {
         );
     await set(9999);
     expect(await verifyLedger(t.ctx.db)).toEqual([
-      expect.stringMatching(/holds 9999 gold but its journal says 50/),
+      expect.stringMatching(/hold 9999 gold but 50 should be there/),
     ]);
     await set(50);
+  });
+
+  it('adds up what goes on all the time, by day and by what it was for', async () => {
+    const { building } = await alice.mustBuild(mineAt(2, 0));
+    for (const _ of [1, 2]) {
+      t.clock.advanceHours(3);
+      await collect(alice, building.id);
+    }
+    const { days } = (await alice.request('GET', '/api/assets/totals')).json<GoodsTotalsResponse>();
+    expect(days).toHaveLength(1);
+    expect(days[0]?.flows).toContainEqual({
+      type: 'COLLECTION',
+      assetId: 'iron',
+      gained: 40,
+      lost: 0,
+    });
+    expect(days[0]?.flows).toContainEqual({
+      type: 'CONSTRUCTION',
+      assetId: 'wood',
+      gained: 0,
+      lost: 60,
+    });
+  });
+
+  it('forgets what players could read after a month, but never the journal', async () => {
+    await alice.mustBuild(mineAt(2, 0));
+    await makeAdmin(bob);
+    const gift = { playerId: alice.id, assets: { iron: 7 }, reason: 'a gift' };
+    await bob.request('POST', '/api/admin/assets/adjust', gift);
+    const history = async () =>
+      (await alice.request('GET', '/api/assets/transactions'))
+        .json<TransactionsResponse>()
+        .transactions.map((x) => [x.type, x.changes]);
+    const inDays = (n: number) => ({
+      ...t.ctx,
+      wallClock: { now: () => new Date(Date.now() + n * 86_400_000) },
+    });
+    expect(await purgeMovements(inDays(29))).toBe(0);
+    expect(await purgeMovements(inDays(31))).toBeGreaterThan(0);
+    expect(await history()).toEqual([['CONSTRUCTION', { mine: 1 }]]);
   });
 
   it('prevents replacing a world people have played in', async () => {
