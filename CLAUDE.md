@@ -19,6 +19,7 @@ PostgreSQL + Drizzle, Zod validation, Docker Compose.
 - Rules never use Date.now(). Every timer follows the game clock or the real clock, chosen on purpose (spec 5.6).
 - All asset movement goes through `postTransaction` and balances. The journal keeps coins, trophies and buildings; of goods and units there are daily totals, and events for 30 days (spec 9.5).
 - Buildings, units, terrain and recipes are data-driven definitions, not classes.
+- When adding new features or mechanics, always be as data-driven and adaptable as possible. We are aiming for highly compossable gameplay elements. Allow capabilities or conditions to be attached / configured abitrarily on building definitions, research outcomes or production bonues will be a huge win for extensibility
 
 ## Documentation
 Explain all key decisions and architectural choices. For fundamental algorithms, game mechanics, architectural decisions and systems, update the docs/specification.md in relevant sections. This will become our design manual / game design bible / key systems documentation.
