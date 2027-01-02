@@ -43,32 +43,59 @@ export async function getEconomy(ctx: GameContext, world: WorldRow): Promise<Eco
   // By the database's clock, which also dates the transactions.
   const since = sql`date_trunc('day', now(), 'UTC') - ${DAYS - 1} * interval '1 day'`;
   const day = sql`to_char(t.created_at at time zone 'UTC', 'YYYY-MM-DD')`;
+  // Per transaction, so that what only passes through a SYSTEM account is not
+  // counted as made and destroyed. The treasury keeps what it gets: it is a
+  // holder, and neither makes nor destroys coins.
   const flows = await db.execute<{
     date: string;
     created: string;
     destroyed: string;
     tariff: string;
+    market_tax: string;
   }>(sql`
-    select ${day} as date,
-      coalesce(-sum(e.quantity_delta) filter (where e.quantity_delta < 0), 0) as created,
-      coalesce(sum(e.quantity_delta) filter (where e.quantity_delta > 0), 0) as destroyed,
-      coalesce(sum(e.quantity_delta) filter (where t.transaction_type = 'SERVER_TARIFF'), 0) as tariff
+    with moved as (
+      select ${day} as date, t.transaction_type as type,
+        coalesce(sum(e.quantity_delta) filter (where a.system_key <> 'treasury'), 0) as sunk,
+        coalesce(sum(e.quantity_delta) filter (where a.system_key = 'treasury'), 0) as taken
+      from asset_transactions t
+      join asset_journal_entries e on e.transaction_id = t.id
+      join asset_accounts a on a.id = e.account_id
+      where t.world_id = ${world.id} and t.created_at >= ${since}
+        and a.account_type = 'SYSTEM' and e.asset_definition_id = ${currency}
+      group by t.id, 1, 2
+    )
+    select date,
+      coalesce(-sum(sunk) filter (where sunk < 0), 0) as created,
+      coalesce(sum(sunk) filter (where sunk > 0), 0) as destroyed,
+      coalesce(sum(taken) filter (where type = 'SERVER_TARIFF'), 0) as tariff,
+      coalesce(sum(taken) filter (where type <> 'SERVER_TARIFF'), 0) as market_tax
+    from moved
+    group by 1`);
+  const [treasury] = await db.execute<{ tariffs: string; market_tax: string }>(sql`
+    select
+      coalesce(sum(e.quantity_delta) filter (where t.transaction_type = 'SERVER_TARIFF'), 0)
+        as tariffs,
+      coalesce(sum(e.quantity_delta) filter (where t.transaction_type <> 'SERVER_TARIFF'), 0)
+        as market_tax
     from asset_transactions t
     join asset_journal_entries e on e.transaction_id = t.id
     join asset_accounts a on a.id = e.account_id
-    where t.world_id = ${world.id} and t.created_at >= ${since}
-      and a.account_type = 'SYSTEM' and e.asset_definition_id = ${currency}
-    group by 1`);
+    where t.world_id = ${world.id} and a.system_key = 'treasury'
+      and e.asset_definition_id = ${currency}`);
 
   // What was traded on the market, and for how much, so what an average commodity cost.
   const paid = await db.execute<{ date: string; quantity: string }>(sql`
-    select ${day} as date, sum(abs(e.quantity_delta)) as quantity
-    from asset_transactions t
-    join asset_journal_entries e on e.transaction_id = t.id
-    join asset_accounts a on a.id = e.account_id
-    where t.world_id = ${world.id} and t.created_at >= ${since}
-      and t.transaction_type in ('MARKET_SALE', 'MARKET_PURCHASE')
-      and a.account_type = 'SYSTEM' and a.system_key = 'mint'
+    select date, sum(abs(coins)) as quantity
+    from (
+      select ${day} as date, sum(e.quantity_delta) as coins
+      from asset_transactions t
+      join asset_journal_entries e on e.transaction_id = t.id
+      join asset_accounts a on a.id = e.account_id
+      where t.world_id = ${world.id} and t.created_at >= ${since}
+        and t.transaction_type in ('MARKET_SALE', 'MARKET_PURCHASE')
+        and a.account_type = 'SYSTEM' and a.system_key = 'mint'
+      group by t.id, 1
+    ) orders
     group by 1`);
   const goods = await db.execute<{ date: string; asset: string; quantity: string }>(sql`
     select to_char(day, 'YYYY-MM-DD') as date, asset_definition_id as asset,
@@ -101,6 +128,11 @@ export async function getEconomy(ctx: GameContext, world: WorldRow): Promise<Eco
   return {
     supply: report.reduce((sum, p) => sum + p.accounts + p.inOffers, 0),
     players: report,
+    treasury: {
+      coins: Number(treasury?.tariffs ?? 0) + Number(treasury?.market_tax ?? 0),
+      tariffs: Number(treasury?.tariffs ?? 0),
+      marketTax: Number(treasury?.market_tax ?? 0),
+    },
     priceIndex:
       ratios.length === 0 ? 100 : (100 * ratios.reduce((a, b) => a + b, 0)) / ratios.length,
     days: dates.map((date) => ({
@@ -108,6 +140,7 @@ export async function getEconomy(ctx: GameContext, world: WorldRow): Promise<Eco
       created: Number(byDate.get(date)?.created ?? 0),
       destroyed: Number(byDate.get(date)?.destroyed ?? 0),
       tariff: Number(byDate.get(date)?.tariff ?? 0),
+      marketTax: Number(byDate.get(date)?.market_tax ?? 0),
       priceIndex: indexOn(date),
     })),
   };

@@ -90,6 +90,7 @@ export const GAME_CONFIG = {
   },
   /** Nothing is taken until an admin decides that there is too much money (spec 9.8). */
   serverTariffPercent: 0,
+  marketTaxPercent: 0.5,
   /** Each project keeps one builder busy. */
   construction: { baseBuilders: 5, repairMinutes: 20 },
   repairCostPercent: 80,

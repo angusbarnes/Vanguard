@@ -35,7 +35,11 @@ it('start at the defaults and keep a record of every change', async () => {
 
   expect((await change({ serverTariffPercent: 2 })).statusCode).toBe(200);
   expect((await change({ serverTariffPercent: 1, marketDrift: false })).statusCode).toBe(200);
-  expect((await read()).settings).toEqual({ serverTariffPercent: 1, marketDrift: false });
+  expect((await read()).settings).toEqual({
+    ...defaults,
+    serverTariffPercent: 1,
+    marketDrift: false,
+  });
 
   const history = await t.ctx.db.select().from(worldSettingChanges);
   expect(history).toHaveLength(3);

@@ -372,7 +372,9 @@ describe('the server tariff', () => {
 
     const report = (await bob.request('GET', '/api/admin/economy')).json<EconomyResponse>();
     expect(report.supply).toBe(375);
-    expect(report.days[0]).toMatchObject({ created: 1500, destroyed: 1125, tariff: 1125 });
+    // What the server takes, it keeps: nothing is destroyed.
+    expect(report.days[0]).toMatchObject({ created: 1500, destroyed: 0, tariff: 1125 });
+    expect(report.treasury).toEqual({ coins: 1125, tariffs: 1125, marketTax: 0 });
     expect((await alice.request('GET', '/api/admin/economy')).statusCode).toBe(403);
   });
 });

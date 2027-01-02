@@ -18,6 +18,7 @@ import { publishToWorld } from '../realtime/publish';
 
 export const defaultWorldSettings = ({ config }: DefinitionRegistry): WorldSettings => ({
   serverTariffPercent: config.serverTariffPercent,
+  marketTaxPercent: config.marketTaxPercent,
   marketDrift: true,
 });
 

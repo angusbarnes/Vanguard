@@ -48,18 +48,20 @@ function Settings({
 }) {
   const { game } = usePlay();
   const { busy, error, run } = useCommand();
-  const { serverTariffPercent, marketDrift } = known.settings;
+  const { serverTariffPercent, marketTaxPercent, marketDrift } = known.settings;
   const [tariff, setTariff] = useState(String(serverTariffPercent));
+  const [tax, setTax] = useState(String(marketTaxPercent));
   const [drift, setDrift] = useState(marketDrift);
   const [reason, setReason] = useState('');
   const changes: Partial<WorldSettings> = {
     ...(tariff !== String(serverTariffPercent) && { serverTariffPercent: Number(tariff) }),
+    ...(tax !== String(marketTaxPercent) && { marketTaxPercent: Number(tax) }),
     ...(drift !== marketDrift && { marketDrift: drift }),
   };
   return (
     <Group
       title="Settings"
-      hint="The tariff takes this part of all the coins of every player, once per real day at midnight UTC. Without random movement, every market price goes to its normal level, or to its target."
+      hint="The tariff takes this part of all the coins of every player, once per real day at midnight UTC. The market tax is taken from the coins of every order on the market. Both go to the server's account. Without random movement, every market price goes to its normal level, or to its target."
     >
       <form
         className="tile-card"
@@ -69,6 +71,7 @@ function Settings({
             const saved = await updateWorldSettings({ changes, reason });
             onSaved(saved);
             setTariff(String(saved.settings.serverTariffPercent));
+            setTax(String(saved.settings.marketTaxPercent));
             setDrift(saved.settings.marketDrift);
             setReason('');
             game.notify('The settings are changed.');
@@ -90,6 +93,19 @@ function Settings({
             />
             <small>Normally {known.defaults.serverTariffPercent}%</small>
           </label>
+          <label className="field">
+            Market tax, %
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              required
+              value={tax}
+              onChange={(e) => setTax(e.target.value)}
+            />
+            <small>Normally {known.defaults.marketTaxPercent}%</small>
+          </label>
           <ReasonField value={reason} onChange={setReason} />
         </div>
         <Failure message={error} />
@@ -108,7 +124,7 @@ function Settings({
 }
 
 function Report({ economy }: { economy: EconomyResponse }) {
-  const { supply, players, priceIndex, days } = economy;
+  const { supply, players, priceIndex, days, treasury } = economy;
   return (
     <>
       <Group
@@ -127,8 +143,27 @@ function Report({ economy }: { economy: EconomyResponse }) {
         </ul>
       </Group>
       <Group
+        title="Server account"
+        hint="What the server has taken from players. Nothing can be paid out of it yet."
+      >
+        <ul className="facts">
+          <li>
+            <span>Coins held</span>
+            <strong className="number">{treasury.coins.toLocaleString()}</strong>
+          </li>
+          <li>
+            <span>From tariffs</span>
+            <strong className="number">{treasury.tariffs.toLocaleString()}</strong>
+          </li>
+          <li>
+            <span>From market tax</span>
+            <strong className="number">{treasury.marketTax.toLocaleString()}</strong>
+          </li>
+        </ul>
+      </Group>
+      <Group
         title="By day"
-        hint="Real days, in UTC. Coins are created when the market or a building pays them out, and destroyed when they are spent, taxed or lost. The index of a day is what goods really went for."
+        hint="Real days, in UTC. Coins are created when the market or a building pays them out, and destroyed when they are spent or lost. What goes to the server is held, not destroyed. The index of a day is what goods really went for."
       >
         <table className="data-table">
           <thead>
@@ -136,7 +171,8 @@ function Report({ economy }: { economy: EconomyResponse }) {
               <th>Day</th>
               <th className="numeric">Created</th>
               <th className="numeric">Destroyed</th>
-              <th className="numeric">Of that, tariff</th>
+              <th className="numeric">Tariff</th>
+              <th className="numeric">Market tax</th>
               <th className="numeric">Net</th>
               <th className="numeric">Price index</th>
             </tr>
@@ -148,7 +184,10 @@ function Report({ economy }: { economy: EconomyResponse }) {
                 <td className="numeric">{d.created.toLocaleString()}</td>
                 <td className="numeric">{d.destroyed.toLocaleString()}</td>
                 <td className="numeric">{d.tariff.toLocaleString()}</td>
-                <td className="numeric">{(d.created - d.destroyed).toLocaleString()}</td>
+                <td className="numeric">{d.marketTax.toLocaleString()}</td>
+                <td className="numeric">
+                  {(d.created - d.destroyed - d.tariff - d.marketTax).toLocaleString()}
+                </td>
                 <td className="numeric">{index(d.priceIndex)}</td>
               </tr>
             ))}

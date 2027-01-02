@@ -28,6 +28,7 @@ import { runInWorld } from '../world/commands';
 import { playersWithWorking } from '../buildings/abilities';
 import { statusAt } from '../buildings/records';
 import type { GameContext } from '../context';
+import { getWorldSettings } from '../world/settings';
 import { readWorld } from '../world/queue';
 import { requireRoom, requireWarehouse } from '../logistics/stock';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
@@ -39,6 +40,9 @@ import { loadPrices, pricesDayAgo, savePrice } from './prices';
  * paid disappear. How prices move by themselves is in `prices.ts`.
  */
 
+/** A resource that the market trades in. */
+type Commodity = ResourceDefinition & { market: NonNullable<ResourceDefinition['market']> };
+
 export async function getMarket(ctx: GameContext, world: WorldRow): Promise<MarketResponse> {
   const stock = await readWorld(ctx, () => getMarketStock(ctx.db, world.id));
   const commodities = commoditiesOf(ctx.definitions);
@@ -48,7 +52,9 @@ export async function getMarket(ctx: GameContext, world: WorldRow): Promise<Mark
     world.id,
     commodities.map((c) => c.id),
   );
+  const { marketTaxPercent } = await getWorldSettings(ctx.db, ctx.definitions, world.id);
   return {
+    taxPercent: marketTaxPercent,
     listings: commodities.map((c) => ({
       ...listingOf(ctx.definitions.config.market, c, priceOf(c.id), stock[c.id] ?? 0),
       dayAgo: dayAgo.get(c.id) ?? null,
@@ -86,11 +92,10 @@ export async function placeOrder(
   playerId: string,
   { side, assetId, quantity, warehouseId, limit }: MarketOrderRequest,
 ): Promise<MarketOrderResponse> {
-  const commodity = ctx.definitions.resources.get(assetId);
-  if (!commodity?.market) {
+  const commodity = commoditiesOf(ctx.definitions).find((c) => c.id === assetId);
+  if (!commodity) {
     throw new AppError(400, 'NOT_A_COMMODITY', 'The market trades in raw materials only.');
   }
-  const { market } = commodity;
   const name = assetName(ctx.definitions, assetId);
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
@@ -103,14 +108,10 @@ export async function placeOrder(
       ? await activeWarehouse(ctx, tx, playerId, warehouseId, now)
       : undefined;
     const goodsAccountId = store?.inventoryAccountId ?? playerAccountId;
-    const terms = ctx.definitions.config.market;
-    const price = (await loadPrices(tx, world.id))(assetId);
-    const stockAccountId = await marketAccountId(tx, world.id);
-    const mintAccountId = await getSystemAccountId(tx, world.id, 'mint');
-    const stock = (await getBalances(tx, stockAccountId))[assetId] ?? 0;
 
     const goods = { [assetId]: quantity };
-    const quote = quoteOrder(market, terms, price, { side, quantity, limit }, stock);
+    const order = await quoteTrade(ctx, tx, world.id, commodity, { side, quantity, limit });
+    const { quote } = order;
     if (!quote.ok) {
       switch (quote.code) {
         case 'WORTH_NOTHING':
@@ -119,46 +120,96 @@ export async function placeOrder(
           throw new AppError(
             409,
             quote.code,
-            `The market only has ${stock.toLocaleString('en')} × ${name}.`,
+            `The market only has ${order.stock.toLocaleString('en')} × ${name}.`,
           );
         case 'PRICE_CHANGED':
-          throw priceChanged(quote.coins);
+          throw priceChanged(quote.total);
       }
     }
-    const { coins, pressure } = quote;
+    const { total, tax } = quote;
     if (side === 'buy') {
       await requireRoom(ctx, tx, { worldId: world.id, playerId }, store, { goods, trophyIds: [] });
     }
     const vaults = await loadVaults(ctx.definitions, tx, world.id, playerId, now);
     const payment =
       side === 'sell'
-        ? deposit(ctx.definitions, vaults, coins, mintAccountId, 'refuse')
-        : payOut(ctx.definitions, vaults, coins, mintAccountId);
+        ? deposit(ctx.definitions, vaults, total, order.mintAccountId, 'refuse')
+        : payOut(ctx.definitions, vaults, total, order.mintAccountId);
     await postTransaction(tx, {
       worldId: world.id,
       type: side === 'sell' ? 'MARKET_SALE' : 'MARKET_PURCHASE',
       actorPlayerId: playerId,
-      description: `${side === 'sell' ? 'Sold' : 'Bought'} ${quantity} × ${name} for ${coins} coins`,
+      description: `${side === 'sell' ? 'Sold' : 'Bought'} ${quantity} × ${name} for ${total} coins${taxNote(tax)}`,
       gameTime: now,
-      entries:
-        side === 'sell'
-          ? [...transferEntries(goodsAccountId, stockAccountId, goods), ...payment]
-          : [...payment, ...transferEntries(stockAccountId, goodsAccountId, goods)],
+      entries: [
+        ...(side === 'sell'
+          ? [...transferEntries(goodsAccountId, order.stockAccountId, goods), ...payment]
+          : [...payment, ...transferEntries(order.stockAccountId, goodsAccountId, goods)]),
+        ...(await taxEntries(ctx, tx, world.id, order.mintAccountId, tax)),
+      ],
     });
-    const moved = { ...price, pressure };
-    await savePrice(tx, moved);
-    const listing = listingOf(
-      terms,
-      commodity,
-      moved,
-      side === 'sell' ? stock + quantity : stock - quantity,
-    );
+    const listing = await settlePrice(ctx, tx, order);
     const balances = await getBalances(tx, playerAccountId);
-    await publishToWorld(tx, world.id, 'world.market.changed', listing);
     await publishToPlayer(tx, playerId, 'player.assets.changed', { balances });
-    return { coins, listing, balances };
+    return { coins: total, listing, balances };
   });
 }
+
+/** What an order on the market comes to at this moment, and what it is made with. */
+export async function quoteTrade(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+  commodity: Commodity,
+  order: { side: 'buy' | 'sell'; quantity: number; limit?: number | undefined },
+) {
+  const terms = ctx.definitions.config.market;
+  const price = (await loadPrices(tx, worldId))(commodity.id);
+  const stockAccountId = await marketAccountId(tx, worldId);
+  const mintAccountId = await getSystemAccountId(tx, worldId, 'mint');
+  const stock = (await getBalances(tx, stockAccountId))[commodity.id] ?? 0;
+  const { marketTaxPercent: taxPercent } = await getWorldSettings(tx, ctx.definitions, worldId);
+  const quote = quoteOrder(commodity.market, terms, price, { ...order, taxPercent }, stock);
+  return { worldId, commodity, ...order, price, stock, stockAccountId, mintAccountId, quote };
+}
+
+/** Moves the price by an order that has been carried out, and tells everyone. */
+export async function settlePrice(
+  ctx: GameContext,
+  tx: Transaction,
+  {
+    worldId,
+    commodity,
+    side,
+    quantity,
+    price,
+    stock,
+    quote,
+  }: Awaited<ReturnType<typeof quoteTrade>>,
+): Promise<MarketListing> {
+  if (!quote.ok) throw new Error('An order that was refused moves no price');
+  const moved = { ...price, pressure: quote.pressure };
+  await savePrice(tx, moved);
+  const after = side === 'sell' ? stock + quantity : stock - quantity;
+  const listing = listingOf(ctx.definitions.config.market, commodity, moved, after);
+  await publishToWorld(tx, worldId, 'world.market.changed', listing);
+  return listing;
+}
+
+/** The server's part of an order, out of the account that makes the market's coins. */
+export async function taxEntries(
+  ctx: GameContext,
+  tx: Transaction,
+  worldId: string,
+  mintAccountId: string,
+  tax: number,
+) {
+  if (tax === 0) return [];
+  const treasury = await getSystemAccountId(tx, worldId, 'treasury');
+  return transferEntries(mintAccountId, treasury, { [ctx.definitions.config.money.currency]: tax });
+}
+
+export const taxNote = (tax: number) => (tax > 0 ? `, of which ${tax} market tax` : '');
 
 const priceChanged = (coins: number) =>
   new AppError(

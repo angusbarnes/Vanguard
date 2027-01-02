@@ -24,6 +24,8 @@ export const marketListingSchema = z.object({
 });
 
 export const marketResponseSchema = z.object({
+  /** What the server takes of the money in every order, in percent. */
+  taxPercent: z.number(),
   listings: z.array(
     marketListingSchema.extend({
       /** What the market paid for one a real day ago; null if nobody knows. */
@@ -60,7 +62,7 @@ export const marketOrderRequestSchema = z.object({
 });
 
 export const marketOrderResponseSchema = z.object({
-  /** What was paid to or by the player. */
+  /** What was paid to or by the player, with the market tax counted in. */
   coins: z.number().int().nonnegative(),
   listing: marketListingSchema,
   balances: assetBalancesSchema,

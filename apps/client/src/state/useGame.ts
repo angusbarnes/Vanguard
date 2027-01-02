@@ -135,6 +135,8 @@ export interface GameState {
   convoyLimit: number | null;
   /** What the player's radio towers know about others. */
   intelligence: IntelligenceResponse;
+  /** What the server takes of the money in every market order, in percent. */
+  marketTaxPercent: number;
   /** What the market trades in. */
   market: MarketResponse['listings'];
   /** Goes up whenever prices moved by themselves, so that charts know when to reload. */
@@ -269,6 +271,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const [heard, setHeard] = useState<IntelligenceResponse>(NOTHING_HEARD);
   const [market, setMarket] = useState<MarketResponse['listings']>([]);
   const [marketSteps, setMarketSteps] = useState(0);
+  const [marketTaxPercent, setMarketTaxPercent] = useState(0);
   const { battles, refreshBattles, refreshSomeBattles } = useBattles();
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
@@ -372,7 +375,11 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const refreshMarket = useCallback(
-    () => latestMarket(logisticsApi.fetchMarket, (r) => setMarket(r.listings)).catch(console.warn),
+    () =>
+      latestMarket(logisticsApi.fetchMarket, (r) => {
+        setMarket(r.listings);
+        setMarketTaxPercent(r.taxPercent);
+      }).catch(console.warn),
     [latestMarket],
   );
 
@@ -476,6 +483,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         return;
       case 'world.settings.changed':
         void refreshBank(); // The tariff.
+        void refreshMarket(); // The market tax.
         return;
       case 'player.building.changed':
         refreshBuilding(payload.buildingId);
@@ -775,6 +783,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     intelligence: listens ? heard : NOTHING_HEARD,
     market,
     marketSteps,
+    marketTaxPercent,
     battles,
     trophies,
     trades,

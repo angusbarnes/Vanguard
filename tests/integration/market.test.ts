@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildings, marketPriceHistory, players, worldSettingChanges } from '@vanguard/db';
-import { commoditiesOf, normalStock, transferEntries } from '@vanguard/game-engine';
+import { commoditiesOf, marketTax, normalStock, transferEntries } from '@vanguard/game-engine';
 import type {
   AdminMarketResponse,
+  EconomyResponse,
   MarketHistoryResponse,
   MarketOrderRequest,
   MarketResponse,
@@ -171,11 +172,46 @@ describe('the market', () => {
     expect(code(await order(carol, sell))).toBe('NO_BANK');
     expect(code(await order(alice, { ...sell, assetId: 'coins' }))).toBe('NOT_A_COMMODITY');
     expect(code(await order(alice, { ...sell, assetId: 'food' }))).toBe('NOT_A_COMMODITY');
-    expect(code(await order(alice, { ...sell, limit: 60 }))).toBe('PRICE_CHANGED');
-    await mustOrder(alice, { ...sell, limit: 59 });
+    // 59 coins, of which one is the tax.
+    expect(code(await order(alice, { ...sell, limit: 59 }))).toBe('PRICE_CHANGED');
+    await mustOrder(alice, { ...sell, limit: 58 });
     const tooMuch = await order(alice, { ...sell, quantity: 1_000_000 });
     expect(code(tooMuch)).toBe('INSUFFICIENT_ASSETS');
     expect((await listing('wood')).stock).toBe(10);
+  });
+});
+
+describe('the market tax', () => {
+  const report = async () =>
+    (await bob.request('GET', '/api/admin/economy')).json<EconomyResponse>();
+  const setTax = (marketTaxPercent: number) =>
+    bob.request('PUT', '/api/admin/settings', { changes: { marketTaxPercent }, reason: 'test' });
+
+  it('goes to the server from every order, as an admin sets it', async () => {
+    const { marketTaxPercent } = t.ctx.definitions.config;
+    expect((await alice.request('GET', '/api/market')).json<MarketResponse>().taxPercent).toBe(
+      marketTaxPercent,
+    );
+    expect((await setTax(10)).statusCode).toBe(200);
+
+    const got = await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 1000 });
+    const sold = (await report()).treasury;
+    // A tenth of what the goods went for, and the player gets the rest.
+    expect(sold.marketTax).toBe(marketTax(got + sold.marketTax, 10));
+    expect(await alice.coins()).toBe(got);
+
+    const paid = await mustOrder(alice, { side: 'buy', assetId: 'iron', quantity: 100 });
+    expect(await alice.coins()).toBe(got - paid);
+    const { treasury, days, supply } = await report();
+    expect(treasury.marketTax).toBeGreaterThan(sold.marketTax);
+    expect(treasury.coins).toBe(treasury.marketTax);
+    // The books add up: what players hold is what was made, less what was taken.
+    const [today] = days;
+    expect(supply).toBe(today!.created - today!.destroyed - today!.marketTax);
+
+    expect((await setTax(0)).statusCode).toBe(200);
+    await mustOrder(alice, { side: 'sell', assetId: 'iron', quantity: 100 });
+    expect((await report()).treasury).toEqual(treasury);
   });
 });
 

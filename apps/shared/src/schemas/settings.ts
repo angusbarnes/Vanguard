@@ -7,6 +7,8 @@ import { z } from 'zod';
 export const worldSettingsSchema = z.object({
   /** Share of all the coins of each player that the server takes each real day, in percent. */
   serverTariffPercent: z.number().min(0).max(100),
+  /** Share of the money in every order on the market that goes to the server, in percent. */
+  marketTaxPercent: z.number().min(0).max(100),
   /** Whether market prices move at random. Otherwise they go to the normal price, or an admin's target. */
   marketDrift: z.boolean(),
 });

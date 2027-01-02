@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { purchaseCost, roomFor, saleProceeds } from '@vanguard/game-engine';
+import { quoteOrder, roomFor } from '@vanguard/game-engine';
 import type { MarketListing, MarketResponse } from '@vanguard/shared';
 import { AccountSelect } from '../components/AccountSelect';
 import { AssetIcon } from '../components/Assets';
@@ -95,20 +95,29 @@ export function MarketTab() {
   );
 }
 
+/** Leaves it to the game: out of whichever store holds the most of it. */
+const LARGEST = 'largest';
+
 function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean }) {
   const { game } = usePlay();
   const { busy, error, run } = useCommand();
   const { assetId, stock } = listing;
   const stores = game.stores;
   const [side, setSide] = useState<'sell' | 'buy'>('sell');
-  // Out of the store that has the most of it, to begin with.
-  const [storeId, setStoreId] = useState(
+  const [from, setFrom] = useState(LARGEST);
+  const [into, setInto] = useState(
     () => stores.reduce((a, b) => ((b.goods[assetId] ?? 0) > (a.goods[assetId] ?? 0) ? b : a)).id,
   );
   const [wanted, setWanted] = useState(0);
   const name = resourceName(assetId);
-  const chosen = stores.find((s) => s.id === storeId) ?? stores[0]!;
-  const store = side === 'buy' && chosen.lootOnly ? stores[0]! : chosen;
+  const largest = stores.reduce((a, b) =>
+    (b.goods[assetId] ?? 0) > (a.goods[assetId] ?? 0) ? b : a,
+  );
+  // Only stores that have some of it can be sold out of.
+  const sources = stores.filter((s) => (s.goods[assetId] ?? 0) > 0);
+  const source = sources.find((s) => s.id === from) ?? largest;
+  const target = stores.find((s) => s.id === into) ?? stores[0]!;
+  const store = side === 'sell' ? source : target.lootOnly ? stores[0]! : target;
   const held = store.goods[assetId] ?? 0;
   const terms = definitions.config.market;
   const commodity = definitions.resources.get(assetId)?.market;
@@ -116,17 +125,23 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
 
   const most = side === 'sell' ? held : Math.min(stock, roomFor(store.room, assetId));
   const quantity = Math.min(wanted, most);
-  const total =
+  const quote =
     quantity < 1
-      ? 0
-      : side === 'sell'
-        ? saleProceeds(commodity, terms, listing, quantity)
-        : purchaseCost(commodity, terms, listing, quantity, listing.spread);
+      ? null
+      : quoteOrder(
+          commodity,
+          terms,
+          listing,
+          { side, quantity, taxPercent: game.marketTaxPercent },
+          stock,
+        );
+  const total = quote?.ok ? quote.total : 0;
+  const tax = quote?.ok ? quote.tax : 0;
   const problem = !allowed
     ? 'You need a finished, undamaged bank to buy or sell.'
     : most < 1
       ? side === 'sell'
-        ? 'There is none in this store.'
+        ? 'You have none of it in any store.'
         : stock < 1
           ? 'The market has none.'
           : 'There is no room for it in this store.'
@@ -173,13 +188,26 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
         }}
       />
       <div className="fields">
-        <StoreSelect
-          label={side === 'sell' ? 'Out of' : 'Into'}
-          stores={side === 'sell' ? stores : takers(stores)}
-          value={store.id}
-          amountOf={assetId}
-          onChange={setStoreId}
-        />
+        {side === 'sell' ? (
+          sources.length > 0 && (
+            <StoreSelect
+              label="Out of"
+              stores={sources}
+              value={sources.some((s) => s.id === from) ? from : LARGEST}
+              amountOf={assetId}
+              first={{ id: LARGEST, label: `Largest store: ${largest.name}` }}
+              onChange={setFrom}
+            />
+          )
+        ) : (
+          <StoreSelect
+            label="Into"
+            stores={takers(stores)}
+            value={store.id}
+            amountOf={assetId}
+            onChange={setInto}
+          />
+        )}
         <AccountSelect income={side === 'sell'} />
       </div>
       <Quantity label={name} value={quantity} max={most} onChange={setWanted} />
@@ -190,6 +218,12 @@ function Order({ listing, allowed }: { listing: MarketListing; allowed: boolean 
           {total.toLocaleString()}
         </span>
       </p>
+      {tax > 0 && (
+        <p className="muted">
+          {side === 'sell' ? 'After' : 'With'} {tax.toLocaleString()} market tax (
+          {game.marketTaxPercent}%)
+        </p>
+      )}
       {problem && <p className="warn">{problem}</p>}
       <Failure message={error} />
       <button

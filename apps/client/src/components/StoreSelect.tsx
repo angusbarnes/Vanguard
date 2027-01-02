@@ -6,6 +6,7 @@ export function StoreSelect({
   stores,
   value,
   amountOf,
+  first,
   onChange,
 }: {
   label: string;
@@ -13,9 +14,11 @@ export function StoreSelect({
   value: string;
   /** Goods to tell the amount of, for each store. */
   amountOf?: string;
+  /** A choice ahead of the stores, such as leaving it to the game. */
+  first?: { id: string; label: string };
   onChange: (id: string) => void;
 }) {
-  if (stores.length < 2) return null;
+  if (stores.length + (first ? 1 : 0) < 2) return null;
   const facts = (s: Store) =>
     [
       amountOf && `has ${(s.goods[amountOf] ?? 0).toLocaleString()}`,
@@ -28,6 +31,7 @@ export function StoreSelect({
     <label className="field">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {first && <option value={first.id}>{first.label}</option>}
         {stores.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}

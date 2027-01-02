@@ -677,6 +677,8 @@ export const gameConfigSchema = z.object({
   }),
   /** Percent of every balance per real day. The default of a world setting (spec 22.5). */
   serverTariffPercent: z.number().min(0).max(100),
+  /** Taken for the server from the money side of every order on the market. */
+  marketTaxPercent: z.number().min(0).max(100),
   /** Construction and repairs (spec 7.4). */
   construction: z.object({
     /** Builders that every player has, without any building that houses more. Each works on one project. */

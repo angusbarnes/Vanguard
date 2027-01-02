@@ -33,6 +33,8 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'battle',
   'grants',
   'admin',
+  // What the server has taken: tariffs and market tax (spec 9.9).
+  'treasury',
 ] as const;
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
 

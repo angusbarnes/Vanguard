@@ -91,10 +91,23 @@ export const purchaseCost = (
   return Math.ceil(market.basePrice * Math.exp(drift) * area * (1 + spread) - EPSILON);
 };
 
+/** What the server takes of an order that comes to this many coins: rounded up. */
+export const marketTax = (coins: number, percent: number): number =>
+  Math.max(0, Math.ceil((coins * percent) / 100 - EPSILON));
+
 export type Quote =
-  | { ok: true; coins: number; /** The state of the price afterwards. */ pressure: number }
+  | {
+      ok: true;
+      /** What the goods go for. */
+      coins: number;
+      tax: number;
+      /** What the player pays with the tax, or gets without it. */
+      total: number;
+      /** The state of the price afterwards. */
+      pressure: number;
+    }
   | { ok: false; code: 'WORTH_NOTHING' | 'MARKET_SOLD_OUT' }
-  | { ok: false; code: 'PRICE_CHANGED'; coins: number };
+  | { ok: false; code: 'PRICE_CHANGED'; total: number };
 
 /** What an order comes to, and what it does to the price (spec 10.6). */
 export function quoteOrder(
@@ -104,22 +117,27 @@ export function quoteOrder(
   order: {
     side: 'buy' | 'sell';
     quantity: number;
-    /** The least that a seller wants, or the most that a buyer pays. */
+    /** The least that a seller wants to get, or the most that a buyer pays, tax included. */
     limit?: number | undefined;
+    taxPercent?: number | undefined;
   },
   stock: number,
 ): Quote {
-  const { side, quantity, limit } = order;
+  const { side, quantity, limit, taxPercent = 0 } = order;
   if (side === 'sell') {
     const coins = saleProceeds(market, terms, price, quantity);
-    if (coins === 0) return { ok: false, code: 'WORTH_NOTHING' };
-    if (limit !== undefined && coins < limit) return { ok: false, code: 'PRICE_CHANGED', coins };
-    return { ok: true, coins, pressure: price.pressure + quantity };
+    const tax = marketTax(coins, taxPercent);
+    const total = coins - tax;
+    if (total <= 0) return { ok: false, code: 'WORTH_NOTHING' };
+    if (limit !== undefined && total < limit) return { ok: false, code: 'PRICE_CHANGED', total };
+    return { ok: true, coins, tax, total, pressure: price.pressure + quantity };
   }
   if (quantity > stock) return { ok: false, code: 'MARKET_SOLD_OUT' };
   const coins = purchaseCost(market, terms, price, quantity, price.spread ?? market.spread);
-  if (limit !== undefined && coins > limit) return { ok: false, code: 'PRICE_CHANGED', coins };
-  return { ok: true, coins, pressure: price.pressure - quantity };
+  const tax = marketTax(coins, taxPercent);
+  const total = coins + tax;
+  if (limit !== undefined && total > limit) return { ok: false, code: 'PRICE_CHANGED', total };
+  return { ok: true, coins, tax, total, pressure: price.pressure - quantity };
 }
 
 /** The normal price at this moment of the real year compared to the base price, as a logarithm. */

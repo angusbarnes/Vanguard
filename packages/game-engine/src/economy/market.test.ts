@@ -6,9 +6,11 @@ import {
   commoditiesOf,
   driftAtPrice,
   marketPrice,
+  marketTax,
   merchantDelivery,
   normalStock,
   purchaseCost,
+  quoteOrder,
   saleProceeds,
   seasonalDrift,
   stepPrice,
@@ -70,6 +72,22 @@ describe('an order', () => {
     for (let i = 0; i < 10; i++) parts += saleProceeds(market, terms, under(-400 + i * 100), 100);
     expect(parts).toBeLessThanOrEqual(whole);
     expect(whole - parts).toBeLessThanOrEqual(10);
+  });
+
+  it('takes the tax of the money side, rounded up, and checks the limit against the whole', () => {
+    const order = { quantity: 500, taxPercent: 1 };
+    const atRest = { ...rest, spread: null };
+    const sale = quoteOrder(market, terms, atRest, { side: 'sell', ...order }, 0);
+    const purchase = quoteOrder(market, terms, atRest, { side: 'buy', ...order }, 500);
+    if (!sale.ok || !purchase.ok) throw new Error('Refused');
+    expect(sale.tax).toBe(marketTax(sale.coins, 1));
+    expect(sale.total).toBe(sale.coins - sale.tax);
+    expect(purchase.total).toBe(purchase.coins + purchase.tax);
+    expect([marketTax(0, 1), marketTax(1, 1), marketTax(200, 1), marketTax(201, 1)]).toEqual([
+      0, 1, 2, 3,
+    ]);
+    const asked = { side: 'buy', ...order, limit: purchase.coins } as const;
+    expect(quoteOrder(market, terms, atRest, asked, 500)).toMatchObject({ code: 'PRICE_CHANGED' });
   });
 
   it('never earns anything by going back and forth, even across the largest step', () => {

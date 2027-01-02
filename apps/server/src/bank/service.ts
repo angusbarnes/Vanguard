@@ -145,7 +145,7 @@ export async function chargeServerTariff(
     new Date(dueRealTime),
   );
   if (serverTariffPercent === 0) return;
-  const mint = await getSystemAccountId(tx, worldId, 'mint');
+  const treasury = await getSystemAccountId(tx, worldId, 'treasury');
   const joined = memoryOf(tx)
     .accounts.all()
     .filter((a) => a.worldId === worldId && a.accountType === 'PLAYER')
@@ -164,7 +164,7 @@ export async function chargeServerTariff(
       description: `Server Tax: ${serverTariffPercent}% of all coins`,
       gameTime: now,
       entries: [...collectMoney(due, vaults)].flatMap(([accountId, n]) =>
-        transferEntries(accountId, mint, { [definitions.config.money.currency]: n }),
+        transferEntries(accountId, treasury, { [definitions.config.money.currency]: n }),
       ),
     });
     await publishToPlayer(tx, playerId, 'player.notification', {

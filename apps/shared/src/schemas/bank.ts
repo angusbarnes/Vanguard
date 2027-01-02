@@ -68,14 +68,22 @@ export const economyResponseSchema = z.object({
    * average over all of them. 100 is the base price.
    */
   priceIndex: z.number(),
+  /** What the server has taken, and holds (spec 9.9). */
+  treasury: z.object({
+    coins: z.number().int(),
+    /** Of all that ever went in. */
+    tariffs: z.number().int(),
+    marketTax: z.number().int(),
+  }),
   /** Real days (UTC), the latest first. */
   days: z.array(
     z.object({
       date: z.string(),
       created: z.number().int(),
       destroyed: z.number().int(),
-      /** Of what was destroyed. */
+      /** What went to the server. */
       tariff: z.number().int(),
+      marketTax: z.number().int(),
       /** What commodities really went for that day, as in `priceIndex`; null without an order. */
       priceIndex: z.number().nullable(),
     }),
