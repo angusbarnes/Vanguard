@@ -272,6 +272,7 @@ export function toOwnedBuilding(
   return {
     ...toPublicBuilding(b, now),
     inventoryAccountId: b.inventoryAccountId,
+    paidCost: b.paidCost,
     deposit: b.deposit,
     production: profile
       ? {

@@ -49,6 +49,7 @@ export type Dialog =
   /** A convoy schedule to change, or a new one that starts with some of it filled in. */
   | { kind: 'schedule'; id: string | null; start?: ScheduleStart }
   | { kind: 'economy' }
+  | { kind: 'remove'; buildingId: string }
   | null;
 
 /** Goods and trophies that are about to go from one store to another. An empty id is the main inventory. */

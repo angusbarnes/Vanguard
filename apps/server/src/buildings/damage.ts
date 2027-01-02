@@ -295,7 +295,11 @@ async function resumeJob(tx: Transaction, building: BuildingRecord, pause: numbe
 }
 
 /** Whether an army that is ordered to attack the building is there, fighting or not. */
-function isUnderSiege(ctx: GameContext, { state, now }: Military, b: BuildingRecord): boolean {
+export function isUnderSiege(
+  ctx: GameContext,
+  { state, now }: Military,
+  b: BuildingRecord,
+): boolean {
   const position = tileCentre({ x: b.tileX, y: b.tileY });
   const { engagementRadius } = ctx.definitions.config.battle;
   return [...state.armies.values()].some(

@@ -94,6 +94,8 @@ const REASONS: Readonly<Record<string, string>> = {
   CONSTRUCTION: 'Building',
   REPAIR: 'Repairs',
   REPAIR_CANCELLED: 'Repairs',
+  CONSTRUCTION_CANCELLED: 'Construction',
+  DISMANTLED: 'Taken down',
   RESEARCH_STARTED: 'Research',
   SUPPLY: 'Used by armies',
   BATTLE_LOSSES: 'Lost in battle',

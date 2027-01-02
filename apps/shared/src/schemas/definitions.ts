@@ -126,6 +126,19 @@ export const auraStatSchema = z.enum([
 /** A share of something, in percent. */
 const shareSchema = z.number().positive().max(100);
 
+/** What taking a building down gives back (spec 7.8). */
+export const salvageSchema = z.object({
+  /** Part of the goods that were paid for it, rounded down. Coins are not materials. */
+  refundPercent: z.number().min(0).max(100),
+  /** Goods found in the rubble besides: between these amounts, by chance. */
+  yields: z.record(
+    definitionIdSchema,
+    z
+      .object({ min: z.number().int().nonnegative(), max: z.number().int().positive() })
+      .refine((r) => r.min <= r.max, { message: 'The least cannot be more than the most' }),
+  ),
+});
+
 export const buildingDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
@@ -155,6 +168,8 @@ export const buildingDefinitionSchema = z.object({
      * share of the price with it.
      */
     costMultiplier: z.number().min(1).optional(),
+    /** What taking it down gives back, where it differs from the world's rule. */
+    salvage: salvageSchema.partial().optional(),
     /** Game minutes. */
     durationMinutes: z.number().int().nonnegative(),
     /** The first one each player builds costs nothing and completes instantly. */
@@ -480,6 +495,7 @@ export const researchDefinitionSchema = z.object({
 
 export const gameConfigSchema = z.object({
   startingGrant: assetAmountsSchema,
+  salvage: salvageSchema,
   research: z.object({
     /** How many projects a player can line up behind the one in progress (spec 11.1). */
     queueLength: z.number().int().nonnegative(),

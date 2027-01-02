@@ -25,6 +25,8 @@ export type TransactionType =
   | 'GRANT'
   | 'CONSTRUCTION'
   | 'FOUNDING'
+  | 'CONSTRUCTION_CANCELLED'
+  | 'DISMANTLED'
   | 'COLLECTION'
   | 'REPAIR'
   | 'REPAIR_CANCELLED'

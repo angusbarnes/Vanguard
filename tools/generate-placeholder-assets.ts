@@ -278,6 +278,15 @@ type IconPainter = (c: PixelCanvas, ox: number) => void;
 const INK = hex('#1b1a12');
 
 const itemPainters: Record<string, IconPainter> = {
+  scrap: (c, ox) => {
+    // A heap of bent metal.
+    c.fillRect(ox + 2, 11, 12, 4, INK);
+    c.fillRect(ox + 3, 12, 10, 2, hex('#8a8f98'));
+    c.fillTriangle(ox + 3, 11, ox + 6, 4, ox + 9, 11, INK);
+    c.fillTriangle(ox + 5, 11, ox + 6, 7, ox + 7, 11, hex('#b8652f'));
+    c.fillRect(ox + 9, 6, 2, 6, INK);
+    c.fillRect(ox + 10, 5, 4, 2, INK);
+  },
   coins: (c, ox) => {
     for (const [x, y] of [
       [5, 11],

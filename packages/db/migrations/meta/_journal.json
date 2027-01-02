@@ -267,6 +267,13 @@
       "when": 1798878470681,
       "tag": "0037_research_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798878585213,
+      "tag": "0038_building_removal",
+      "breakpoints": true
     }
   ]
 }

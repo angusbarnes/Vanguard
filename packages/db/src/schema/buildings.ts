@@ -62,6 +62,14 @@ export const buildings = pgTable(
     repairCompletesAt: timestamp('repair_completes_at', { withTimezone: true }),
     /** When its guns can fire again (spec 16.8). Null until they have fired. */
     nextFireAt: timestamp('next_fire_at', { withTimezone: true }),
+    /**
+     * What its owner paid to have it built, which cancelling gives back and taking
+     * it down gives a part of (spec 7.8). Empty if it was free. Null for one from
+     * before this was written down.
+     */
+    paidCost: jsonb('paid_cost').$type<Record<string, number>>(),
+    /** Its owner took it down: it is gone like a destroyed one, but was not lost. */
+    dismantled: boolean('dismantled').notNull().default(false),
     /** Destroyed buildings are kept as a record. */
     destroyedAt: timestamp('destroyed_at', { withTimezone: true }),
     destroyedByPlayerId: uuid('destroyed_by_player_id').references(() => players.id),

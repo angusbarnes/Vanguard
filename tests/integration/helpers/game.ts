@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { buildings, worlds } from '@vanguard/db';
 import type { LightMyRequestResponse } from 'fastify';
-import type { WorldMap } from '@vanguard/game-engine';
+import { transferEntries, type WorldMap } from '@vanguard/game-engine';
 import type {
   AssetBalances,
   BankResponse,
@@ -10,6 +10,9 @@ import type {
   ConstructBuildingResponse,
   PlayerAssetsResponse,
 } from '@vanguard/shared';
+import { findPlayerAccountId, getSystemAccountId } from '../../../apps/server/src/assets/accounts';
+import { postTransaction } from '../../../apps/server/src/assets/ledger';
+import { inTurn } from '../../../apps/server/src/world/queue';
 import { processDueTimers } from '../../../apps/server/src/scheduler/processor';
 import { importWorldMap } from '../../../apps/server/src/world/import';
 import { sessionCookie, type TestApp } from './test-app';
@@ -102,6 +105,22 @@ export async function addPlayer(t: TestApp, username: string): Promise<TestPlaye
       return res.json();
     },
   };
+}
+
+/** Gives a player goods from nowhere, as a grant. */
+export async function give(t: TestApp, worldId: string, player: TestPlayer, goods: AssetBalances) {
+  await player.assets(); // They have their account from then on.
+  await inTurn(t.ctx, async (tx) => {
+    const account = await findPlayerAccountId(tx, worldId, player.id);
+    await postTransaction(tx, {
+      worldId,
+      type: 'GRANT',
+      actorPlayerId: null,
+      description: 'For a test',
+      gameTime: t.clock.now().getTime(),
+      entries: transferEntries(await getSystemAccountId(tx, worldId, 'grants'), account!, goods),
+    });
+  });
 }
 
 /** What the server does every two seconds. */

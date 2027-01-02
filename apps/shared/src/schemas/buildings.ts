@@ -89,6 +89,11 @@ export const ownedBuildingSchema = publicBuildingSchema.extend({
   production: buildingProductionSchema.nullable(),
   /** Everything inside at the time of the response: produced and manufactured goods, and units. */
   contents: assetBalancesSchema,
+  /**
+   * What was paid to have it built, for what cancelling or taking it down gives
+   * back (spec 7.8). Null for one from before this was written down.
+   */
+  paidCost: assetAmountsSchema.nullable(),
   job: buildingJobSchema.nullable(),
   /** What a building that works continuously is set to make; null for all others. */
   continuousRecipeId: z.string().nullable(),
@@ -249,3 +254,11 @@ export type ConstructBuildingRequest = z.infer<typeof constructBuildingRequestSc
 export type ConstructBuildingResponse = z.infer<typeof constructBuildingResponseSchema>;
 export type CollectRequest = z.infer<typeof collectRequestSchema>;
 export type CollectResponse = z.infer<typeof collectResponseSchema>;
+
+/** What cancelling a construction, or taking a building down, brought back. */
+export const removalResponseSchema = z.object({
+  goods: assetBalancesSchema,
+  coins: z.number().int().nonnegative(),
+  balances: assetBalancesSchema,
+});
+export type RemovalResponse = z.infer<typeof removalResponseSchema>;

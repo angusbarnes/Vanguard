@@ -1,9 +1,11 @@
+import { constructionCost } from '@vanguard/game-engine';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildings } from '@vanguard/db';
 import {
   addPlayer,
   capitalAt,
+  give,
   GAME_WORLD_KEY,
   importGameWorld,
   lumbermillAt,
@@ -44,9 +46,11 @@ it('gives every player a free capital, mine, lumbermill, farm and storage hut, o
 
 it('replaces a free capital only once the player has none left', async () => {
   await t.reset();
-  await importGameWorld(t);
+  const worldId = await importGameWorld(t);
   const alice = await addPlayer(t, 'Alice');
   const first = (await alice.mustBuild(capitalAt(5, 3))).building;
+  const capital = t.ctx.definitions.buildings.get('capital')!;
+  await give(t, worldId, alice, constructionCost(capital, 1));
   const second = (await alice.mustBuild(capitalAt(20, 15))).building; // Paid for.
   /** As a siege leaves it, without fighting one here. */
   const wipeOut = (id: string) =>

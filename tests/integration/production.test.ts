@@ -301,26 +301,23 @@ describe('research', () => {
     expect((await t.ctx.db.select().from(playerResearch))[0]?.status).toBe('completed');
   });
 
-  it('allows one project at a time and respects prerequisites', async () => {
+  it('works on one project at a time and respects prerequisites', async () => {
     await place('university', 5, 5);
     t.clock.advanceHours(4);
     expect(code(await research('alchemy'))).toBe('UNKNOWN_RESEARCH');
     expect(code(await research('deep_mining'))).toBe('PREREQUISITE_MISSING');
     const before = (await alice.balances()).wood ?? 0;
-    const results = await Promise.all([
-      research('improved_mining'),
-      research('cavalry_training'),
-      research('improved_mining'),
-    ]);
-    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409, 409]);
+    // The same one twice at once: it is ordered and paid for once.
+    const results = await Promise.all([research('improved_mining'), research('improved_mining')]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
     expect((await alice.balances()).wood).toBe(before - 50);
-    expect(code(await research('advanced_manufacturing'))).toBe('RESEARCH_IN_PROGRESS');
 
     // Due, but not yet processed: the next project can start straight away.
     t.clock.advanceHours(4);
     const [done] = (await researchState()).completed;
     expect(code(await research(done!.researchId))).toBe('RESEARCH_COMPLETED');
     expect((await research('advanced_manufacturing')).statusCode).toBe(201);
+    expect((await researchState()).project?.researchId).toBe('advanced_manufacturing');
     await work();
     expect((await researchState()).completed).toHaveLength(1);
   });
@@ -367,6 +364,7 @@ describe('research', () => {
     expect((await admin.request('GET', '/api/research')).json()).toEqual({
       completed: [],
       project: null,
+      queue: [],
       universities: [],
     });
   });

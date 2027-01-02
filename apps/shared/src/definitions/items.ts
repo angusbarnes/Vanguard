@@ -33,6 +33,11 @@ export const ITEM_DEFINITIONS = [
     description: 'Artillery and bunkers use one for every volley of five guns.',
   },
   {
+    id: 'scrap',
+    name: 'Scrap',
+    description: 'What is left of a building that has been taken down.',
+  },
+  {
     id: 'eggs',
     name: 'Eggs',
     description: 'Laid on chicken farms. People eat them, and chicks hatch from them.',

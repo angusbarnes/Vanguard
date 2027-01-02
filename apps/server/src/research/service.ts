@@ -424,7 +424,12 @@ async function startNext(
       playerResearch,
       row.id,
       i === 0
-        ? { status: 'in_progress', queuePosition: null, startedAt: new Date(at), countedFrom: new Date(at) }
+        ? {
+            status: 'in_progress',
+            queuePosition: null,
+            startedAt: new Date(at),
+            countedFrom: new Date(at),
+          }
         : { queuePosition: i },
     );
   }

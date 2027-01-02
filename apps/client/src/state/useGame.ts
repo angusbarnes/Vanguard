@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameClock, Timeline } from '@vanguard/game-engine';
 import {
   AUTOMATIC,
+  type RemovalResponse,
   type AreaRequest,
   type AreaUpdate,
   type CatchUpState,
@@ -164,6 +165,8 @@ export interface GameState {
   collectAll: () => Promise<void>;
   nameBuilding: (buildingId: string, name: string) => Promise<void>;
   repairBuilding: (buildingId: string) => Promise<void>;
+  /** Cancels a construction, or takes a finished building down. */
+  removeBuilding: (buildingId: string, how: 'cancel' | 'dismantle') => Promise<RemovalResponse>;
   /** Whether the units inside attack enemies who come close. */
   setDefensive: (buildingId: string, defensive: boolean) => Promise<void>;
   startJob: (buildingId: string, request: StartJobRequest) => Promise<void>;
@@ -568,6 +571,13 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       nameBuilding: async (id: string, name: string) => {
         await gameApi.nameBuilding(id, name);
         await refreshSome([id]);
+      },
+      removeBuilding: async (id: string, how: 'cancel' | 'dismantle') => {
+        const result = await gameApi.removeBuilding(id, how);
+        setBalances(result.balances);
+        // All of them, because the next one may now be free or cheaper.
+        await refreshOwn();
+        return result;
       },
       repairBuilding: async (id: string) => {
         setBalances((await gameApi.repairBuilding(id)).balances);

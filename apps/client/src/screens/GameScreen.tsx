@@ -3,6 +3,7 @@ import type { CatchUpState, CurrentPlayer } from '@vanguard/shared';
 import { SelectionCard } from '../cards/SelectionCard';
 import { EconomyDialog } from '../dialogs/EconomyDialog';
 import { MissionDialog } from '../dialogs/MissionDialog';
+import { RemoveDialog } from '../dialogs/RemoveDialog';
 import { ScheduleDialog } from '../dialogs/ScheduleDialog';
 import { TroopsDialog } from '../dialogs/TroopsDialog';
 import { GameBridge } from '../game/bridge';
@@ -120,6 +121,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
           {dialog?.kind === 'mission' && <MissionDialog mission={dialog.mission} />}
           {dialog?.kind === 'schedule' && <ScheduleDialog id={dialog.id} start={dialog.start} />}
           {dialog?.kind === 'economy' && !compact && <EconomyDialog />}
+          {dialog?.kind === 'remove' && <RemoveDialog buildingId={dialog.buildingId} />}
           <Toasts game={game} />
         </div>
       </DragProvider>

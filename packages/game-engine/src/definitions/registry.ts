@@ -236,6 +236,15 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   for (const id of Object.keys(set.config.startingGrant)) {
     if (!resources.has(id)) issues.push(`starting grant references unknown resource "${id}"`);
   }
+  const salvaged = [
+    ...Object.keys(set.config.salvage.yields),
+    ...[...buildings.values()].flatMap((b) => Object.keys(b.construction.salvage?.yields ?? {})),
+  ];
+  for (const id of salvaged) {
+    if (!resources.has(id) && !items.has(id)) {
+      issues.push(`salvage yields unknown resource or item "${id}"`);
+    }
+  }
   const food = set.config.population.eats;
   if (!resources.has(food) && !items.has(food) && !isKnownTag(food, tags)) {
     issues.push(`people cannot eat unknown "${food}"`);

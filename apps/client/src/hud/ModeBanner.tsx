@@ -16,7 +16,13 @@ import { buildingDefinition, definitions, gradeName, resourceName } from '../gam
 import { formatDuration, minutesToMs } from '../game/format';
 import { linkableStores } from '../game/links';
 import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
-import { depositKey, nextCost, placementChecker, PlacementSurvey, refusalOf } from '../game/placement';
+import {
+  depositKey,
+  nextCost,
+  placementChecker,
+  PlacementSurvey,
+  refusalOf,
+} from '../game/placement';
 import { placeName } from '../game/stores';
 import { builderStatus } from '../game/projects';
 import { useAct, useNow, usePlay } from '../state/play';

@@ -20,6 +20,7 @@ export const GAME_CONFIG = {
   unitTransferRange: 6,
   maxJobQuantity: 100,
   research: { queueLength: 2 },
+  salvage: { refundPercent: 25, yields: { scrap: { min: 100, max: 1000 } } },
   /** Army movement and organisation (spec 12.3 to 12.5). */
   army: { baseSpeed: 8, sizeCoefficient: 0.05, interactionRange: 1, maxPerPlayer: 20 },
   /** Battles (spec 13 to 15). */

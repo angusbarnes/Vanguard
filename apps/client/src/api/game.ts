@@ -1,4 +1,5 @@
 import type {
+  RemovalResponse,
   AssetAmounts,
   BuildingCommandResponse,
   BuildingListResponse,
@@ -53,6 +54,9 @@ export const nameBuilding = (buildingId: string, name: string) =>
 
 export const setRecipe = (buildingId: string, recipeId: string | null) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/recipe`, { recipeId });
+export const removeBuilding = (buildingId: string, how: 'cancel' | 'dismantle') =>
+  apiRequest<RemovalResponse>('POST', `/api/buildings/${buildingId}/${how}`);
+
 export const repairBuilding = (buildingId: string) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/repair`);
 

@@ -21,11 +21,7 @@ import { worlds } from './world';
  * `created_at`.
  */
 
-export const researchStatusEnum = pgEnum('research_status', [
-  'in_progress',
-  'completed',
-  'queued',
-]);
+export const researchStatusEnum = pgEnum('research_status', ['in_progress', 'completed', 'queued']);
 
 export const playerResearch = pgTable(
   'player_research',

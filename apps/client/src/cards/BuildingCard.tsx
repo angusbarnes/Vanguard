@@ -294,6 +294,20 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
       {active && definition?.trading && (
         <Action icon="trade" label="Offers" onClick={() => open('trade', 'offers')} />
       )}
+      <Action
+        icon="close"
+        label={active ? 'Take down' : 'Cancel'}
+        title={
+          besieged
+            ? 'Drive the attackers away first'
+            : active
+              ? 'Take the building down for part of its materials'
+              : 'Cancel the construction and get everything back'
+        }
+        tone="danger"
+        disabled={besieged}
+        onClick={() => setDialog({ kind: 'remove', buildingId: building.id })}
+      />
     </>
   );
 }

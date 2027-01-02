@@ -123,6 +123,7 @@ export async function constructBuilding(
         tileY: request.y,
         depositId,
         health: definition.health,
+        paidCost: free ? {} : cost,
         status: free ? 'active' : 'under_construction',
         constructionStartedAt: new Date(startsAt),
         constructionCompletesAt: new Date(completesAt),
@@ -254,7 +255,8 @@ async function isFree(
   const founded = await countFoundings(db, worldId, playerId, definition.id);
   const own = memoryOf(db)
     .buildings.by('owner', playerId)
-    .filter((b) => b.worldId === worldId && b.buildingType === definition.id)
+    // What its owner took down is not lost, and earns no free one.
+    .filter((b) => b.worldId === worldId && b.buildingType === definition.id && !b.dismantled)
     .map((b) => ({ destroyed: b.status === 'destroyed' }));
   return isFreeBuilding(definition, founded, own);
 }

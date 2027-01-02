@@ -49,7 +49,8 @@
       "eggs": 7,
       "chicks": 8,
       "poultry": 9,
-      "steak": 10
+      "steak": 10,
+      "scrap": 11
     }
   },
   "units": {

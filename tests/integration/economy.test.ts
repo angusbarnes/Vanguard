@@ -9,6 +9,7 @@ import type {
   TransactionsResponse,
 } from '@vanguard/shared';
 import { ensurePlayerAccount } from '../../apps/server/src/assets/accounts';
+import { constructionCost } from '@vanguard/game-engine';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { setPresence } from '../../apps/server/src/realtime/presence';
 import { purgeMovements } from '../../apps/server/src/workers/purge';
@@ -16,6 +17,7 @@ import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/imp
 import {
   addPlayer,
   capitalAt,
+  give,
   collectorAt,
   GAME_MAP,
   GAME_WORLD_KEY,
@@ -275,6 +277,7 @@ describe('collection', () => {
 });
 
 describe('capitals', () => {
+  const capital = () => t.ctx.definitions.buildings.get('capital')!;
   it('founds the first capital free and instantly, and charges for the second', async () => {
     expect((await alice.buildings()).freeConstructions).toEqual(['capital']);
     const first = await alice.mustBuild(capitalAt(5, 3));
@@ -282,12 +285,16 @@ describe('capitals', () => {
     expect(first.balances).toEqual(GRANT);
     expect((await alice.buildings()).freeConstructions).toEqual([]);
 
+    // A second is dearer than the list price.
+    const cost = constructionCost(capital(), 1);
+    await give(t, worldId, alice, cost);
     const second = await alice.mustBuild(capitalAt(20, 15));
     expect(second.building.status).toBe('under_construction');
-    expect(second.balances).toEqual({ ...GRANT, wood: 200, iron: 50, copper: 50, gold: 25 });
+    expect(second.balances).toEqual(GRANT);
   });
 
   it('founds only one free capital when two are requested at once', async () => {
+    await give(t, worldId, alice, constructionCost(capital(), 1));
     const results = await Promise.all([
       alice.mustBuild(capitalAt(5, 3)),
       alice.mustBuild(capitalAt(20, 15)),
@@ -308,7 +315,12 @@ describe('capitals', () => {
     await runWorker(t, worldId);
     expect(await alice.balances()).toEqual({ ...GRANT, wood: 510, iron: 210 });
 
-    // A second one adds as much again, counted from the day it is finished.
+    // A second one adds as much again, counted from the day it is finished. It is
+    // dearer than the first would have been, and the difference is given here.
+    const dearer = Object.entries(constructionCost(capital(), 1)).map(
+      ([id, n]) => [id, n - capital().construction.cost[id]!] as const,
+    );
+    await give(t, worldId, alice, Object.fromEntries(dearer));
     await alice.mustBuild(capitalAt(20, 15)); // Six hours, 300 wood and 150 iron.
     t.clock.advanceHours(30);
     await runWorker(t, worldId);

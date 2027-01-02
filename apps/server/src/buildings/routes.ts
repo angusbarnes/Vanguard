@@ -21,6 +21,7 @@ import {
   type ConstructBuildingResponse,
   type NameBuildingResponse,
   type OwnedBuildingResponse,
+  type RemovalResponse,
   type TransferUnitsResponse,
 } from '@vanguard/shared';
 import { parseInput } from '../api/errors';
@@ -36,6 +37,7 @@ import { setDefensive } from './defence';
 import { setRecipe, startJob } from './jobs';
 import { nameBuilding } from './names';
 import { setCrop } from './production';
+import { cancelConstruction, dismantleBuilding } from './removal';
 import { getBuilding, getBuildingInventory, listOwnedBuildings } from './service';
 import { transferUnits } from './transfers';
 
@@ -65,6 +67,17 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
     const { player } = requireAuth(request);
     return collectFromAllBuildings(ctx, await currentWorld(), player.id);
   });
+
+  for (const [action, remove] of [
+    ['cancel', cancelConstruction],
+    ['dismantle', dismantleBuilding],
+  ] as const) {
+    app.post(`/api/buildings/:id/${action}`, async (request): Promise<RemovalResponse> => {
+      const { player } = requireAuth(request);
+      const { id } = parseInput(buildingIdParamsSchema, request.params);
+      return remove(ctx, await currentWorld(), player.id, id);
+    });
+  }
 
   app.get('/api/buildings/:id', async (request): Promise<BuildingDetailResponse> => {
     const { player } = requireAuth(request);

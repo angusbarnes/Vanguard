@@ -47,6 +47,7 @@ export * from './buildings/damage';
 export * from './buildings/projects';
 export * from './buildings/requirements';
 export * from './buildings/costs';
+export * from './buildings/salvage';
 export * from './world/map';
 export * from './world/random';
 export * from './world/generation';

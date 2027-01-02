@@ -5,12 +5,14 @@ import { transferEntries } from '@vanguard/game-engine';
 import type { Army, Convoy, OwnedBuilding } from '@vanguard/shared';
 import { getSystemAccountId } from '../../apps/server/src/assets/accounts';
 import { postTransaction } from '../../apps/server/src/assets/ledger';
+import { constructionCost } from '@vanguard/game-engine';
 import { verifyLedger } from '../../apps/server/src/assets/verify';
 import { inTurn } from '../../apps/server/src/world/queue';
 import { seenBy } from './helpers/area';
 import {
   addPlayer,
   capitalAt,
+  give,
   GAME_WORLD_KEY,
   importGameWorld,
   runWorker,
@@ -140,6 +142,7 @@ describe('sending goods', () => {
   });
 
   it('works between two of the player’s own stores with room for the goods', async () => {
+    await give(t, worldId, alice, constructionCost(t.ctx.definitions.buildings.get('capital')!, 1));
     const second = (await alice.mustBuild(capitalAt(10, 18))).building.id;
     t.clock.advanceHours(6);
     expect(code(await post(capital, second, { wood: 1 }))).toBe('SAME_STORE');
