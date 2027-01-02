@@ -3,6 +3,7 @@ import { amountMeeting, assetsMeeting, needName } from '@vanguard/game-engine';
 import type { AssetBalances } from '@vanguard/shared';
 import { loadIcons, type Icon } from '../game/assets/icons';
 import { cssColour } from '../game/colours';
+import { formatCompact } from '../game/format';
 import { assetName, definitions, ITEM_IDS, RESOURCE_IDS } from '../game/definitions';
 
 /** The icon of a resource, item, unit, building or army. Decorative: name it nearby. */
@@ -72,9 +73,12 @@ export const UNIT_IDS: readonly string[] = [...definitions.units.keys()];
 export function AmountList({
   amounts,
   balances,
+  compact,
 }: {
   amounts: Readonly<Record<string, number>>;
   balances?: AssetBalances;
+  /** Shortens large numbers; the exact one shows on hover. */
+  compact?: boolean;
 }) {
   return (
     <span className="amount-list">
@@ -87,11 +91,14 @@ export function AmountList({
           <span
             key={id}
             className={short ? 'amount short' : 'amount'}
-            title={several ? `${name}: ${members.map(assetName).join(' or ').toLowerCase()}` : name}
+            title={
+              (several ? `${name}: ${members.map(assetName).join(' or ').toLowerCase()}` : name) +
+              (compact ? ` (${n.toLocaleString()})` : '')
+            }
           >
             <AssetIcon id={members[0] ?? id} />
             {!several && <span className="visually-hidden">{name}</span>}
-            {n.toLocaleString()}
+            {compact ? formatCompact(n) : n.toLocaleString()}
             {several && ` ${name.toLowerCase()}`}
           </span>
         );

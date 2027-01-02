@@ -1,6 +1,7 @@
 import { AUTOMATIC } from '@vanguard/shared';
 import { COINS } from '../game/bank';
 import { totalOf } from '../game/contents';
+import { formatCompact } from '../game/format';
 import { payers, payingStore, sourceOf } from '../game/stores';
 import { useAct, usePlay } from '../state/play';
 import { AccountSelect } from './AccountSelect';
@@ -10,7 +11,7 @@ export function PayFrom({ cost }: { cost: Readonly<Record<string, number>> }) {
   return (
     <div className="fields">
       {Object.keys(cost).some((id) => id !== COINS) && <GoodsFrom />}
-      <AccountSelect label="Coins from" cost={cost} />
+      <AccountSelect label="Coins from" cost={cost} compact />
     </div>
   );
 }
@@ -31,11 +32,11 @@ function GoodsFrom() {
         onChange={(e) => act(() => game.chooseGoodsSource(e.target.value))}
       >
         <option value={AUTOMATIC}>
-          Automatic: {stores.reduce((sum, s) => sum + totalOf(s.goods), 0).toLocaleString()} goods
+          Automatic: {formatCompact(stores.reduce((sum, s) => sum + totalOf(s.goods), 0))} goods
         </option>
         {stores.map((s) => (
           <option key={s.id} value={sourceOf(s)}>
-            {s.name}: {totalOf(s.goods).toLocaleString()} goods
+            {s.name}: {formatCompact(totalOf(s.goods))} goods
           </option>
         ))}
       </select>

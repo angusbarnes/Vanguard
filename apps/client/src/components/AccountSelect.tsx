@@ -1,3 +1,4 @@
+import { formatCompact } from '../game/format';
 import { AUTOMATIC } from '@vanguard/shared';
 import { accountName, COINS, payingAccount } from '../game/bank';
 import { useAct, usePlay } from '../state/play';
@@ -11,11 +12,14 @@ export function AccountSelect({
   income = false,
   label = income ? 'Coins into' : 'Pay from',
   cost,
+  compact,
 }: {
   /** Coins are paid into it here, and go to another account when they cannot. */
   income?: boolean;
   label?: string;
   cost?: Readonly<Record<string, number>>;
+  /** Shortens large balances. */
+  compact?: boolean;
 }) {
   const { game } = usePlay();
   const { busy, act } = useAct();
@@ -24,6 +28,7 @@ export function AccountSelect({
   const { accounts } = bank;
   const paying = payingAccount(bank);
   const free = accounts.filter((a) => !a.frozen).reduce((sum, a) => sum + a.balance, 0);
+  const amount = (n: number) => (compact ? formatCompact(n) : n.toLocaleString());
   return (
     <label className="field">
       {label}
@@ -33,11 +38,11 @@ export function AccountSelect({
         onChange={(e) => act(() => game.chooseAccount(e.target.value))}
       >
         <option value={AUTOMATIC}>
-          {income ? 'Automatic: own account first' : `Automatic: ${free.toLocaleString()}`}
+          {income ? 'Automatic: own account first' : `Automatic: ${amount(free)}`}
         </option>
         {accounts.map((a) => (
           <option key={a.id} value={a.id}>
-            {accountName(a)}: {a.balance.toLocaleString()}
+            {accountName(a)}: {amount(a.balance)}
             {a.frozen && ', frozen'}
           </option>
         ))}

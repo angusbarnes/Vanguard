@@ -353,7 +353,7 @@ function PlaceBanner({
           {free ? (
             <span className="gain">Your first is free</span>
           ) : (
-            <AmountList amounts={cost} balances={game.purse} />
+            <AmountList amounts={cost} balances={game.purse} compact />
           )}
           <span className="with-icon muted">
             <Icon name="clock" size={14} />

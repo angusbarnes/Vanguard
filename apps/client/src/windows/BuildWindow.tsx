@@ -112,7 +112,7 @@ function Plan({
             <span className="gain">Your first is free, and stands at once</span>
           ) : (
             <span className="plan-cost">
-              <AmountList amounts={cost} balances={game.purse} />
+              <AmountList amounts={cost} balances={game.purse} compact />
               <span className="with-icon muted">
                 <Icon name="clock" size={14} />
                 {formatDuration(minutesToMs(durationMinutes))}
