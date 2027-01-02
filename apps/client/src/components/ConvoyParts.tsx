@@ -23,16 +23,27 @@ export function destinationOf(
   return store ? placeName(store) : formatTile(tileOf(convoy.destination));
 }
 
+/** What is to be said about its journey, and for how long that still is. */
+export function convoyTiming(convoy: Convoy, now: number): { label: string; value: string } {
+  const left = Date.parse(convoy.arrivalAt) - now;
+  const value = left > 0 ? formatDuration(left) : 'a moment';
+  if (!convoy.stranded) return { label: 'Arrives in', value };
+  return left > 0
+    ? { label: 'No way through. Stops in', value }
+    : { label: 'No way through', value: 'Waiting' };
+}
+
 /** How far it is, and when it arrives. */
 export function ConvoyProgress({ convoy }: { convoy: Convoy }) {
   const now = useNow();
   const start = Date.parse(convoy.departureAt);
   const end = Date.parse(convoy.arrivalAt);
+  const { label, value } = convoyTiming(convoy, now);
   return (
     <div className="timed">
       <div className="timed-label">
-        <span>Arrives in</span>
-        <span className="number">{end > now ? formatDuration(end - now) : 'a moment'}</span>
+        <span>{label}</span>
+        <span className="number">{value}</span>
       </div>
       <Meter label="Journey" value={(now - start) / Math.max(1, end - start)} tone="info" />
     </div>

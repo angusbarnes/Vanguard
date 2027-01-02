@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { canSchedule } from '@vanguard/game-engine';
 import type { ConvoySchedule } from '@vanguard/shared';
 import { AssetIcon, GOODS_IDS } from '../components/Assets';
+import { ConvoyJourney } from '../components/ConvoyJourney';
 import { ownArmies } from '../game/armies';
 import { assetName, definitions } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
-import { convoyTime, goodsIn, placeName, warehousesOf } from '../game/stores';
-import { useNow, usePlay } from '../state/play';
+import { goodsIn, placeName, warehousesOf } from '../game/stores';
+import { usePlay } from '../state/play';
 import { useUi, type ScheduleStart } from '../state/ui';
 import { useCommand } from '../state/useCommand';
 import { Empty, Failure } from '../ui/controls';
@@ -51,7 +52,6 @@ function ScheduleForm({
   onClose: () => void;
 }) {
   const { game } = usePlay();
-  const now = useNow();
   const { busy, error, run } = useCommand();
   const stores = warehousesOf(game.ownBuildings);
   const senders = stores.filter((s) => canSchedule(definitions, s.buildingType, 'from'));
@@ -95,7 +95,6 @@ function ScheduleForm({
   );
   const escorts = ownArmies(game.armies).filter(({ army }) => !taken.has(army.id));
   const intervals = [...new Set([...HOURS.map((h) => h * 60), minutes])].sort((a, b) => a - b);
-  const duration = convoyTime(game, from, to, now);
 
   const save = (paused: boolean) =>
     run(async () => {
@@ -119,7 +118,9 @@ function ScheduleForm({
           <div className="dialog-summary">
             <Failure message={error} />
             <span className="muted">
-              {formatDuration(duration)} on the road{escortId && ', or longer with a slow escort'}
+              <ConvoyJourney key={`${from.id}:${to.id}`} from={from} to={to}>
+                {(time) => `${time} on the road${escortId ? ', or longer with a slow escort' : ''}`}
+              </ConvoyJourney>
             </span>
           </div>
           {existing && (

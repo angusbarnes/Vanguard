@@ -10,11 +10,18 @@ export const ownArmies = (armies: readonly Army[]) =>
     .sort((a, b) => a.army.name.localeCompare(b.army.name, undefined, { numeric: true }));
 
 /** An army, or a convoy. */
-type Traveller = Pick<Army, 'start' | 'destination' | 'departureAt' | 'arrivalAt'>;
+type Traveller = Pick<Army, 'start' | 'destination' | 'via' | 'departureAt' | 'arrivalAt'>;
 
-export const legOf = ({ start, destination, departureAt, arrivalAt }: Traveller): MovementLeg => ({
+export const legOf = ({
   start,
   destination,
+  via,
+  departureAt,
+  arrivalAt,
+}: Traveller): MovementLeg => ({
+  start,
+  destination,
+  ...(via && { via }),
   departureAt: Date.parse(departureAt),
   arrivalAt: Date.parse(arrivalAt),
 });

@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { isMoving, positionAt, type MapPoint } from '@vanguard/game-engine';
+import { isMoving, positionAt, wayAhead, type MapPoint } from '@vanguard/game-engine';
 import { CONVOY_FRAME, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapConvoy } from '../bridge';
 
@@ -46,9 +46,7 @@ export class ConvoyLayer {
         this.container.add(sprite);
         this.sprites.set(convoy.id, sprite);
       }
-      // It is drawn facing right.
-      const { start, destination } = convoy.leg;
-      sprite.setTint(convoy.colour).setFlipX(destination.x < start.x);
+      sprite.setTint(convoy.colour);
     }
   }
 
@@ -63,9 +61,16 @@ export class ConvoyLayer {
       const y = position.y * t;
       this.sprites.get(id)?.setPosition(x, y).setScale(this.scale());
       const selected = id === selectedId;
+      const ahead = wayAhead(leg, now);
+      // It is drawn facing right, and turns where its way does.
+      const next = ahead[1];
+      if (next && next.x !== position.x) this.sprites.get(id)?.setFlipX(next.x < position.x);
       if (isMoving(leg, now) && (own || selected)) {
-        const to = { x: leg.destination.x * t, y: leg.destination.y * t };
-        g.lineStyle(1.5 / zoom, colour, selected ? 0.9 : 0.35).lineBetween(x, y, to.x, to.y);
+        g.lineStyle(1.5 / zoom, colour, selected ? 0.9 : 0.35);
+        for (let i = 1; i < ahead.length; i++) {
+          const [a, b] = [ahead[i - 1]!, ahead[i]!];
+          g.lineBetween(a.x * t, a.y * t, b.x * t, b.y * t);
+        }
       }
       if (selected) {
         const r = Math.max(11, 9 / zoom);

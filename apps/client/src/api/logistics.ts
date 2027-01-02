@@ -4,6 +4,7 @@ import type {
   ConvoyScheduleResponse,
   ConvoyListResponse,
   ConvoyResponse,
+  ConvoyRouteResponse,
   GoodsSource,
   GoodsSourceChoice,
   IntelligenceResponse,
@@ -43,6 +44,13 @@ export const fetchConvoys = () => apiRequest<ConvoyListResponse>('GET', '/api/co
 
 /** What the player's radio towers know about others right now. */
 export const fetchIntelligence = () => apiRequest<IntelligenceResponse>('GET', '/api/intelligence');
+
+/** How a convoy would get from one building to another. */
+export const fetchConvoyRoute = (fromBuildingId: string, toBuildingId: string) =>
+  apiRequest<ConvoyRouteResponse>(
+    'GET',
+    `/api/convoys/route?${new URLSearchParams({ fromBuildingId, toBuildingId })}`,
+  );
 
 export const sendConvoy = (request: SendConvoyRequest) =>
   apiRequest<ConvoyResponse>('POST', '/api/convoys', request);

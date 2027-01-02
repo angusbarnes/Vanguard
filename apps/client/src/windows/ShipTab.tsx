@@ -8,6 +8,7 @@ import { formatDuration, minutesToMs } from '../game/format';
 import { HOURS, USUAL_MINUTES } from '../dialogs/ScheduleDialog';
 import { refusalOf } from '../game/placement';
 import { routeBetween, shipAlong } from '../game/shipping';
+import { ConvoyJourney } from '../components/ConvoyJourney';
 import { describeRoom, takers, type Store } from '../game/stores';
 import { useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -79,6 +80,7 @@ export function ShipTab() {
   const route = routeBetween(game, from.id, to.id, now);
   const escorts = route?.by === 'convoy' ? armiesBeside(game, route.fromBuildingId, now) : [];
   const escort = escorts.find((a) => a.id === escortId);
+  const building = (id: string) => game.ownBuildings.find((b) => b.id === id)!;
   const typeOf = (id: string) => game.ownBuildings.find((b) => b.id === id)?.buildingType ?? '';
   const repeats = when === 'repeat';
   /** The store that is too small for a schedule, if one is. */
@@ -305,11 +307,18 @@ export function ShipTab() {
           {!(repeats && tooSmall) && (
             <span className="with-icon">
               <Icon name={route?.by === 'hand' ? 'collect' : 'convoy'} size={18} />
-              {!route
-                ? 'There is no way between these stores.'
-                : route.by === 'hand'
-                  ? 'Carried over at once'
-                  : `By convoy, ${formatDuration(route.duration)}. Others can raid it.`}
+              {!route ? (
+                'There is no way between these stores.'
+              ) : route.by === 'hand' ? (
+                'Carried over at once'
+              ) : (
+                <ConvoyJourney
+                  from={building(route.fromBuildingId)}
+                  to={building(route.toBuildingId)}
+                >
+                  {(time) => `By convoy, ${time}. Others can raid it.`}
+                </ConvoyJourney>
+              )}
             </span>
           )}
           {repeats ? (

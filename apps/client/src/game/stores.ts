@@ -194,6 +194,8 @@ export function convoyTime(
   from: OwnedBuilding,
   to: OwnedBuilding,
   now: number,
+  /** Along the way over land, if that is known. */
+  distance = distanceBetween(from, to),
 ): number {
   const speed = convoySpeed(
     definitions,
@@ -202,5 +204,5 @@ export function convoyTime(
     effectsNow(research, now).convoySpeedPercent,
     now,
   );
-  return travelTime(distanceBetween(from, to), speed);
+  return travelTime(distance, speed);
 }

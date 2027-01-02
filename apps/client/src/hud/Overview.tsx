@@ -124,7 +124,9 @@ export function Overview() {
                   key={c.id}
                   picture={<ConvoyIcon convoy={c} size={32} />}
                   title={`${convoyTitle(c)} to ${destinationOf(c, game)}`}
-                  detail={formatDuration(Date.parse(c.arrivalAt) - now)}
+                  detail={
+                    c.stranded ? 'No way through' : formatDuration(Date.parse(c.arrivalAt) - now)
+                  }
                   progress={
                     (now - Date.parse(c.departureAt)) /
                     Math.max(1, Date.parse(c.arrivalAt) - Date.parse(c.departureAt))

@@ -1,5 +1,5 @@
-import type * as Phaser from 'phaser';
-import { isMoving, positionAt, type MapPoint } from '@vanguard/game-engine';
+﻿import type * as Phaser from 'phaser';
+import { isMoving, positionAt, wayAhead, type MapPoint } from '@vanguard/game-engine';
 import { armyFrame, TEXTURES, type AssetManifest } from '../assets/manifest';
 import type { MapArmy } from '../bridge';
 import { drawAim } from './aim';
@@ -82,7 +82,8 @@ export class ArmyLayer {
         .setVisible(isShown(army, now));
 
       if (isMoving(army.leg, now) && (army.own || selected)) {
-        this.drawRoute(x, y, army.leg.destination, army.colour, selected ? 0.95 : 0.45);
+        const ahead = wayAhead(army.leg, now);
+        this.drawRoute(ahead, army.colour, selected ? 0.95 : 0.45);
       }
       if (selected) {
         const r = Math.max(9, 8 / zoom);
@@ -96,12 +97,16 @@ export class ArmyLayer {
     }
   }
 
-  private drawRoute(x: number, y: number, to: MapPoint, colour: number, alpha: number): void {
+  private drawRoute(points: readonly MapPoint[], colour: number, alpha: number): void {
     const zoom = this.scene.cameras.main.zoom;
     const t = this.manifest.tileSize;
     this.lines.lineStyle(2 / zoom, colour, alpha);
-    this.lines.lineBetween(x, y, to.x * t, to.y * t);
-    this.lines.strokeCircle(to.x * t, to.y * t, 5 / zoom);
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1]!, points[i]!];
+      this.lines.lineBetween(a.x * t, a.y * t, b.x * t, b.y * t);
+    }
+    const end = points[points.length - 1]!;
+    this.lines.strokeCircle(end.x * t, end.y * t, 5 / zoom);
   }
 
   /** Armies whose picture is under a world position (pixels), the closest first. */
