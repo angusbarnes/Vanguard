@@ -16,7 +16,7 @@ const ALL = [...definitions.research.values()];
 /** Of the tree, in px: a project, and the way from one to the next. */
 const NODE = { width: 164, height: 44, across: 200, down: 54 };
 
-type State = 'done' | 'current' | 'open' | 'locked';
+type State = 'done' | 'current' | 'queued' | 'open' | 'locked';
 
 /** What there is to discover, and what it leads to. */
 export function ResearchTab() {
@@ -30,14 +30,21 @@ function Research({ research }: { research: ResearchResponse }) {
     () => new Set(research.completed.map((c) => c.researchId)),
     [research.completed],
   );
+  // What is in progress or waiting will be complete before anything ordered now.
+  const ahead = useMemo(
+    () => new Set([...completed, ...orderedOf(research)]),
+    [completed, research],
+  );
   const stateOf = (d: ResearchDefinition): State =>
     completed.has(d.id)
       ? 'done'
       : research.project?.researchId === d.id
         ? 'current'
-        : missingPrerequisites(definitions, d.id, completed).length > 0
-          ? 'locked'
-          : 'open';
+        : ahead.has(d.id)
+          ? 'queued'
+          : missingPrerequisites(definitions, d.id, ahead).length > 0
+            ? 'locked'
+            : 'open';
   const [chosenId, setChosenId] = useState<string | null>(
     () => research.project?.researchId ?? ALL.find((d) => stateOf(d) === 'open')?.id ?? null,
   );
@@ -56,7 +63,7 @@ function Research({ research }: { research: ResearchResponse }) {
       key={chosen.id}
       definition={chosen}
       state={stateOf(chosen)}
-      completed={completed}
+      ahead={ahead}
       research={research}
       onSelect={setChosenId}
     />
@@ -108,7 +115,7 @@ function Progress({ research }: { research: ResearchResponse }) {
     activeFrom: Date.parse(u.activeFrom),
   }));
   const active = universities.filter((u) => u.activeFrom <= now);
-  const { project } = research;
+  const { project, queue } = research;
   const current = project && definitions.research.get(project.researchId);
   if (active.length === 0 && !project) {
     const damaged = game.ownBuildings.some(
@@ -165,9 +172,28 @@ function Progress({ research }: { research: ResearchResponse }) {
         </span>
       </div>
       <Meter label={current.name} value={points / current.points} tone="info" />
+      {queue.length > 0 && (
+        <ol className="bullets" aria-label="Waiting">
+          {queue.map((waiting) => (
+            <li key={waiting.researchId}>
+              Then {researchName(waiting.researchId)}
+              {waiting.completesAt && (
+                <span className="muted">
+                  {' '}
+                  · done in {formatDuration(Date.parse(waiting.completesAt) - now)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
+
+/** What has been ordered and is not complete: the project, and what waits for it. */
+const orderedOf = ({ project, queue }: ResearchResponse): string[] =>
+  [...(project ? [project] : []), ...queue].map((p) => p.researchId);
 
 const speedOfResearch = (research: ResearchResponse, now: number) =>
   research.universities
@@ -223,10 +249,17 @@ function Tree({
   );
 }
 
-const STATE_ICON = { done: 'check', current: 'clock', open: 'research', locked: 'lock' } as const;
+const STATE_ICON = {
+  done: 'check',
+  current: 'clock',
+  queued: 'clock',
+  open: 'research',
+  locked: 'lock',
+} as const;
 const STATE_LABEL: Record<State, string> = {
   done: 'complete',
   current: 'in progress',
+  queued: 'waiting',
   open: 'can be started',
   locked: 'needs other research first',
 };
@@ -259,13 +292,14 @@ function Project({
 function Details({
   definition: d,
   state,
-  completed,
+  ahead,
   research,
   onSelect,
 }: {
   definition: ResearchDefinition;
   state: State;
-  completed: ReadonlySet<string>;
+  /** What is complete, in progress or waiting. */
+  ahead: ReadonlySet<string>;
   research: ResearchResponse;
   onSelect: (id: string) => void;
 }) {
@@ -274,9 +308,11 @@ function Details({
   const { busy, error, run } = useCommand();
   const speed = speedOfResearch(research, now);
   const affordable = Object.entries(d.cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
-  const missing = missingPrerequisites(definitions, d.id, completed);
-  const why = research.project
-    ? 'One project at a time'
+  const missing = missingPrerequisites(definitions, d.id, ahead);
+  const { queueLength } = definitions.config.research;
+  const full = research.project !== null && research.queue.length >= queueLength;
+  const why = full
+    ? `Only ${queueLength} projects can wait`
     : speed === 0
       ? 'It needs a university that works'
       : affordable
@@ -292,6 +328,7 @@ function Details({
         ))}
       </ul>
       {state === 'done' && <p className="gain">Complete</p>}
+      {state === 'queued' && <p className="gain">Waiting for its turn, and paid for</p>}
       {missing.length > 0 && (
         <p>
           Needs{' '}
@@ -324,7 +361,7 @@ function Details({
             disabled={busy || why !== null}
             onClick={() => run(() => game.startResearch(d.id))}
           >
-            Start research
+            {research.project ? 'Queue research' : 'Start research'}
           </button>
           {why && <small className="muted">{why}</small>}
           <Failure message={error} />

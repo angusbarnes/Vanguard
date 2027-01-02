@@ -10,6 +10,7 @@ import {
   type WorldRow,
 } from '@vanguard/db';
 import {
+  constructionCost,
   instanceTransferEntries,
   isFreeBuilding,
   MINUTE_MS,
@@ -78,6 +79,11 @@ export async function constructBuilding(
           );
 
       const buildingId = randomUUID();
+      const held = await loadBuildings(tx, { worldId: world.id, ownerPlayerId: playerId });
+      const cost = constructionCost(
+        definition,
+        held.filter((b) => b.buildingType === definition.id).length,
+      );
       const constructionAccountId = await getSystemAccountId(tx, world.id, 'construction');
       const instanceId = await createUniqueAsset(tx, definition.id, constructionAccountId);
       await postTransaction(tx, {
@@ -94,7 +100,7 @@ export async function constructBuilding(
                 ctx.definitions,
                 tx,
                 { worldId: world.id, playerId, now },
-                definition.construction.cost,
+                cost,
                 constructionAccountId,
               )),
           ...instanceTransferEntries(

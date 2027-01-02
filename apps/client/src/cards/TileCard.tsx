@@ -9,7 +9,7 @@ import {
   terrainDefinition,
   terrainName,
 } from '../game/definitions';
-import { placementChecker, refusalOf } from '../game/placement';
+import { nextCost, placementChecker, refusalOf } from '../game/placement';
 import { usePlay } from '../state/play';
 import { useUi } from '../state/ui';
 import { useKnownTile } from '../state/useWorld';
@@ -39,11 +39,14 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
     );
   }, [known, world, worldBuildings, claims, land, ownBuildings, research, playerId, tile]);
   const landOwner = land.ownerAt(tile);
-  const canPay = (id: string) =>
-    game.freeConstructions.includes(id) ||
-    Object.entries(definitions.buildings.get(id)?.construction.cost ?? {}).every(
+  const canPay = (id: string) => {
+    if (game.freeConstructions.includes(id)) return true;
+    const definition = definitions.buildings.get(id);
+    if (!definition) return false;
+    return Object.entries(nextCost(definition, ownBuildings)).every(
       ([good, n]) => (game.purse[good] ?? 0) >= n,
     );
+  };
 
   return (
     <Card

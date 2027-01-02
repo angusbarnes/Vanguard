@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -20,7 +21,11 @@ import { worlds } from './world';
  * `created_at`.
  */
 
-export const researchStatusEnum = pgEnum('research_status', ['in_progress', 'completed']);
+export const researchStatusEnum = pgEnum('research_status', [
+  'in_progress',
+  'completed',
+  'queued',
+]);
 
 export const playerResearch = pgTable(
   'player_research',
@@ -35,6 +40,9 @@ export const playerResearch = pgTable(
     /** Research definition id. */
     researchId: text('research_id').notNull(),
     status: researchStatusEnum('status').notNull().default('in_progress'),
+    /** For one that waits behind the project in progress: 1 is the next. */
+    queuePosition: integer('queue_position'),
+    /** When work on it began; for one that waits, when it was ordered. */
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     /** Progress made before `counted_from`, in the engine's fine unit. */
     bankedProgress: bigint('banked_progress', { mode: 'number' }).notNull().default(0),

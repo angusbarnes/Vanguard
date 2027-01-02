@@ -16,7 +16,7 @@ import {
 } from '@vanguard/game-engine';
 import type { ResearchResponse, StartResearchResponse } from '@vanguard/shared';
 import { byAge, byId } from '../buildings/records';
-import { addRow, changeRow, memoryOf } from '../world/memory';
+import { addRow, changeRow, memoryOf, saveChanges } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { isUniqueViolation } from '../api/db-errors';
 import { AppError } from '../api/errors';
@@ -44,6 +44,8 @@ export interface ResearchProjectState {
 export interface PlayerResearchState {
   completed: CompletedResearch[];
   project: ResearchProjectState | null;
+  /** What follows the project, in its order, and when each would be finished. */
+  queue: ResearchProjectState[];
   /** Without the damaged ones. */
   universities: ResearchSource[];
 }
@@ -59,7 +61,7 @@ export async function loadResearch(
   playerIds: readonly string[],
 ): Promise<Map<string, PlayerResearchState>> {
   const states = new Map<string, PlayerResearchState>(
-    playerIds.map((id) => [id, { completed: [], project: null, universities: [] }]),
+    playerIds.map((id) => [id, { completed: [], project: null, queue: [], universities: [] }]),
   );
   if (playerIds.length === 0) return states;
 
@@ -90,7 +92,10 @@ export async function loadResearch(
     .flatMap((id) => memory.research.by('player', id))
     .filter((r) => r.worldId === worldId)
     .sort(
-      (a, b) => (a.completedAt?.getTime() ?? 0) - (b.completedAt?.getTime() ?? 0) || byId(a, b),
+      (a, b) =>
+        (a.completedAt?.getTime() ?? 0) - (b.completedAt?.getTime() ?? 0) ||
+        (a.queuePosition ?? 0) - (b.queuePosition ?? 0) ||
+        byId(a, b),
     );
   for (const row of rows) {
     const state = states.get(row.playerId);
@@ -100,13 +105,16 @@ export async function loadResearch(
         researchId: row.researchId,
         completedAt: row.completedAt.getTime(),
       });
-    } else {
+    } else if (row.status === 'in_progress') {
       state.project = {
         row,
         completesAt: completionTime(registry, row, state.universities),
       };
+    } else {
+      state.queue.push({ row, completesAt: null });
     }
   }
+  for (const state of states.values()) predictQueue(registry, state);
   return states;
 }
 
@@ -119,6 +127,18 @@ function completionTime(
   return project && researchCompletesAt(project, universities);
 }
 
+/** Each one that waits begins when the one before it is finished (spec 11.1). */
+function predictQueue(registry: DefinitionRegistry, state: PlayerResearchState): void {
+  let from = state.project?.completesAt ?? null;
+  for (const waiting of state.queue) {
+    if (from === null) return;
+    const points = registry.research.get(waiting.row.researchId)?.points;
+    if (points === undefined) return;
+    from = researchCompletesAt({ countedFrom: from, banked: 0, points }, state.universities);
+    waiting.completesAt = from;
+  }
+}
+
 /** Null for research that was removed from the definitions. */
 function toProject(registry: DefinitionRegistry, row: PlayerResearchRow): ResearchProject | null {
   const points = registry.research.get(row.researchId)?.points;
@@ -128,15 +148,17 @@ function toProject(registry: DefinitionRegistry, row: PlayerResearchRow): Resear
 
 /**
  * Completed research together with the predicted completion of the current
- * project. Whoever uses this compares the times with "now", which makes a
- * project that is due count as complete before the worker gets to it.
+ * project and of those that wait for it. Whoever uses this compares the times
+ * with "now", which makes a project that is due count as complete before the
+ * worker gets to it.
  */
 export function knownCompletions(state: PlayerResearchState | undefined): CompletedResearch[] {
   if (!state) return [];
-  const { completed, project } = state;
-  return project && project.completesAt !== null
-    ? [...completed, { researchId: project.row.researchId, completedAt: project.completesAt }]
-    : completed;
+  const { completed, project, queue } = state;
+  const predicted = [...(project ? [project] : []), ...queue].flatMap(({ row, completesAt }) =>
+    completesAt === null ? [] : [{ researchId: row.researchId, completedAt: completesAt }],
+  );
+  return [...completed, ...predicted];
 }
 
 export function completedAt(state: PlayerResearchState | undefined, now: number): Set<string> {
@@ -160,23 +182,33 @@ const loadPlayerResearch = async (
 
 function toResponse(state: PlayerResearchState, now: number): ResearchResponse {
   const iso = (time: number) => new Date(time).toISOString();
-  const { project } = state;
-  const due = project !== null && project.completesAt !== null && project.completesAt <= now;
+  const isDue = ({ completesAt }: ResearchProjectState) =>
+    completesAt !== null && completesAt <= now;
+  // The worker may not have come round to what is due.
+  const ordered = [...(state.project ? [state.project] : []), ...state.queue];
+  const [current, ...queue] = ordered.filter((p) => !isDue(p));
+  const completed = knownCompletions(state).filter((c) => c.completedAt <= now);
+  // One that took over from a finished one began when that did.
+  const before = ordered[ordered.indexOf(current!) - 1];
+  const handedOver = current !== undefined && current !== state.project && before?.completesAt;
   return {
-    completed: (due ? knownCompletions(state) : state.completed).map((c) => ({
+    completed: completed.map((c) => ({
       researchId: c.researchId,
       completedAt: iso(c.completedAt),
     })),
-    project:
-      project && !due
-        ? {
-            researchId: project.row.researchId,
-            startedAt: project.row.startedAt.toISOString(),
-            bankedProgress: project.row.bankedProgress,
-            countedFrom: project.row.countedFrom.toISOString(),
-            completesAt: project.completesAt === null ? null : iso(project.completesAt),
-          }
-        : null,
+    project: current
+      ? {
+          researchId: current.row.researchId,
+          startedAt: handedOver ? iso(handedOver) : current.row.startedAt.toISOString(),
+          bankedProgress: current.row.bankedProgress,
+          countedFrom: handedOver ? iso(handedOver) : current.row.countedFrom.toISOString(),
+          completesAt: current.completesAt === null ? null : iso(current.completesAt),
+        }
+      : null,
+    queue: queue.map((p) => ({
+      researchId: p.row.researchId,
+      completesAt: p.completesAt === null ? null : iso(p.completesAt),
+    })),
     universities: state.universities.map((u) => ({ ...u, activeFrom: iso(u.activeFrom) })),
   };
 }
@@ -192,7 +224,10 @@ export async function getResearch(
   });
 }
 
-/** Pays for a project and starts it. One at a time per player. */
+/**
+ * Pays for a project. It starts at once if nothing else is in progress, and
+ * otherwise waits its turn: one at a time, with a few lined up (spec 11.1).
+ */
 export async function startResearch(
   ctx: GameContext,
   world: WorldRow,
@@ -207,16 +242,30 @@ export async function startResearch(
 
   try {
     return await runInWorld(ctx, world.id, async (tx, now) => {
+      await finishDue(ctx, tx, { worldId: world.id, playerId }, now);
       const state = await loadPlayerResearch(ctx, tx, world.id, playerId);
       const completed = completedAt(state, now);
       if (completed.has(researchId)) {
         throw new AppError(409, 'RESEARCH_COMPLETED', `${definition.name} is already complete.`);
       }
-      if (state.project) {
-        if (!completed.has(state.project.row.researchId)) throw researchInProgress();
-        await finishProject(ctx, tx, state.project);
+      const ahead = [...(state.project ? [state.project] : []), ...state.queue].map(
+        (p) => p.row.researchId,
+      );
+      if (ahead.includes(researchId)) throw researchOrdered();
+      const { queueLength } = ctx.definitions.config.research;
+      if (state.project && state.queue.length >= queueLength) {
+        throw new AppError(
+          409,
+          'RESEARCH_QUEUE_FULL',
+          `Only ${queueLength} projects can wait behind the one in progress.`,
+        );
       }
-      const missing = missingPrerequisites(ctx.definitions, researchId, completed);
+      // What is ahead of it will be complete by the time that its turn comes.
+      const missing = missingPrerequisites(
+        ctx.definitions,
+        researchId,
+        new Set([...completed, ...ahead]),
+      );
       if (missing.length > 0) {
         const names = missing.map((id) => ctx.definitions.research.get(id)?.name ?? id);
         throw new AppError(
@@ -233,10 +282,13 @@ export async function startResearch(
         );
       }
 
+      const queued = state.project !== null;
       const row = addRow(tx, playerResearch, {
         worldId: world.id,
         playerId,
         researchId,
+        status: queued ? 'queued' : 'in_progress',
+        queuePosition: queued ? state.queue.length + 1 : null,
         startedAt: new Date(now),
         countedFrom: new Date(now),
       });
@@ -254,7 +306,7 @@ export async function startResearch(
           type: 'RESEARCH_STARTED',
           actorPlayerId: playerId,
           reference: { type: 'player_research', id: row.id },
-          description: `Started research: ${definition.name}`,
+          description: `${queued ? 'Queued' : 'Started'} research: ${definition.name}`,
           gameTime: now,
           entries: cost,
         });
@@ -270,14 +322,28 @@ export async function startResearch(
     });
   } catch (error) {
     // Two requests at once: the database lets only one of them in.
-    if (isUniqueViolation(error, 'player_research_one_in_progress')) throw researchInProgress();
-    if (isUniqueViolation(error, 'player_research_once')) throw researchInProgress();
+    if (isUniqueViolation(error, 'player_research_one_in_progress')) throw researchOrdered();
+    if (isUniqueViolation(error, 'player_research_once')) throw researchOrdered();
     throw error;
   }
 }
 
-const researchInProgress = () =>
-  new AppError(409, 'RESEARCH_IN_PROGRESS', 'You are already researching something.');
+const researchOrdered = () =>
+  new AppError(409, 'RESEARCH_IN_PROGRESS', 'You have ordered that already.');
+
+/** Completes what is due by `at`, and so lets those that waited for it take their turn. */
+async function finishDue(
+  ctx: GameContext,
+  tx: Transaction,
+  { worldId, playerId }: { worldId: string; playerId: string },
+  at: number,
+): Promise<void> {
+  for (;;) {
+    const { project } = await loadPlayerResearch(ctx, tx, worldId, playerId);
+    if (!project || project.completesAt === null || project.completesAt > at) return;
+    await finishProject(ctx, tx, project);
+  }
+}
 
 /**
  * Saves the progress of the player's project, if any, and then lets `change`
@@ -293,10 +359,9 @@ export async function interruptResearch(
   change: () => Promise<void>,
 ): Promise<void> {
   const { worldId, playerId } = owner;
+  await finishDue(ctx, tx, owner, at);
   const { project, universities } = await loadPlayerResearch(ctx, tx, worldId, playerId);
-  if (project && project.completesAt !== null && project.completesAt <= at) {
-    await finishProject(ctx, tx, project);
-  } else if (project) {
+  if (project) {
     const counted = toProject(ctx.definitions, project.row);
     if (counted) {
       const { banked, countedFrom } = bankProgress(counted, universities, at);
@@ -314,7 +379,10 @@ export async function interruptResearch(
   }
 }
 
-/** Records completion at the calculated time, however late this happens. */
+/**
+ * Records completion at the calculated time, however late this happens, and
+ * gives the universities to the next one in the queue from that moment.
+ */
 async function finishProject(
   ctx: GameContext,
   tx: Transaction,
@@ -333,6 +401,33 @@ async function finishProject(
   await publishToPlayer(tx, row.playerId, 'player.notification', {
     message: `Research complete: ${name}.`,
   });
+  await startNext(tx, row.worldId, row.playerId, completesAt);
+}
+
+async function startNext(
+  tx: Transaction,
+  worldId: string,
+  playerId: string,
+  /** Game time, ms. */
+  at: number,
+): Promise<void> {
+  const waiting = memoryOf(tx)
+    .research.by('player', playerId)
+    .filter((r) => r.worldId === worldId && r.status === 'queued')
+    .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+  if (waiting.length === 0) return;
+  // The database allows one in progress at a time, so the finished one goes first.
+  await saveChanges(tx);
+  for (const [i, row] of waiting.entries()) {
+    changeRow(
+      tx,
+      playerResearch,
+      row.id,
+      i === 0
+        ? { status: 'in_progress', queuePosition: null, startedAt: new Date(at), countedFrom: new Date(at) }
+        : { queuePosition: i },
+    );
+  }
 }
 
 /** Handler for RESEARCH_COMPLETE. */

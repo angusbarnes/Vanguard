@@ -5,7 +5,13 @@ import { AmountList, AssetIcon } from '../components/Assets';
 import { abilitiesOf } from '../game/abilities';
 import { definitions, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
-import { BUILD_CATEGORIES, categoryOf, refusalOf, type BuildCategory } from '../game/placement';
+import {
+  BUILD_CATEGORIES,
+  categoryOf,
+  nextCost,
+  refusalOf,
+  type BuildCategory,
+} from '../game/placement';
 import { builderStatus } from '../game/projects';
 import { useNow, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -51,7 +57,10 @@ export function BuildTab() {
         onChange={setFilter}
       />
       <PayFrom
-        cost={Object.assign({}, ...possible.map(({ definition: d }) => d.construction.cost))}
+        cost={Object.assign(
+          {},
+          ...possible.map(({ definition: d }) => nextCost(d, game.ownBuildings)),
+        )}
       />
       <ul className="cards">
         {possible.map(({ definition }) => (
@@ -75,7 +84,8 @@ function Plan({
   const { game } = usePlay();
   const { startPlacing } = useUi();
   const free = game.freeConstructions.includes(d.id);
-  const { cost, durationMinutes } = d.construction;
+  const { durationMinutes, costMultiplier = 1 } = d.construction;
+  const cost = nextCost(d, game.ownBuildings);
   const owned = game.ownBuildings.filter((b) => b.buildingType === d.id).length;
   const { deposit } = d.placement;
   const abilities = abilitiesOf(d);
@@ -114,6 +124,7 @@ function Plan({
       <Hint label={`About: ${d.name}`}>
         <strong>{d.name}</strong>
         <p>{d.description}</p>
+        {costMultiplier > 1 && <p>Each one you have makes the next {costMultiplier}× dearer.</p>}
         {deposit && (
           <p>
             Works {deposit.resources.map((id) => resourceName(id).toLowerCase()).join(', ')}

@@ -16,7 +16,7 @@ import { buildingDefinition, definitions, gradeName, resourceName } from '../gam
 import { formatDuration, minutesToMs } from '../game/format';
 import { linkableStores } from '../game/links';
 import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
-import { depositKey, placementChecker, PlacementSurvey, refusalOf } from '../game/placement';
+import { depositKey, nextCost, placementChecker, PlacementSurvey, refusalOf } from '../game/placement';
 import { placeName } from '../game/stores';
 import { builderStatus } from '../game/projects';
 import { useAct, useNow, usePlay } from '../state/play';
@@ -295,7 +295,8 @@ function PlaceBanner({
   useEffect(() => bridge.on('place.chosen', (t) => onChosen(t)), [bridge]);
 
   const free = game.freeConstructions.includes(definition.id);
-  const { cost, durationMinutes } = definition.construction;
+  const { durationMinutes } = definition.construction;
+  const cost = nextCost(definition, ownBuildings);
   const affordable = free || Object.entries(cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
   const { wait } = builderStatus(ownBuildings, now);
   const place = tile && known && check(tile);

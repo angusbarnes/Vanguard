@@ -1,4 +1,5 @@
 import {
+  constructionCost,
   landInReach,
   productionProfile,
   unmetRequirement,
@@ -6,6 +7,7 @@ import {
   workableDeposits,
 } from '@vanguard/game-engine';
 import type {
+  AssetAmounts,
   BuildingDefinition,
   ClaimsResponse,
   DepositRef,
@@ -52,6 +54,13 @@ export function refusalOf(
   });
   return unmet?.message ?? null;
 }
+
+/** What the next one of a type costs the player, with those that they have counted. */
+export const nextCost = (
+  definition: BuildingDefinition,
+  ownBuildings: readonly OwnedBuilding[],
+): AssetAmounts =>
+  constructionCost(definition, ownBuildings.filter((b) => b.buildingType === definition.id).length);
 
 /** Checks the placement rules for one building, tile after tile. */
 export function placementChecker(

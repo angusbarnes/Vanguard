@@ -149,6 +149,12 @@ export const buildingDefinitionSchema = z.object({
   construction: z.object({
     /** Any mixture of resources and items, coins included. Repairs cost a part of it. */
     cost: assetAmountsSchema,
+    /**
+     * Each one that a player has already makes their next this many times dearer
+     * (spec 7.2). Worked out when it is ordered, so one that is lost takes its
+     * share of the price with it.
+     */
+    costMultiplier: z.number().min(1).optional(),
     /** Game minutes. */
     durationMinutes: z.number().int().nonnegative(),
     /** The first one each player builds costs nothing and completes instantly. */
@@ -474,6 +480,10 @@ export const researchDefinitionSchema = z.object({
 
 export const gameConfigSchema = z.object({
   startingGrant: assetAmountsSchema,
+  research: z.object({
+    /** How many projects a player can line up behind the one in progress (spec 11.1). */
+    queueLength: z.number().int().nonnegative(),
+  }),
   /** How much of each item fits into the main inventory. */
   mainInventoryLimit: z.number().int().positive(),
   autoCollectionIntervalMinutes: z.number().int().positive(),

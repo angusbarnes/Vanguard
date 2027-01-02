@@ -18,6 +18,11 @@ export const researchResponseSchema = z.object({
     })
     .nullable(),
   /**
+   * The projects that follow, in their order, with the moment each is expected
+   * to be finished. Null while no university works.
+   */
+  queue: z.array(z.object({ researchId: z.string(), completesAt: z.string().nullable() })),
+  /**
    * Every undamaged university, including unfinished ones, with the moment it
    * starts contributing. Progress at any time follows from this and the
    * project, using the engine's `researchPointsAt`.

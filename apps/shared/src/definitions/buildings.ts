@@ -16,6 +16,7 @@ export const BUILDING_DEFINITIONS = [
       durationMinutes: 360,
       freeFirst: true,
       freeAfterLoss: true,
+      costMultiplier: 3,
     },
     production: null,
     effects: { inventoryRadius: 6, supportRadius: 6, defenceBonusPercent: 20 },
