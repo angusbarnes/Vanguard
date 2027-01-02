@@ -1,4 +1,5 @@
 import type {
+  BuyMaterials,
   RemovalResponse,
   AssetAmounts,
   BuildingCommandResponse,
@@ -70,8 +71,11 @@ export const transferUnits = (buildingId: string, request: TransferUnitsRequest)
 
 export const fetchResearch = () => apiRequest<ResearchResponse>('GET', '/api/research');
 
-export const startResearch = (researchId: string) =>
-  apiRequest<StartResearchResponse>('POST', '/api/research/start', { researchId });
+export const startResearch = (researchId: string, buy?: BuyMaterials) =>
+  apiRequest<StartResearchResponse>('POST', '/api/research/start', {
+    researchId,
+    ...(buy && { buy }),
+  });
 
 export const fetchPreferences = () => apiRequest<Preferences>('GET', '/api/preferences');
 

@@ -7,6 +7,7 @@ export class ApiRequestError extends Error {
     public readonly code: string,
     message: string,
     public readonly fields: Record<string, string> = {},
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -40,8 +41,8 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const parsed = apiErrorSchema.safeParse(payload);
     if (parsed.success) {
-      const { code, message, fields } = parsed.data.error;
-      throw new ApiRequestError(response.status, code, message, fields);
+      const { code, message, fields, details } = parsed.data.error;
+      throw new ApiRequestError(response.status, code, message, fields, details);
     }
     throw new ApiRequestError(
       response.status,

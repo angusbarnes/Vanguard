@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { buyMaterialsSchema } from './market';
 import { assetBalancesSchema } from './assets';
 import { playerColourSchema } from './auth';
 import { assetAmountsSchema, auraStatSchema, definitionIdSchema } from './definitions';
@@ -143,6 +144,7 @@ export const constructBuildingRequestSchema = z.object({
   y: z.number().int(),
   /** Required for buildings that work a deposit. */
   deposit: depositRefSchema.optional(),
+  buy: buyMaterialsSchema.optional(),
 });
 
 export const collectRequestSchema = z.object({

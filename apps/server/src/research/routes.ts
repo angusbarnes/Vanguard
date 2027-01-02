@@ -21,12 +21,13 @@ export async function researchRoutes(app: FastifyInstance, ctx: AppContext): Pro
 
   app.post('/api/research/start', async (request, reply) => {
     const { player } = requireAuth(request);
-    const { researchId } = parseInput(startResearchRequestSchema, request.body);
+    const { researchId, buy } = parseInput(startResearchRequestSchema, request.body);
     const body: StartResearchResponse = await startResearch(
       ctx,
       await currentWorld(),
       player.id,
       researchId,
+      buy,
     );
     return reply.status(201).send(body);
   });

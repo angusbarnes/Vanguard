@@ -27,6 +27,7 @@ import {
   type CreateTradeRequest,
   type IntelligenceResponse,
   type JoinBattleRequest,
+  type BuyMaterials,
   type MarketResponse,
   type MarketOrderRequest,
   type MoveArmyRequest,
@@ -190,7 +191,7 @@ export interface GameState {
   raidConvoy: (armyId: string, convoyId: string) => Promise<void>;
   setRaiding: (armyId: string, raiding: boolean) => Promise<void>;
   transferUnits: (buildingId: string, request: TransferUnitsRequest) => Promise<void>;
-  startResearch: (researchId: string) => Promise<void>;
+  startResearch: (researchId: string, buy?: BuyMaterials) => Promise<void>;
   /** Returns the id of the new army. */
   createArmy: (request: CreateArmyRequest) => Promise<string>;
   transferArmyUnits: (request: TransferArmyUnitsRequest) => Promise<void>;
@@ -652,8 +653,8 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await gameApi.transferUnits(buildingId, request);
         await refreshSome([buildingId]);
       },
-      startResearch: async (researchId: string) => {
-        setBalances((await gameApi.startResearch(researchId)).balances);
+      startResearch: async (researchId: string, buy?: BuyMaterials) => {
+        setBalances((await gameApi.startResearch(researchId, buy)).balances);
         await refreshResearch();
       },
       createArmy: async (request: CreateArmyRequest) => {

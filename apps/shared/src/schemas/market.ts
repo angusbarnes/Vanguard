@@ -51,6 +51,22 @@ export const marketHistoryResponseSchema = z.object({
   points: z.array(z.object({ at: z.string(), price: z.number() })),
 });
 
+/**
+ * Agreement to have the missing materials of an order bought from the market
+ * (spec 8.8), for at most this many coins.
+ */
+export const buyMaterialsSchema = z.object({ maxCoins: z.number().int().nonnegative() });
+
+/** What buying them would take: sent with the refusal `CAN_BUY_MATERIALS`. */
+export const materialsOfferSchema = z.object({
+  goods: assetBalancesSchema,
+  /** In all, the market tax included. */
+  coins: z.number().int().nonnegative(),
+  tax: z.number().int().nonnegative(),
+});
+export type MaterialsOffer = z.infer<typeof materialsOfferSchema>;
+export type BuyMaterials = z.infer<typeof buyMaterialsSchema>;
+
 export const marketOrderRequestSchema = z.object({
   side: z.enum(['sell', 'buy']),
   assetId: definitionIdSchema,

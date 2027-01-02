@@ -7,6 +7,8 @@ export const apiErrorSchema = z.object({
     message: z.string(),
     /** Per-field validation messages, when the error is a validation failure. */
     fields: z.record(z.string(), z.string()).optional(),
+    /** What a particular refusal carries, by its code. */
+    details: z.unknown().optional(),
   }),
 });
 

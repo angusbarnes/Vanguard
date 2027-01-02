@@ -14,7 +14,7 @@ import {
   type ResearchProject,
   type ResearchSource,
 } from '@vanguard/game-engine';
-import type { ResearchResponse, StartResearchResponse } from '@vanguard/shared';
+import type { BuyMaterials, ResearchResponse, StartResearchResponse } from '@vanguard/shared';
 import { byAge, byId } from '../buildings/records';
 import { addRow, changeRow, memoryOf, saveChanges } from '../world/memory';
 import { readWorld } from '../world/queue';
@@ -26,6 +26,7 @@ import { runInWorld } from '../world/commands';
 import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
+import { buyMissing } from '../market/materials';
 import { publishToPlayer } from '../realtime/publish';
 import type { DueEvent } from '../scheduler/handlers';
 
@@ -233,6 +234,7 @@ export async function startResearch(
   world: WorldRow,
   playerId: string,
   researchId: string,
+  buy?: BuyMaterials,
 ): Promise<StartResearchResponse> {
   const definition = ctx.definitions.research.get(researchId);
   if (!definition) {
@@ -293,12 +295,20 @@ export async function startResearch(
         countedFrom: new Date(now),
       });
       if (!row) throw new Error('Research insert returned no row');
+      const who = { worldId: world.id, playerId, now };
+      const bought = await buyMissing(ctx, tx, who, {
+        cost: definition.cost,
+        buy,
+        purpose: `research: ${definition.name}`,
+        reference: { type: 'player_research', id: row.id },
+      });
       const cost = await payForOrder(
         ctx.definitions,
         tx,
-        { worldId: world.id, playerId, now },
+        who,
         definition.cost,
         await getSystemAccountId(tx, world.id, 'research'),
+        bought,
       );
       if (cost.length > 0) {
         await postTransaction(tx, {

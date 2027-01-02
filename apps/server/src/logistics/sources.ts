@@ -98,6 +98,28 @@ const storesOf = async (
   ...(await toSources(tx, await loadWarehouses(registry, tx, worldId, playerId, now))),
 ];
 
+/** The stores that a player's order is paid from, in the order in which they give. */
+async function payingFor(
+  registry: DefinitionRegistry,
+  tx: Transaction,
+  { worldId, playerId, now }: { worldId: string; playerId: string; now: number },
+) {
+  const { goodsAccountId } = await loadPayingChoice(tx, worldId, playerId);
+  return payingStores(await storesOf(registry, tx, worldId, playerId, now), goodsAccountId);
+}
+
+/** What of a cost in goods the stores that the player pays from do not hold. */
+export async function missingGoods(
+  registry: DefinitionRegistry,
+  tx: Transaction,
+  who: { worldId: string; playerId: string; now: number },
+  cost: Readonly<Needs>,
+): Promise<Needs> {
+  const { stores } = await payingFor(registry, tx, who);
+  const goods = Object.entries(cost).filter(([id]) => !isMoney(registry, id));
+  return drawFrom(registry, Object.fromEntries(goods), stores).missing;
+}
+
 /**
  * Ledger entries that pay for what a player orders (spec 8.8). Goods come from
  * the store that they have chosen and from no other, or from all stores, the
@@ -107,19 +129,40 @@ const storesOf = async (
 export async function payForOrder(
   registry: DefinitionRegistry,
   tx: Transaction,
-  { worldId, playerId, now }: { worldId: string; playerId: string; now: number },
+  who: { worldId: string; playerId: string; now: number },
   cost: Readonly<Needs>,
   toAccountId: string,
+  /**
+   * Goods that have just been bought for this order and lie in the main
+   * inventory. They are used before anything else, wherever the player pays from.
+   */
+  delivered: Readonly<Record<string, number>> = {},
 ): Promise<JournalEntry[]> {
-  const { goodsAccountId } = await loadPayingChoice(tx, worldId, playerId);
-  const paying = payingStores(await storesOf(registry, tx, worldId, playerId, now), goodsAccountId);
+  const paying = await payingFor(registry, tx, who);
+  let first: Source[] = [];
+  let stores = paying.stores;
+  if (Object.keys(delivered).length > 0) {
+    const main = await mainInventory(tx, who.worldId, who.playerId);
+    first = [{ accountId: main.accountId, holds: delivered }];
+    // What lies there apart from that is used only if the main inventory pays.
+    stores = stores.map((s) =>
+      s.accountId === main.accountId ? { ...s, holds: without(s.holds, delivered) } : s,
+    );
+  }
   const sources = [
-    ...paying.stores,
-    ...(await moneyFor(registry, tx, { worldId, playerId }, now, cost, true)),
+    ...first,
+    ...stores,
+    ...(await moneyFor(registry, tx, who, who.now, cost, true)),
   ];
   const where = paying.isChosen ? ' in the store that you pay from' : '';
   return payFrom(registry, sources, cost, toAccountId, where);
 }
+
+const without = (
+  holds: Readonly<Record<string, number>>,
+  taken: Readonly<Record<string, number>>,
+) =>
+  Object.fromEntries(Object.entries(holds).map(([id, n]) => [id, n - (taken[id] ?? 0)] as const));
 
 /**
  * What a building works with: the store that it draws from and no other (spec

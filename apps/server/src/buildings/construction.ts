@@ -37,6 +37,7 @@ import { createUniqueAsset, postTransaction } from '../assets/ledger';
 import { runInWorld } from '../world/commands';
 import type { GameContext } from '../context';
 import { payForOrder } from '../logistics/sources';
+import { buyMissing } from '../market/materials';
 import { publishChange, publishToPlayer, publishToWorld } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
@@ -85,6 +86,19 @@ export async function constructBuilding(
         held.filter((b) => b.buildingType === definition.id).length,
       );
       const constructionAccountId = await getSystemAccountId(tx, world.id, 'construction');
+      const bought = free
+        ? {}
+        : await buyMissing(
+            ctx,
+            tx,
+            { worldId: world.id, playerId, now },
+            {
+              cost,
+              buy: request.buy,
+              purpose: definition.name,
+              reference: { type: 'building', id: buildingId },
+            },
+          );
       const instanceId = await createUniqueAsset(tx, definition.id, constructionAccountId);
       await postTransaction(tx, {
         worldId: world.id,
@@ -102,6 +116,7 @@ export async function constructBuilding(
                 { worldId: world.id, playerId, now },
                 cost,
                 constructionAccountId,
+                bought,
               )),
           ...instanceTransferEntries(
             constructionAccountId,

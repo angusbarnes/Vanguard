@@ -1,3 +1,5 @@
+import { useBuyingMissing } from '../dialogs/BuyMaterialsDialog';
+import { canBuyMissing } from '../game/materials';
 import { useMemo, useState, type ReactNode } from 'react';
 import { missingPrerequisites, researchPointsAt } from '@vanguard/game-engine';
 import type { ResearchDefinition, ResearchResponse } from '@vanguard/shared';
@@ -308,6 +310,8 @@ function Details({
   const { busy, error, run } = useCommand();
   const speed = speedOfResearch(research, now);
   const affordable = Object.entries(d.cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
+  const buyable = !affordable && canBuyMissing(d.cost, game.purse, game.ownBuildings);
+  const { attempt, dialog } = useBuyingMissing();
   const missing = missingPrerequisites(definitions, d.id, ahead);
   const { queueLength } = definitions.config.research;
   const full = research.project !== null && research.queue.length >= queueLength;
@@ -315,7 +319,7 @@ function Details({
     ? `Only ${queueLength} projects can wait`
     : speed === 0
       ? 'It needs a university that works'
-      : affordable
+      : affordable || buyable
         ? null
         : 'Not enough resources';
   return (
@@ -359,14 +363,18 @@ function Details({
             type="button"
             className="btn primary"
             disabled={busy || why !== null}
-            onClick={() => run(() => game.startResearch(d.id))}
+            onClick={() => run(() => attempt((buy) => game.startResearch(d.id, buy)))}
           >
             {research.project ? 'Queue research' : 'Start research'}
           </button>
           {why && <small className="muted">{why}</small>}
+          {!why && buyable && (
+            <small className="muted">You lack some of it. The market may have the rest.</small>
+          )}
           <Failure message={error} />
         </>
       )}
+      {dialog}
     </section>
   );
 }

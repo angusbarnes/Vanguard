@@ -13,6 +13,7 @@ export class AppError extends Error {
     public readonly code: string,
     message: string,
     public readonly fields?: Record<string, string>,
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = 'AppError';
@@ -40,6 +41,7 @@ export function registerErrorHandling(app: FastifyInstance): void {
           code: error.code,
           message: error.message,
           ...(error.fields && { fields: error.fields }),
+          ...(error.details !== undefined && { details: error.details }),
         },
       };
       return reply.status(error.statusCode).send(body);

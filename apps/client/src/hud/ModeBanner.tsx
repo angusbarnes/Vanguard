@@ -8,6 +8,7 @@ import type {
   OwnedBuilding,
 } from '@vanguard/shared';
 import { AmountList, AssetIcon } from '../components/Assets';
+import { useBuyingMissing } from '../dialogs/BuyMaterialsDialog';
 import { reachOf } from '../game/abilities';
 import { tileOf } from '../game/armies';
 import type { GameBridge, MapTarget, Pointing, TileCoordinate } from '../game/bridge';
@@ -15,6 +16,7 @@ import { sideName } from '../game/battles';
 import { buildingDefinition, definitions, gradeName, resourceName } from '../game/definitions';
 import { formatDuration, minutesToMs } from '../game/format';
 import { linkableStores } from '../game/links';
+import { canBuyMissing } from '../game/materials';
 import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
 import {
   depositKey,
@@ -304,6 +306,8 @@ function PlaceBanner({
   const { durationMinutes } = definition.construction;
   const cost = nextCost(definition, ownBuildings);
   const affordable = free || Object.entries(cost).every(([id, n]) => (game.purse[id] ?? 0) >= n);
+  const buyable = !affordable && canBuyMissing(cost, game.purse, ownBuildings);
+  const { attempt, dialog } = useBuyingMissing();
   const { wait } = builderStatus(ownBuildings, now);
   const place = tile && known && check(tile);
   const refusal = refusalOf(definition, game) ?? (place ? place.refusal : null);
@@ -313,22 +317,25 @@ function PlaceBanner({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the survey sees more as the map arrives
   const nowhere = useMemo(() => !survey.hasPlace(), [survey, mapVersion]);
   const newLand = place && !refusal ? survey.newLand(tile) : null;
-  const possible = tile && known && !refusal && affordable;
+  const possible = tile && known && !refusal && (affordable || buyable);
   const build = () => {
     if (!tile) return;
-    void act(async () => {
-      await game.build({
-        buildingType: definition.id,
-        ...tile,
-        ...(deposit && {
-          deposit: { x: deposit.x, y: deposit.y, resourceId: deposit.resourceId },
-        }),
-      });
-      setMode(null);
-      showTile(tile);
-    });
+    void act(() =>
+      attempt(async (buy) => {
+        await game.build({
+          buildingType: definition.id,
+          ...tile,
+          ...(deposit && {
+            deposit: { x: deposit.x, y: deposit.y, resourceId: deposit.resourceId },
+          }),
+          ...(buy && { buy }),
+        });
+        setMode(null);
+        showTile(tile);
+      }),
+    );
   };
-  useEnter(possible && !busy ? build : null);
+  useEnter(possible && !busy && !dialog ? build : null);
 
   return (
     <section
@@ -371,7 +378,9 @@ function PlaceBanner({
         ) : !tile ? (
           <span className="muted">Choose one of the bright tiles.</span>
         ) : !affordable ? (
-          <span className="warn">You do not have enough for it.</span>
+          <span className="warn">
+            You do not have enough for it.{buyable && ' The market may have the rest.'}
+          </span>
         ) : (
           definition.territory &&
           !newLand && (
@@ -400,6 +409,7 @@ function PlaceBanner({
           {free ? 'Found' : 'Build'}
         </button>
       </div>
+      {dialog}
     </section>
   );
 }

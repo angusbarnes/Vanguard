@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { buyMaterialsSchema } from './market';
 import { assetBalancesSchema } from './assets';
 import { definitionIdSchema } from './definitions';
 
@@ -30,7 +31,10 @@ export const researchResponseSchema = z.object({
   universities: z.array(z.object({ activeFrom: z.string(), pointsPerHour: z.number() })),
 });
 
-export const startResearchRequestSchema = z.object({ researchId: definitionIdSchema });
+export const startResearchRequestSchema = z.object({
+  researchId: definitionIdSchema,
+  buy: buyMaterialsSchema.optional(),
+});
 
 export const startResearchResponseSchema = z.object({
   research: researchResponseSchema,
