@@ -17,7 +17,7 @@ const input = (change: Partial<PlacementInput>): PlacementInput => ({
   tileOccupied: false,
   chosenDeposit: iron,
   deposits: [iron],
-  rivalCapitals: [],
+  isForeignLand: false,
   ...change,
 });
 const codeFor = (change: Partial<PlacementInput>) => {
@@ -63,11 +63,8 @@ describe('building placement', () => {
     expect(codeFor({ tileOccupied: true })).toBe('TILE_OCCUPIED');
   });
 
-  it("rejects land inside another player's capital radius, edge included", () => {
-    expect(codeFor({ rivalCapitals: [{ x: 11, y: 5, protectionRadius: 6 }] })).toBe(
-      'PROTECTED_BY_CAPITAL',
-    );
-    expect(codeFor({ rivalCapitals: [{ x: 12, y: 5, protectionRadius: 6 }] })).toBe('OK');
+  it('rejects the land of another player', () => {
+    expect(codeFor({ isForeignLand: true })).toBe('FOREIGN_LAND');
   });
 
   it('measures radius as a circle', () => {

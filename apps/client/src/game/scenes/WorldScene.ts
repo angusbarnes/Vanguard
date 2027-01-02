@@ -27,6 +27,7 @@ import { ClusterLayer } from '../rendering/ClusterLayer';
 import { ConvoyLayer } from '../rendering/ConvoyLayer';
 import { BuilderLayer } from '../rendering/BuilderLayer';
 import { GraveLayer } from '../rendering/GraveLayer';
+import { LandLayer } from '../rendering/LandLayer';
 import { LinkLayer } from '../rendering/LinkLayer';
 import { NamePlates } from '../rendering/NamePlates';
 import { PlacementLayer } from '../rendering/PlacementLayer';
@@ -49,7 +50,11 @@ const DEPTH = {
   /** Below the deposits, which show where a mine can stand. */
   shade: 5,
   resources: 10,
-  regions: 12,
+  /** The land of players, and its borders. */
+  land: 11,
+  borders: 12,
+  /** Circles around what is selected. */
+  regions: 13,
   buildings: 15,
   flags: 16,
   progress: 17,
@@ -72,8 +77,8 @@ const PROGRESS_REDRAW_MS = 500;
 const DEFENCE_COLOUR = 0x9fc4e8;
 const REACH_COLOUR = 0xf2d58a;
 /**
- * The world map: terrain and deposits in chunks, buildings or whole settlements, capital
- * regions, builders, the ways of goods, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
+ * The world map: terrain and deposits in chunks, buildings or whole settlements, land and
+ * borders, builders, the ways of goods, convoys, armies, battles, graves, name plates, hover and selection highlights. Purely
  * presentational: it renders the server's snapshot and reports what the player
  * points at; it decides nothing.
  */
@@ -85,6 +90,7 @@ export class WorldScene extends Phaser.Scene {
   private terrainLayer!: TerrainLayer;
   private buildingLayer!: BuildingLayer;
   private clusterLayer!: ClusterLayer;
+  private landLayer!: LandLayer;
   private regionLines!: Phaser.GameObjects.Graphics;
   private hoverBox!: Phaser.GameObjects.Graphics;
   private selectionBox!: Phaser.GameObjects.Graphics;
@@ -129,6 +135,10 @@ export class WorldScene extends Phaser.Scene {
     this.terrainLayer = new TerrainLayer(this, manifest, this.world, {
       terrain: DEPTH.terrain,
       deposits: DEPTH.resources,
+    });
+    this.landLayer = new LandLayer(this, this.tileSize, {
+      tint: DEPTH.land,
+      lines: DEPTH.borders,
     });
     this.regionLines = this.add.graphics().setDepth(DEPTH.regions);
     this.buildingLayer = new BuildingLayer(this, manifest, DEPTH);
@@ -199,6 +209,7 @@ export class WorldScene extends Phaser.Scene {
         this.builderLayer.setBuildings(buildings);
         this.productLayer.setBuildings(buildings);
       }),
+      this.bridge.on('view.land', (land) => this.landLayer.setLand(land)),
       this.bridge.on('view.settlements', (all) => this.clusterLayer.setSettlements(all)),
       this.bridge.on('view.clock', (clock) => {
         this.clock = clock;
@@ -255,6 +266,7 @@ export class WorldScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     this.cameraController.update(delta);
     this.updateView();
+    this.landLayer.update();
     if (this.clock) {
       this.convoyLayer.draw(this.now(), this.selectedConvoy);
       this.armyLayer.draw(
@@ -279,10 +291,12 @@ export class WorldScene extends Phaser.Scene {
     this.world.look(area);
     this.terrainLayer.setArea(area);
     this.buildingLayer.setArea(area);
+    this.landLayer.setArea(area);
     this.productLayer.setArea(area);
     this.drawProgress();
   }
 
+  /** How far the selected building reaches with each of its abilities. */
   private drawRegions(): void {
     const g = this.regionLines.clear();
     if (detailAt(this.cameras.main.zoom) === 'far') return;
@@ -292,15 +306,11 @@ export class WorldScene extends Phaser.Scene {
       g.lineStyle(1.5 / this.cameras.main.zoom, colour, 0.7);
       g.strokeCircle(x, y, radius * this.tileSize);
     };
-    for (const b of this.buildings) {
-      if (b.radius !== null) circle(b, b.radius, b.colour);
-      if (b.defensiveRadius !== null && sameTile(b, this.selected)) {
-        circle(b, b.defensiveRadius, DEFENCE_COLOUR);
-      }
-      if (b.reach !== null && sameTile(b, this.selected)) {
-        circle(b, b.reach, REACH_COLOUR);
-      }
-    }
+    const b = this.selected && this.buildings.find((other) => sameTile(other, this.selected));
+    if (!b) return;
+    if (b.radius !== null) circle(b, b.radius, b.colour);
+    if (b.defensiveRadius !== null) circle(b, b.defensiveRadius, DEFENCE_COLOUR);
+    if (b.reach !== null) circle(b, b.reach, REACH_COLOUR);
   }
 
   private drawProgress(): void {
@@ -543,6 +553,7 @@ export class WorldScene extends Phaser.Scene {
     this.clusterLayer.redraw();
     this.updateView();
     this.updateDetails();
+    this.landLayer.setZoom(zoom);
     this.linkLayer.redraw();
     this.buildingLayer.redraw();
     this.drawRegions();

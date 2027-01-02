@@ -9,7 +9,7 @@ export const BUILDING_DEFINITIONS = [
     id: 'capital',
     name: 'Capital',
     description:
-      'Anchors a region: gives access to your main inventory, keeps rivals from building close by, strengthens your armies there, and supplies a little wood and iron. Can house guards.',
+      'Anchors a region: gives access to your main inventory, holds the land around it, strengthens your armies there, and supplies a little wood and iron. Can house guards.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 300, iron: 150, copper: 50, gold: 25 },
@@ -18,7 +18,8 @@ export const BUILDING_DEFINITIONS = [
       freeAfterLoss: true,
     },
     production: null,
-    effects: { inventoryRadius: 6, protectionRadius: 6, defenceBonusPercent: 20 },
+    effects: { inventoryRadius: 6, supportRadius: 6, defenceBonusPercent: 20 },
+    territory: { reach: 8.5, independent: true },
     incomePerDay: { wood: 10, iron: 10 },
     garrison: { defensiveRadius: null },
     fortified: true,
@@ -311,11 +312,13 @@ export const BUILDING_DEFINITIONS = [
   {
     id: 'outpost',
     name: 'Outpost',
-    description: 'A cheap forward base that houses units but cannot recruit them.',
+    description:
+      'A cheap forward base that houses units but cannot recruit them. Connected to your land, it extends your borders.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: { cost: { wood: 80, iron: 20 }, durationMinutes: 60, freeFirst: false },
     production: null,
     effects: null,
+    territory: { reach: 5.5, independent: false },
     garrison: { defensiveRadius: 2 },
     cover: 15,
     health: 150,

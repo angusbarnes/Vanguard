@@ -78,6 +78,10 @@ function describeStorage(storage: NonNullable<BuildingDefinition['storage']>): s
 export function abilitiesOf(d: BuildingDefinition): string[] {
   const { housesBuilders, peopleRequired, storage, recycles, housing, cover, guns } = d;
   const lines: (string | undefined | false)[] = [
+    d.territory &&
+      (d.territory.independent
+        ? 'Holds the land around it, where nobody else can build'
+        : 'Extends your land, while it is connected to a capital'),
     housesBuilders !== undefined &&
       `Houses ${housesBuilders} more ${housesBuilders === 1 ? 'builder' : 'builders'}${
         peopleRequired ? `, once ${peopleRequired} people run it` : ''

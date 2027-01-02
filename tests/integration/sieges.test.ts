@@ -565,9 +565,7 @@ describe('a capital', () => {
     minutes(6);
     await work();
     expect((await view(building.id)).health).toBe(880);
-    expect(code(await alice.build({ buildingType: 'outpost', x: 24, y: 12 }))).toBe(
-      'PROTECTED_BY_CAPITAL',
-    );
+    expect(code(await alice.build({ buildingType: 'outpost', x: 24, y: 12 }))).toBe('FOREIGN_LAND');
     t.clock.advanceHours(3);
     await work();
     expect((await row(building.id)).status).toBe('destroyed');

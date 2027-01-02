@@ -315,6 +315,9 @@ function ActiveBuilding({ building }: { building: OwnedBuilding }) {
       {definition.bank && <Vault building={building} />}
       {definition.exhibits && <Exhibition building={building} />}
       {definition.effects && <Capital capital={building} />}
+      {definition.territory && !definition.territory.independent && (
+        <Connection building={building} />
+      )}
       {definition.housing && <Homes building={building} capacity={definition.housing.capacity} />}
       {definition.research && !isStopped(building) && (
         <Group
@@ -619,7 +622,7 @@ function Exhibition({ building }: { building: OwnedBuilding }) {
 function Capital({ capital }: { capital: OwnedBuilding }) {
   const { game } = usePlay();
   const definition = buildingDefinition(capital.buildingType);
-  const { inventoryRadius = 0, defenceBonusPercent } = definition?.effects ?? {};
+  const { inventoryRadius = 0, supportRadius = 0, defenceBonusPercent } = definition?.effects ?? {};
   const { people, room, foodPerHour } = populationSummary(game.ownBuildings);
   const lost = Object.keys(definition?.incomePerDay ?? {})
     .filter((id) => id !== COINS && isFull(game.stores, id))
@@ -627,7 +630,7 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
   return (
     <Group
       title="Region"
-      hint={`You can move goods by hand between your main inventory and stores within ${inventoryRadius} tiles. Other players cannot build there, and your armies there take less damage, as if they were ${defenceBonusPercent}% stronger.`}
+      hint={`You can move goods by hand between your main inventory and stores within ${inventoryRadius} tiles. Your armies within ${supportRadius} tiles take less damage, as if they were ${defenceBonusPercent}% stronger. Other players cannot build inside your borders.`}
     >
       <ul className="facts">
         {definition?.incomePerDay && (
@@ -653,6 +656,20 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
         </li>
       </ul>
     </Group>
+  );
+}
+
+/** Whether an outpost holds land. Damage stops it, and so does a gap in the chain to a capital. */
+function Connection({ building }: { building: OwnedBuilding }) {
+  const { game, playerId } = usePlay();
+  if (isStopped(building)) return <p className="warn">Holds no land until it is repaired.</p>;
+  return game.land.ownerAt(building)?.id === playerId ? (
+    <p>Connected to a capital: it extends your land.</p>
+  ) : (
+    <p className="warn">
+      Not connected to your land, so it holds none. Build outposts in between, each inside your
+      borders.
+    </p>
   );
 }
 

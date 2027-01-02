@@ -1,4 +1,5 @@
 import {
+  landInReach,
   productionProfile,
   unmetRequirement,
   validatePlacement,
@@ -15,6 +16,7 @@ import type {
 } from '@vanguard/shared';
 import type { TileCoordinate } from './bridge';
 import { definitions } from './definitions';
+import type { Land } from './map/land';
 import type { Chunk, WorldMapData } from './map/WorldMapData';
 
 /** Where a player could build. For display: the server checks every order again. */
@@ -22,7 +24,7 @@ import type { Chunk, WorldMapData } from './map/WorldMapData';
 export interface PlacementSituation {
   world: WorldMapData;
   worldBuildings: readonly PublicBuilding[];
-  claims: ClaimsResponse;
+  land: Land;
   ownBuildings: readonly OwnedBuilding[];
   playerId: string;
 }
@@ -54,12 +56,11 @@ export function refusalOf(
 /** Checks the placement rules for one building, tile after tile. */
 export function placementChecker(
   definition: BuildingDefinition,
-  { world, worldBuildings, claims, ownBuildings, playerId }: PlacementSituation,
+  { world, worldBuildings, land, ownBuildings, playerId }: PlacementSituation,
 ) {
   // Rival lumbermills are not known to be using a deposit; the server will say so.
   const inUse = new Set(ownBuildings.flatMap((b) => (b.deposit ? [depositKey(b.deposit)] : [])));
   const occupied = new Set(worldBuildings.map(tileKey));
-  const rivalCapitals = claims.capitals.filter((c) => c.ownerId !== playerId);
   const rule = definition.placement.deposit;
   return (tile: TileCoordinate) => {
     const nearby = rule
@@ -71,6 +72,7 @@ export function placementChecker(
     const deposits = bestFirst(definition, workableDeposits(definition, tile, nearby)).filter(
       (d) => !d.inUse,
     );
+    const landOwner = land.ownerAt(tile);
     const result = validatePlacement(
       {
         definition,
@@ -78,7 +80,7 @@ export function placementChecker(
         tileOccupied: occupied.has(tileKey(tile)),
         chosenDeposit: deposits[0] ?? null,
         deposits: nearby,
-        rivalCapitals,
+        isForeignLand: landOwner !== null && landOwner.id !== playerId,
       },
       definitions,
     );
@@ -94,12 +96,16 @@ export class PlacementSurvey {
   private readonly check: ReturnType<typeof placementChecker>;
   private readonly range: number;
   private readonly world: WorldMapData;
+  private readonly situation: PlacementSituation;
+  private readonly territory: BuildingDefinition['territory'];
   private readonly surveyed = new Map<Chunk, Uint8Array>();
 
   constructor(definition: BuildingDefinition, situation: PlacementSituation) {
     this.check = placementChecker(definition, situation);
     this.range = definition.placement.deposit?.range ?? 0;
     this.world = situation.world;
+    this.situation = situation;
+    this.territory = definition.territory;
   }
 
   /**
@@ -125,6 +131,26 @@ export class PlacementSurvey {
 
   allows(tile: TileCoordinate): boolean {
     return this.world.isKnown(tile.x, tile.y, this.range) && this.check(tile).refusal === null;
+  }
+
+  /**
+   * The land that its owner would win with it there. Null if it would hold none:
+   * it never does, or it would not be connected.
+   */
+  newLand(tile: TileCoordinate): TileCoordinate[] | null {
+    const { world, land, playerId } = this.situation;
+    if (!this.territory) return null;
+    if (!this.territory.independent && land.ownerAt(tile)?.id !== playerId) return null;
+    const costAt = (x: number, y: number) =>
+      definitions.terrain.get(world.terrainAt(x, y) ?? '')?.landCost ?? 1;
+    const { width, height } = world;
+    const patch = landInReach({ width, height, costAt }, tile, this.territory.reach);
+    const won: TileCoordinate[] = [];
+    patch.covers.forEach((covered, i) => {
+      const at = { x: patch.x + (i % patch.width), y: patch.y + Math.floor(i / patch.width) };
+      if (covered && !land.ownerAt(at)) won.push(at);
+    });
+    return won;
   }
 
   /** Whether there is a place for it in the part of the map that is known. */

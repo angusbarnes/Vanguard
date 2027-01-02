@@ -153,16 +153,19 @@ it('counts the buildings of others from far away, and shows no armies', async ()
   map.close();
 });
 
-it('tells everybody when land is protected, but not of every other building', async () => {
+it('tells everybody whose land it is, but not of every other building', async () => {
   const map = await openMap(t, bob);
-  await build(alice, 'warehouse', middle(1), middle(0));
-  const before = map.claimsChanged();
+  await map.look(chunk(0, 2));
+  map.news();
   await build(alice, 'warehouse', middle(2), middle(0));
-  expect(map.claimsChanged()).toBe(before);
+  expect(map.news()).toEqual([]);
   await build(alice, 'capital', middle(3), middle(0));
-  expect(map.claimsChanged()).toBe(before + 1);
-  const claims = (await bob.request('GET', '/api/world/claims')).json();
-  expect(claims.capitals).toMatchObject([{ ownerId: alice.id, x: middle(3), y: middle(0) }]);
+  const news = map.news();
+  expect(news).toMatchObject([{ buildings: [], territory: { all: false } }]);
+  // The capital is in the middle of a chunk, and its land does not reach the next one.
+  expect(news[0]!.territory!.zones).toHaveLength(1);
+  const owner = map.around().land.ownerAt({ x: middle(3) + 3, y: middle(0) });
+  expect(owner).toMatchObject({ id: alice.id, name: 'Alice' });
   map.close();
 });
 

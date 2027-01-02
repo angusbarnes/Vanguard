@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { AssetIcon } from '../components/Assets';
+import { PlayerMark } from '../components/PlayerName';
 import { formatTile } from '../game/armies';
 import type { TileCoordinate } from '../game/bridge';
 import {
@@ -22,7 +23,7 @@ import { ArmiesHere, Deposits } from './SelectionCard';
 export function TileCard({ tile }: { tile: TileCoordinate }) {
   const { game, world, playerId } = usePlay();
   const { compact, deselect, open, startPlacing } = useUi();
-  const { worldBuildings, claims, ownBuildings, research } = game;
+  const { worldBuildings, claims, land, ownBuildings, research } = game;
   const known = useKnownTile(tile);
   const terrainId = world.terrainAt(tile.x, tile.y) ?? '';
   const policy = terrainDefinition(terrainId)?.constructionPolicy;
@@ -30,13 +31,14 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
 
   const possible = useMemo(() => {
     if (!known) return [];
-    const situation = { world, worldBuildings, claims, ownBuildings, playerId };
+    const situation = { world, worldBuildings, land, ownBuildings, playerId };
     return [...definitions.buildings.values()].filter(
       (d) =>
         refusalOf(d, { claims, ownBuildings, research }) === null &&
         placementChecker(d, situation)(tile).refusal === null,
     );
-  }, [known, world, worldBuildings, claims, ownBuildings, research, playerId, tile]);
+  }, [known, world, worldBuildings, claims, land, ownBuildings, research, playerId, tile]);
+  const landOwner = land.ownerAt(tile);
   const canPay = (id: string) =>
     game.freeConstructions.includes(id) ||
     Object.entries(definitions.buildings.get(id)?.construction.cost ?? {}).every(
@@ -60,6 +62,18 @@ export function TileCard({ tile }: { tile: TileCoordinate }) {
         )
       }
     >
+      {landOwner && (
+        <p>
+          {landOwner.id === playerId ? (
+            'Your land'
+          ) : (
+            <>
+              Land of <PlayerMark colour={landOwner.colour} />
+              {landOwner.name}
+            </>
+          )}
+        </p>
+      )}
       <ArmiesHere tile={tile} />
       <Deposits tile={tile} />
       {possible.length > 0 && (

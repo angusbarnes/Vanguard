@@ -45,7 +45,7 @@ The world continues progressing regardless of whether players are connected. Res
 
 **Player-driven interactions**
 
-Avoid artificial game objectives, mandatory progression paths, scripted conflict or enforced territorial ownership.
+Avoid artificial game objectives, mandatory progression paths, scripted conflict or ownership that only the rules protect. Borders keep others from building, but not from attacking what holds them (6.4).
 
 **Economic flexibility**
 
@@ -89,7 +89,7 @@ The MVP must include:
 - Periodic casualty calculations.
 - Reinforcement and retreat mechanics.
 - Pursuit of retreating armies.
-- Territory claims and capital protection radii.
+- Land held by capitals and outposts (6.4).
 - Direct player-to-player asset trading.
 - A persistent asset transaction ledger.
 - Farms, houses, food and builders' huts (added to Milestone 8 by the owner).
@@ -674,24 +674,55 @@ Resource depletion can be introduced later.
 
 ## 6.4 Territory
 
-Territory ownership is informational rather than enforced.
+Capitals hold the land around them, and outposts extend it. Nobody else can build on land that is held. It does not stop armies: they march, fight and lay siege across borders as before.
 
-Players may claim tiles without establishing exclusive ownership rights.
+Before 2027-01-02 the only land of a player was a circle around each capital. Borders that come from buildings and terrain look more natural, and give an attacker something to cut off.
 
-A claim can be represented by:
+### The rule
 
-```text
-player_id
-tile_x
-tile_y
-created_at
-```
+- **Land comes from buildings.** A building whose definition has `territory` (7.2) is a source of land. It spreads over the map up to its `reach`, and each tile costs the `landCost` of its terrain. So a border is round on open ground, and closer behind mountains and water.
 
-Multiple players may claim the same tile.
+| Source | Reach | Needs a connection |
+|---|---|---|
+| Capital | 8.5 | No |
+| Outpost | 5.5 | Yes |
 
-Claims provide a map overlay and record of declared territory, but do not prevent construction, movement or military occupation.
+| Terrain | Cost of a tile |
+|---|---|
+| Grassland | 1 |
+| Desert | 1.15 |
+| Forest | 1.3 |
+| Hills | 1.5 |
+| Mountains, water | 2.2 |
 
-The only hard construction restriction is the protection radius of another player's active capital.
+- **First come, first served.** A tile that several sources reach belongs to the one that was finished first. A new capital or outpost never takes land from anyone; for that, the older building has to go.
+- **Outposts need a connection.** An outpost holds land only while a chain leads from it to a capital of its owner, where each building stands within the reach of the one before. The chain does not care who holds the land in between. An outpost without one still stands and houses its garrison, so it can be a forward base.
+- **Only what works holds land.** That is a finished building, and for an outpost also an undamaged one. An army that damages one outpost can cut off all those behind it, until it is repaired. Capitals work while damaged.
+- **Buildings stay.** When a border moves, nothing that stands is lost or stops. Borders only decide where something new can be built (6.5).
+- **Claims without a building behind them,** which several players could make to the same tile, were planned for the MVP. They are dropped for now (owner's decision, 2027-01-02).
+
+What a capital does for armies and goods does not follow borders. It has circles of its own (16.1, 8.9), and the map shows them only while the capital is selected.
+
+### How it is worked out
+
+`Territory` in the engine (`world/territory.ts`) keeps the land of a world. It is given all sources, and updates only what differs from the last time.
+
+- **Spreading** is a search for the cheapest way (Dijkstra) with steps to 16 neighbours: straight, diagonal, and like a knight in chess. With 8 neighbours, circles would be octagons. A diagonal step counts the cheaper tile beside it too, so a river one tile wide has no gaps.
+- **The reach of a building is kept,** because the terrain never changes. It is worked out once.
+- **Zones** are the chunks of the map, 32 x 32 tiles (6.7). Only zones touched by a source that appeared, went, or won or lost its connection are painted again. Only zones that then look different get a new version. Zones without land take no memory.
+- **The server** (`territory/service.ts`) derives land from the buildings in memory and never saves it. It compares the buildings with what it last saw whenever somebody asks, so no command can forget to report a change, and a command that fails leaves nothing behind.
+
+**No worker thread.** Time on the owner's machine, in ms, with made-up worlds full of sources:
+
+| World | Sources | Everything, at the start | One building changes (median, slowest 1%) | Nothing changed |
+|---|---|---|---|---|
+| 128 x 128 | 100 | 3 | 0.02, 0.15 | 0.00 |
+| 1024 x 1024 | 2,000 | 31 | 0.37, 0.81 | 0.03 |
+| 4096 x 4096 | 20,000 | 323 | 5.8, 8.7 | 0.28 |
+
+A change is so cheap that a worker would gain nothing: the sources would have to be copied to it and the result back. Worse, commands would be checked against borders that may be out of date. If worlds ever become so large that this matters, the connection check, which looks at all sources, is the first thing to make incremental.
+
+Clients get the land of the whole world once, and then only zones that changed (21.1). How it is drawn is in 17.2.
 
 ## 6.5 Building placement
 
@@ -702,7 +733,7 @@ Placement validation checks:
 1. The tile exists.
 2. The terrain permits the building.
 3. The tile is not already occupied.
-4. The tile is not inside another player's active capital radius.
+4. The tile is not the land of another player (6.4).
 5. The player has sufficient construction resources.
 
 Buildings may otherwise be placed anywhere.
@@ -814,7 +845,7 @@ Use data-driven definitions rather than individual hardcoded building classes.
 
 Primary functions:
 
-- Establishes a local protection radius.
+- Holds the land around it (6.4).
 - Provides a defensive military bonus.
 - Gives access to the main inventory: goods move by hand between it and stores nearby (8.9).
 - Establishes a protected construction zone.
@@ -841,7 +872,8 @@ For the MVP, use the same radius for defensive protection and access to the main
 Example starting configuration:
 
 ```text
-Protection radius: 6 tiles
+Reach of its land: 8.5 (6.4)
+Support radius: 6 tiles
 Defence bonus: +20%
 ```
 
@@ -894,7 +926,7 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 | Oil Rig | water | 100 iron | 3 h 40 min | 50 crude oil | 100 |
 | Lumbermill | forest, grassland, hills, desert | 40 wood, 10 iron | 1 h | 12 wood | 100 |
 
-A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (`inventoryRadius`, within which goods move by hand, and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
+A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (`inventoryRadius`, within which goods move by hand, and `supportRadius`), `territory` (6.4) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
 
 **Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. Goods are paid like everything else, from the main inventory and then the warehouses (8.8), and coins from the account that the player chose (9.8). Repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
 
@@ -913,7 +945,7 @@ All four can stand on grassland, forest, hills or desert, and need no deposit.
 | University | 150 wood, 80 iron, 40 copper, 20 gold | 4 h | 10 research points per hour (11.1) | 200 |
 | Factory | 150 wood, 100 iron, 40 copper | 4 h | Manufactures goods and equipment (11.2) | 200 |
 | Barracks | 120 wood, 40 iron | 2 h | Recruits soldiers and garrisons units (12.2) | 200 |
-| Outpost | 80 wood, 20 iron | 1 h | Garrisons units, but cannot recruit | 150 |
+| Outpost | 80 wood, 20 iron | 1 h | Garrisons units, but cannot recruit. Extends the land of a capital (6.4) | 150 |
 
 The definition gained two optional fields: `research` (points per hour) and `garrison` (units may be stationed here). What a building can make is not part of its definition: each recipe names the buildings it is made at.
 
@@ -926,7 +958,8 @@ The definition gained two optional fields: `research` (points per hour) and `gar
 | `worksWhileDamaged` | Damage does not stop it (16.5) | Capital |
 | `housesBuilders` | The owner has this many more builders (7.4) | Builders' hut: 1 (since Milestone 8) |
 | `construction.freeAfterLoss` | Free again after the last one was destroyed | Capital |
-| `effects.defenceBonusPercent` | Bonus for the owner's armies within the protection radius (16.6) | Capital: 20 |
+| `effects.defenceBonusPercent` | Bonus for the owner's armies within `effects.supportRadius` (16.6) | Capital: 20, within 6 tiles |
+| `territory` | The building holds land: its `reach`, and whether it is `independent` or needs a connection (6.4) | Capital: 8.5, independent. Outpost: 5.5 |
 
 To let another building house guards, give its definition `garrison: { defensiveRadius: null }`. No code changes.
 
@@ -2647,7 +2680,7 @@ War has a running cost. Armies carry ammunition, fuel and shells, which are ordi
 Each is rounded up for the army as a whole.
 
 - **An army carries 24 rounds' worth** (two hours of fighting; twice that with Field Supply).
-- **It loads itself** whenever it is next to an own garrison or within the protection radius of an own capital: from warehouses that supply (8.9), and then from the central inventory. A warehouse that supplies also fills armies within its own radius, far from any garrison, which makes it a forward depot. There is nothing to click. Fighting near home is therefore cheaper than fighting far away.
+- **It loads itself** whenever it is next to an own garrison or within the support radius (6 tiles) of an own capital: from warehouses that supply (8.9), and then from the central inventory. A warehouse that supplies also fills armies within its own radius, far from any garrison, which makes it a forward depot. There is nothing to click. Fighting near home is therefore cheaper than fighting far away.
 - **Without ammunition** a unit deals 40%. **Without shells** artillery does not fire. **Without fuel** vehicles deal 50% and move at half speed. A part-filled army gets the matching part.
 - Retreating armies use nothing.
 - **Capture:** when an army is destroyed, the largest army of the enemy in that battle takes half of what it carried. An army that goes into a building returns its supplies to the inventory; splitting and merging divide them by the number of units.
@@ -2787,19 +2820,15 @@ This preserves historical records and makes pursuit behaviour auditable.
 
 Each active capital provides:
 
-- A protected construction radius.
+- Land, where nobody else can build (6.4).
 - A defensive bonus to the owner's armies.
 - Access to the main inventory for stores nearby (8.9).
 
 The capital does not prevent hostile movement.
 
-It does not provide automatic control over surrounding tiles.
+Its land only restricts new buildings. The bonus and the supply of armies reach 6 tiles (`supportRadius`), whatever the terrain and wherever the borders are.
 
-It does not prevent other players from claiming surrounding territory.
-
-It only restricts new building placement.
-
-The radius is implemented since Milestone 3 (6.5, 8.3). The rest of this section describes Milestone 7. The decisions behind it are in the [Milestone 7 plan](milestone-7-plan.md). All numbers are in `GAME_CONFIG.siege` and the building definitions, and none is tuned yet.
+The rest of this section describes Milestone 7. The decisions behind it are in the [Milestone 7 plan](milestone-7-plan.md). All numbers are in `GAME_CONFIG.siege` and the building definitions, and none is tuned yet.
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -2874,7 +2903,7 @@ cost of each resource = ceil(construction cost * missing health / full health * 
 
 ## 16.6 Defence bonus
 
-The damage an army takes in a battle is divided by 1.2 while it is within the protection radius (6 tiles) of an own, finished capital.
+The damage an army takes in a battle is divided by 1.2 while it is within the support radius (6 tiles) of an own, finished capital.
 
 - The army's actual, interpolated position counts, measured again every round.
 - Several capitals do not add up; the best one counts.
@@ -2950,8 +2979,8 @@ The initial map must support:
 - Selecting buildings.
 - Selecting armies.
 - Selecting battles.
-- Displaying capital radii.
-- Displaying territorial claims.
+- Displaying borders and the land of each player.
+- Displaying the radii of a selected building.
 - Displaying resource deposits.
 
 The camera should support multiple zoom levels.
@@ -2966,9 +2995,18 @@ At low zoom, simplify visual representation.
 |---|---|---|
 | Near | 50% and more | Everything. Deposits and products only in the detail view (17.18) |
 | Middle | 25% to 50% | No resource icons, products, builders or small name plates |
-| Far | below 25% | The overview of the terrain (6.7), and one symbol for each group of buildings, in the colour of their owner and with their number. No circles or regions |
+| Far | below 25% | The overview of the terrain (6.7), and one symbol for each group of buildings, in the colour of their owner and with their number. Borders, but no circles |
 
 The client works out the groups (`game/clusters.ts`) from the player's own buildings and, for those of others, from counts that the server sends for squares of 4 x 4 tiles (21.1). From far away the armies of others are not shown, except those on their way to a chunk with a building of the player. An order given from there to a place where somebody else has a building can therefore be a plain march: nobody knew yet what stands there.
+
+**Borders (2027-01-02).** All land has a light tint and a border in the colour of its owner, at every level of zoom. Lines are smoothed from the edges of the tiles and lie inside the land they belong to, so the borders of two neighbours run side by side. A glow on the inner side shows which side is meant. The circles of a capital are drawn only while it is selected.
+
+- **By zone.** Each zone of 32 x 32 tiles (6.4) is drawn by itself (`rendering/LandLayer.ts`), and again only when it or a zone next to it changes. Its lines (`map/borders.ts`) meet those of the next zone exactly, because both come from the same tiles.
+- **The tint** has one pixel for each tile, in pictures shared by 225 zones, which the graphics card smooths.
+- **Lines are triangles** that the graphics card draws together. They keep their width on screen, so they are made for a level of zoom, in half steps of doubling. From further away they have fewer points, and are never more than about a third of a pixel off.
+- **Only zones in view are made,** for at most 4 ms in each frame. Until the new lines are ready, the old ones stay.
+- In a made-up world of 1024 x 1024 tiles with 2,000 capitals, a zone takes 0.2 ms (0.8 at most), and all 1,004 zones take 0.18 s, spread over frames. From far away 58,000 points remain of 212,000.
+- While an outpost or capital is placed, the map shows the land it would win, and the banner counts it or warns that there is no connection.
 
 ## 17.3 Army representation
 
@@ -3371,18 +3409,6 @@ remaining_quantity
 
 Remaining quantity can initially be nullable or unused.
 
-### territory_claims
-
-```text
-id
-world_id
-player_id
-tile_id
-created_at
-```
-
-Multiple players can claim the same tile.
-
 ### Implementation notes (Milestone 2, migration `0001_world_and_tiles`)
 
 - `worlds` gains a unique text `key` (e.g. `alpha-world`), used to find the map source and in tooling. The server hosts the world named by `WORLD_KEY`.
@@ -3391,7 +3417,7 @@ Multiple players can claim the same tile.
   - It uses `resource_id` rather than the spec's `asset_definition_id`, because asset definitions do not exist until Milestone 3.
   - The plan is for asset definitions to be keyed by the same stable id (`iron`, `wood`, ...), so no data migration is needed.
   - `remaining_quantity` exists but is unused (no depletion in the MVP).
-- `territory_claims` is not created yet (see 30.1).
+- There is no table for territory: land is derived from buildings (6.4).
 
 ## 18.3 Asset tables
 
@@ -4016,8 +4042,6 @@ GET /api/world
 GET /api/world/tiles
 GET /api/world/tiles/:x/:y
 GET /api/world/claims
-POST /api/world/claims
-DELETE /api/world/claims/:id
 ```
 
 World requests should support bounding-box queries so the client can request only the currently visible map area.
@@ -4032,12 +4056,12 @@ World requests should support bounding-box queries so the client can request onl
 | `GET /api/world/overview` | The world in low resolution (6.7): `step`, size, the terrain ids, and one character per sample. |
 | `GET /api/world/chunks?at=3.4,3.5` | Up to 16 chunks (6.7), each encoded like a rectangle of tiles. |
 | `GET /api/world/tiles/:x/:y` | `{ x, y, terrainId, deposits[], building }`. A tile outside the world is a 404 `TILE_NOT_FOUND`. |
-| `GET /api/world/claims` | What placing a building depends on beyond the area on screen: `capitals` (owner, tile, protection radius) and `standing`, how many there are of each type that is limited per world (7.7). |
+| `GET /api/world/claims` | What placing a building depends on beyond the area on screen and the borders: `standing`, how many there are of each type that is limited per world (7.7). Borders come with `area.changed` (21.1). |
 | `GET /api/world/buildings?x&y&width&height&owner` | All standing buildings in the rectangle (default: the whole world), or of one owner, with public information only: type, owner, position, status and construction times. |
 
 The snapshot is encoded compactly: `terrainPalette` (the distinct terrain ids), `terrain` (one palette index per tile, row-major within `bounds`), and `deposits` (`{x, y, resourceId, abundanceGradeId}`, sorted). The client loads chunks instead since 2027-01-01; rectangles of at most 128×128 are still served.
 
-If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions. Claims on territory are not implemented yet (30.1); `/api/world/claims` only reads.
+If no world has been imported, world routes return 503 `WORLD_NOT_AVAILABLE` with instructions.
 
 ## 20.3 Buildings
 
@@ -4063,7 +4087,7 @@ The destroy operation is initially available only for valid capital siege outcom
 | `POST /api/buildings/:id/collect` | Collects everything, or only `{ assets }`. |
 | `POST /api/buildings/collect-all` | Delivers to the stores of all buildings, and brings the goods of those without one to the main inventory (8.4). Returns `collected`, `delivered`, `leftBehind`, `undelivered` and `balances`. |
 
-A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `PROTECTED_BY_CAPITAL`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy route arrives with its milestone.
+A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `FOREIGN_LAND`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy route arrives with its milestone.
 
 **Implementation (Milestone 4).** An own building now also lists its `contents` and current `job`. There is no recruit route, because recruiting is a job.
 
@@ -4381,14 +4405,16 @@ What a client gets of other players:
 | A convoy | Its way crosses a watched chunk, or an army of the player is sent against it |
 | A battle | Its id, to load it: those who take part, watch its chunk or look from far away for every change, and everybody when it begins and ends, because graves are on every map |
 | Settlements | From far away: how many buildings each owner has in squares of 4 x 4 tiles |
+| Land | The whole world at the first look, then every zone that changed, wherever it is (6.4) |
 
 - **Own things are never sent this way.** The event only says which of them changed, and the client loads them, because they have private details.
 - **Nothing is tracked while it moves.** An army is sent to everyone who watches any chunk on its way when it gets its order. It may stay known to a client after passing through, always with its true position.
+- **Land is sent for the whole world,** because borders are visible from far away and placement is checked against them. It is small: runs of tiles with the same owner, roughly 5 KB for a world of 128 x 128 tiles with 100 sources, and 130 KB for one of 1024 x 1024 with 2,000. The server remembers which version of the land each client has. Much larger worlds, and the fog of war, need it by area ([register](backlog.md)).
 - **Order.** Changes are sent at the end of the turn that made them, after the commit, and requests are answered in turns of their own. So a client never misses a change between its picture and the next event.
 - **Starting over.** After connecting, and when the world has caught up (19.4), the client asks with `fresh: true`, and the server forgets what it had been told. During catching up nothing is sent.
 - **If telling fails,** it is logged and the command still counts, because it has happened.
 - **In code:** whatever changes a building, army, convoy or battle calls `publishChange` or `publishBattle` with its transaction. Nothing else has to know who is told.
-- **`world.claims.changed`** tells everybody to load the claims again (20.2), when protected land or the number of a rare building changes. Placement checks need them for the whole world. A trade offer asks for the buildings of the other player when it is written.
+- **`world.claims.changed`** tells everybody to load the claims again (20.2), when the number of a rare building changes. Placement checks need it for the whole world. A trade offer asks for the buildings of the other player when it is written.
 - Events larger than 1 KB are compressed.
 
 # 22. Administration and debugging
@@ -4603,7 +4629,7 @@ The following properties must always hold:
 6. A destroyed capital provides no further protection or access to the main inventory.
 7. A battle cannot resolve after being completed.
 8. A timer that has been handled cannot be due again.
-9. No building can be placed inside another player's active capital radius.
+9. No building can be placed on the land of another player.
 10. A player cannot alter another player's assets without explicit administrative permission.
 
 **Two versions play the same game (stage 5).** `tools/replay-world.ts` takes a copy of a world and plays it on for some game days: everything that is due, and orders that are chosen by lot, for battles, raids, trade on the market, building, research and production. Nothing is left to chance, not even ids. It writes down every answer, every message and everything that the world has come to. Run it with the old and the new code on two equal copies, and compare the two files. They must be the same when only the structure has changed. With `--crash` the server dies several times a game hour, before it has saved what the world did by itself; that must make no difference either, apart from ids.
@@ -4684,7 +4710,7 @@ Production must have independent persistent storage and backups.
 
 # 26. Implementation roadmap
 
-The MVP was built in vertical slices, milestones 1 to 8 below, and the owner declared it reached on 2027-01-01. Since then work proceeds goal by goal, as the owner asks for it; there is no roadmap. The milestones are kept as a record. Two points of the definition of done (section 28) are only partly met and are in the [long-term register](backlog.md): territory claims (item 8) and administrator tools (item 21). Priorities for the architecture are in the [architecture review](architecture-review.md).
+The MVP was built in vertical slices, milestones 1 to 8 below, and the owner declared it reached on 2027-01-01. Since then work proceeds goal by goal, as the owner asks for it; there is no roadmap. The milestones are kept as a record. Two points of the definition of done (section 28) are only partly met and are in the [long-term register](backlog.md): territory claims (item 8), which borders have replaced (6.4), and administrator tools (item 21). Priorities for the architecture are in the [architecture review](architecture-review.md).
 
 ## Milestone 1: Project foundation
 
@@ -4972,8 +4998,8 @@ The MVP is considered complete when:
 4. Geographic resources influence production.
 5. Resources persist while players are offline.
 6. Production without a store nearby requires manual collection.
-7. Capital regions provide protection and defensive bonuses, and stores collect automatically.
-8. Players can claim territory without enforced exclusive ownership.
+7. Capitals provide land and defensive bonuses, and stores collect automatically.
+8. Players hold territory with capitals and outposts (6.4).
 9. Players can recruit and deploy multiple unit types.
 10. Armies move continuously across the map.
 11. Army speed depends on composition and size.
@@ -5023,6 +5049,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 1.2, 2.1, 6.4, 6.5, 7.1, 7.2, 14.9, 16.1, 16.6, 17.2, 18.2, 20.2, 20.3, 21.1, 24.3, 28, 30.1 | Borders (owner's choice): capitals and outposts hold land that spreads over the terrain, outposts need a connection to a capital, and nobody else can build there. Replaces the protected circle and the claims. `protectionRadius` is now `supportRadius`, and only helps armies. Capital circles are shown only when selected. Worked out by zone, without a worker thread; the measurements are in 6.4. |
 | 2027-01-02 | After M8 | 7.1, 7.2, 8.3, 8.4, 8.8, 8.9, 8.13, 8.14, 17.8, 17.18, 20.3 | Capitals no longer collect (owner's decision). Goods go by themselves only to a chosen store or a warehouse that collects. *Collect all* delivers at once and brings the rest to the main inventory; collecting around one capital is gone. `collectionRadius` is now `inventoryRadius`. |
 | 2027-01-02 | After M8 | 17.2, 17.16, 17.18 | Interface for stage 6 (owner's requests): the stores window follows the map, limits are set in it, schedules start in the shipping tab, stores are chosen on the map, and the detail view shows supply lines and products. The server tariff appears as "Server Tax" in the history. No rule changed. |
 | 2027-01-02 | After M8 | 7.2, 8.3, 8.8, 8.9, 8.10, 8.14 to 8.16 (new), 11.1, 12.6, 17.10, 17.16, 18.11, 19.2, 20.3, 20.10 | Transition plan stage 6: links from buildings to stores, convoy schedules, escorts, limits for single items, the recovery centre, and research for more convoys (owner's requests). |
@@ -5139,6 +5166,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 ## 30.1 Open questions
 
+- **Borders chosen without review (6.4).** The owner asked for land held by capitals and extended by outposts, with the older source keeping what both reach. Claude decided these: an outpost stops holding land as soon as it is damaged, not only when it is destroyed; a connection passes through the land of others; what stands on land that changes hands keeps working. Should buildings on the land of somebody else suffer in any way?
 - **Links to capitals (8.14).** Only storage buildings can be linked, so nothing is delivered to the main inventory by itself since capitals stopped collecting (8.3). Should a building within 10 tiles of a capital be able to choose it?
 - **Escorts that are late (8.15).** A scheduled convoy is skipped until the next departure if its escort is not back. It could instead leave the moment the army returns.
 This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).

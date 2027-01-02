@@ -493,7 +493,7 @@ function loadingPlaces(
     const distance = distanceBetween(b.position, position);
     return (
       (definition.garrison !== undefined && distance <= interactionRange) ||
-      (definition.effects !== null && distance <= definition.effects.protectionRadius)
+      (definition.effects !== null && distance <= definition.effects.supportRadius)
     );
   });
 }
@@ -603,7 +603,7 @@ export function situationOf(
     const distance = distanceBetween(b.position, position);
     if (distance <= coverRange) cover = Math.max(cover, definition.cover ?? 0);
     const { effects } = definition;
-    if (effects && distance <= effects.protectionRadius) {
+    if (effects && distance <= effects.supportRadius) {
       capital = Math.max(capital, effects.defenceBonusPercent);
     }
   }

@@ -143,8 +143,8 @@ describe('game events', () => {
 
     const seen = (who: string) => log[who]?.filter((e) => e !== 'session.ready');
     await vi.waitFor(() => expect(seen('alice')).toContain('player.notification'));
-    // Bob does not look at the map, but where others have a capital he cannot build.
-    expect(new Set(seen('bob'))).toEqual(new Set(['world.claims.changed']));
+    // Bob has not asked for the map yet.
+    expect(seen('bob')).toEqual([]);
     const told = new Promise<AreaUpdate>((resolve) => bobSocket.once('area.changed', resolve));
     bobSocket.emit('area.watch', {
       chunks: [{ x: -1, y: 0 }],
@@ -153,7 +153,9 @@ describe('game events', () => {
       fresh: true,
     });
     bobSocket.emit('area.watch', { chunks: [{ x: 0, y: 0 }], far: false, follow: [], fresh: true });
-    expect((await told).buildings.map((b) => [b.buildingType, b.status]).sort()).toEqual([
+    const { buildings, territory } = await told;
+    expect(territory).toMatchObject({ all: true, owners: [{ name: 'Alice' }] });
+    expect(buildings.map((b) => [b.buildingType, b.status]).sort()).toEqual([
       ['capital', 'active'],
       ['mine', 'active'],
     ]);

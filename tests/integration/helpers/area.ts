@@ -14,7 +14,6 @@ export async function openMap(t: TestApp, player: TestPlayer) {
     throw error;
   });
   const updates: AreaUpdate[] = [];
-  let claims = 0;
   let around = NOTHING_AROUND;
   const stop = t.ctx.live.onChanges((changes) => feed.changed(changes));
   const { watch } = feed.join(world.id, player.id, {
@@ -24,7 +23,7 @@ export async function openMap(t: TestApp, player: TestPlayer) {
       updates.push(sent);
       around = applyUpdate(around, sent);
     },
-    claimsChanged: () => claims++,
+    claimsChanged: () => undefined,
   });
   const everywhere = Array.from(
     { length: Math.ceil(world.width / CHUNK_SIZE) * Math.ceil(world.height / CHUNK_SIZE) },
@@ -37,7 +36,6 @@ export async function openMap(t: TestApp, player: TestPlayer) {
     look: (request: Partial<AreaRequest>) => watch({ ...LOOK, ...request }),
     lookEverywhere: () => watch({ ...LOOK, chunks: everywhere, fresh: true }),
     around: () => around,
-    claimsChanged: () => claims,
     /** What came since this was asked last. */
     news: () => updates.splice(0),
     close: stop,

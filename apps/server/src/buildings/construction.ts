@@ -39,6 +39,7 @@ import { payForOrder } from '../logistics/sources';
 import { publishChange, publishToPlayer, publishToWorld } from '../realtime/publish';
 import { completedAt, loadResearch } from '../research/service';
 import type { DueEvent } from '../scheduler/handlers';
+import { loadLand } from '../territory/service';
 import { housesBuilders, planProject, reassignBuilders } from './projects';
 import { loadBuildings, loadOwnedBuildings, statusAt, type BuildingRecord } from './records';
 
@@ -60,8 +61,8 @@ export async function constructBuilding(
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
 
   try {
-    // One at a time per world, so checks that look at the surroundings (capital
-    // radius, deposits) cannot race each other.
+    // One at a time per world, so checks that look at the surroundings (borders,
+    // deposits) cannot race each other.
     return await runInWorld(ctx, world.id, async (tx, now) => {
       const depositId = await checkPlacement(ctx, tx, world, playerId, definition, request, now);
 
@@ -198,6 +199,8 @@ async function checkPlacement(
       )
   ).map((d) => ({ ...d, inUse: inUse.has(d.id) }));
 
+  const { territory } = await loadLand(ctx, tx, world.id, now);
+  const landOwner = tile ? territory.ownerAt(tile) : null;
   const chosen = (definition.placement.deposit && request.deposit) || null;
   const result = validatePlacement(
     {
@@ -206,12 +209,7 @@ async function checkPlacement(
       tileOccupied: standing.some((b) => b.tileX === x && b.tileY === y),
       chosenDeposit: chosen,
       deposits,
-      rivalCapitals: standing.flatMap((b) => {
-        const effects = ctx.definitions.buildings.get(b.buildingType)?.effects;
-        return effects && b.ownerPlayerId !== playerId && statusAt(b, now) === 'active'
-          ? [{ x: b.tileX, y: b.tileY, protectionRadius: effects.protectionRadius }]
-          : [];
-      }),
+      isForeignLand: landOwner !== null && landOwner !== playerId,
     },
     ctx.definitions,
   );

@@ -50,3 +50,4 @@ export * from './world/map';
 export * from './world/random';
 export * from './world/generation';
 export * from './world/tiled';
+export * from './world/territory';

@@ -51,6 +51,29 @@ export interface SettlementBlock {
   parts: SettlementPart[];
 }
 
+export interface TerritoryOwner {
+  id: string;
+  name: string;
+  colour: number;
+}
+
+/** Whose land is whose (spec 6.4), in zones: the chunks of the map. */
+export interface TerritoryUpdate {
+  /** These are all zones with land. Otherwise only those that have changed. */
+  all: boolean;
+  owners: TerritoryOwner[];
+  zones: {
+    /** In chunks, not in tiles. */
+    x: number;
+    y: number;
+    /**
+     * Pairs, for the `CHUNK_SIZE` x `CHUNK_SIZE` tiles row by row: how many tiles,
+     * and whose. 0 is nobody, 1 the first of `owners`.
+     */
+    runs: number[];
+  }[];
+}
+
 /** What a client has to change about what it knows. */
 export interface AreaUpdate {
   /** Forget everything that came before. */
@@ -67,15 +90,15 @@ export interface AreaUpdate {
   own: { buildings: { id: string; buildingType: string }[]; armies: boolean; convoys: boolean };
   /** `all` if these are all there are. Only while looking from far away. */
   settlements: { all: boolean; blocks: SettlementBlock[] } | null;
+  /** Of the whole world, wherever the client looks: borders are no secret. */
+  territory: TerritoryUpdate | null;
 }
 
 /**
  * What a player has to know about the whole world before placing a building
- * (spec 20.2): land that others protect, and how many there are of what is rare.
+ * (spec 20.2), besides whose land is whose: how many there are of what is rare.
  */
 export interface ClaimsResponse {
-  /** Working capitals of all players. */
-  capitals: { ownerId: string; x: number; y: number; protectionRadius: number }[];
   /** How many stand in the world, for building types that have a limit per world. */
   standing: Record<string, number>;
 }

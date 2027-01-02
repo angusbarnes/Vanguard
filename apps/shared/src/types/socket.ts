@@ -96,7 +96,7 @@ export interface ServerToClientEvents {
   'world.catchup.changed': (payload: { state: CatchUpState | null }) => void;
   /** What changed in the area that the client looks at, and of the player's own (spec 21.1). */
   'area.changed': (payload: AreaUpdate) => void;
-  /** Land is protected by a capital or no longer, or something rare was built: load the claims again. */
+  /** Something rare was built or is gone: load the claims again. */
   'world.claims.changed': (payload: Record<string, never>) => void;
   /** Somebody sold something to the market, or bought it. */
   'world.market.changed': (payload: MarketListing) => void;

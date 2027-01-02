@@ -1,6 +1,6 @@
 import type { BuildingDefinition, DepositRef } from '@vanguard/shared';
 import type { DefinitionRegistry } from '../definitions/registry';
-import { isWithinRadius, isWithinSteps, type TilePosition } from './range';
+import { isWithinSteps, type TilePosition } from './range';
 
 /** A deposit near the target tile. */
 export interface CandidateDeposit extends DepositRef {
@@ -18,8 +18,8 @@ export interface PlacementInput {
   chosenDeposit: DepositRef | null;
   /** Deposits on or around the target tile. */
   deposits: readonly CandidateDeposit[];
-  /** Active capitals belonging to other players. */
-  rivalCapitals: readonly (TilePosition & { protectionRadius: number })[];
+  /** Another player holds the land (see `Territory`). */
+  isForeignLand: boolean;
 }
 
 export type PlacementErrorCode =
@@ -29,7 +29,7 @@ export type PlacementErrorCode =
   | 'DEPOSIT_NOT_AVAILABLE'
   | 'DEPOSIT_IN_USE'
   | 'TILE_OCCUPIED'
-  | 'PROTECTED_BY_CAPITAL';
+  | 'FOREIGN_LAND';
 
 export type PlacementResult =
   { ok: true } | { ok: false; code: PlacementErrorCode; message: string };
@@ -94,8 +94,6 @@ export function validatePlacement(
     if (match.inUse) return fail('DEPOSIT_IN_USE', 'Another building already works that deposit.');
   }
 
-  if (input.rivalCapitals.some((c) => isWithinRadius(c, tile, c.protectionRadius))) {
-    return fail('PROTECTED_BY_CAPITAL', "This land is protected by another player's capital.");
-  }
+  if (input.isForeignLand) return fail('FOREIGN_LAND', 'This land belongs to another player.');
   return { ok: true };
 }

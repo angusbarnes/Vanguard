@@ -297,7 +297,7 @@ describe('capitals', () => {
 
   it("keeps rivals out of a capital's radius, but not its owner", async () => {
     await alice.mustBuild(capitalAt(5, 3));
-    expect(code(await bob.build(mineAt(2, 0)))).toBe('PROTECTED_BY_CAPITAL');
+    expect(code(await bob.build(mineAt(2, 0)))).toBe('FOREIGN_LAND');
     expect((await alice.build(mineAt(2, 0))).statusCode).toBe(201);
     expect((await bob.build(mineAt(25, 0))).statusCode).toBe(201);
   });

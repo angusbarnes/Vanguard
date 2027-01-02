@@ -84,6 +84,7 @@ describe('definition registry', () => {
       name: 'Swamp',
       description: '',
       constructionPolicy: 'general' as const,
+      landCost: 1,
       naturalResources: ['peat'],
     };
     expect(() =>
@@ -121,6 +122,7 @@ describe('definition registry', () => {
       name: 'Lava',
       description: '',
       constructionPolicy: 'none' as const,
+      landCost: 1,
       naturalResources: [],
     };
     expect(() =>

@@ -13,6 +13,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Open land suitable for general construction.',
     constructionPolicy: 'general',
     naturalResources: [],
+    landCost: 1,
   },
   {
     id: 'forest',
@@ -20,6 +21,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Woodland; the source of timber for lumbermills.',
     constructionPolicy: 'general',
     naturalResources: ['wood'],
+    landCost: 1.3,
     battle: { softCoverPercent: 25, armouredCoverPercent: 0, armouredPenaltyPercent: 25 },
   },
   {
@@ -28,6 +30,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Rolling hills containing mineral deposits.',
     constructionPolicy: 'general',
     naturalResources: ['iron', 'copper', 'gold'],
+    landCost: 1.5,
     battle: { softCoverPercent: 20, armouredCoverPercent: 20, armouredPenaltyPercent: 0 },
   },
   {
@@ -36,6 +39,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Rich in minerals, but only specialised buildings can be constructed.',
     constructionPolicy: 'restricted',
     naturalResources: ['iron', 'copper', 'gold'],
+    landCost: 2.2,
     battle: { softCoverPercent: 35, armouredCoverPercent: 35, armouredPenaltyPercent: 40 },
   },
   {
@@ -44,6 +48,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Lakes and seas. Oil rigs may be constructed here.',
     constructionPolicy: 'restricted',
     naturalResources: ['crude_oil'],
+    landCost: 2.2,
   },
   {
     id: 'desert',
@@ -51,6 +56,7 @@ export const TERRAIN_DEFINITIONS = [
     description: 'Arid land suitable for construction but with limited resources.',
     constructionPolicy: 'general',
     naturalResources: ['gold'],
+    landCost: 1.15,
   },
 ] as const satisfies readonly TerrainDefinition[];
 

@@ -11,6 +11,8 @@ const SHADE = [13, 18, 24, 150] as const;
 const GOOD = 0x8fd694;
 const BAD = 0xe5634f;
 const REACH = 0xf2d58a;
+/** What would become the player's land. */
+const LAND = 0xffffff;
 
 /**
  * Placing a building: everything outside the possible tiles is darkened, and
@@ -84,6 +86,11 @@ export class PlacementLayer {
       const r = this.placing.reach * t;
       g.fillStyle(REACH, 0.1).fillCircle(x, y, r);
       g.lineStyle(1.5 / zoom, REACH, 0.8).strokeCircle(x, y, r);
+    }
+    if (possible) {
+      g.fillStyle(LAND, 0.3);
+      for (const at of this.placing.survey.newLand(tile) ?? [])
+        g.fillRect(at.x * t, at.y * t, t, t);
     }
     g.fillStyle(colour, 0.35).fillRect(tile.x * t, tile.y * t, t, t);
     g.lineStyle(3 / zoom, colour, 1).strokeRect(tile.x * t, tile.y * t, t, t);

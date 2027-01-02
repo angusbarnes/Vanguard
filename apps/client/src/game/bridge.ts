@@ -1,5 +1,6 @@
 import type { GameClock, MapPoint, MovementLeg } from '@vanguard/game-engine';
 import type { Clustered } from './clusters';
+import type { Land } from './map/land';
 import type { PlacementSurvey } from './placement';
 
 /**
@@ -36,7 +37,7 @@ export interface MapBuilding extends TileCoordinate {
   repair: Period | null;
   /** From 0 to 1. Less than 1 shows a health bar. */
   health: number;
-  /** Region outline in tiles, for active capitals. */
+  /** How far an active capital supports armies, in tiles. Shown while it is selected. */
   radius: number | null;
   /** How far its units attack, in tiles. Shown while the building is selected. */
   defensiveRadius: number | null;
@@ -168,6 +169,8 @@ export interface BridgeEvents {
   'view.showDetails': boolean;
   'view.links': readonly MapLink[];
   'view.buildings': readonly MapBuilding[];
+  /** Whose land is whose, in the whole world. */
+  'view.land': Land;
   /** Buildings of others, for looking from far away. */
   'view.settlements': readonly Clustered[];
   'view.clock': GameClock;
@@ -202,6 +205,7 @@ const STATE_EVENTS: ReadonlySet<keyof BridgeEvents> = new Set([
   'view.showDetails',
   'view.links',
   'view.buildings',
+  'view.land',
   'view.settlements',
   'view.clock',
   'view.armies',

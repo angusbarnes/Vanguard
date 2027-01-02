@@ -56,6 +56,7 @@ import { assetName, buildingDefinition } from '../game/definitions';
 import { formatAmounts } from '../game/format';
 import { everythingIn, payingStore, storesOf, type Store } from '../game/stores';
 import { trophiesIn, type Trophy } from '../game/trophies';
+import type { Land } from '../game/map/land';
 import { applyUpdate, NOTHING_AROUND, type Surroundings } from '../game/surroundings';
 import { useOwnBuildings } from './ownBuildings';
 import { useBattles } from './useBattles';
@@ -112,6 +113,8 @@ export interface GameState {
   settlements: readonly SettlementBlock[];
   /** What everybody knows about the whole world, for placing buildings. */
   claims: ClaimsResponse;
+  /** Whose land is whose, in the whole world. */
+  land: Land;
   /** Says which area is on screen. */
   watch: (area: Omit<AreaRequest, 'fresh'>) => void;
   ownBuildings: readonly OwnedBuilding[];
@@ -199,7 +202,7 @@ export interface GameState {
   joinBattle: (battleId: string, request: JoinBattleRequest) => Promise<void>;
 }
 
-const NO_CLAIMS: ClaimsResponse = { capitals: [], standing: {} };
+const NO_CLAIMS: ClaimsResponse = { standing: {} };
 const NO_CONVOYS: readonly Convoy[] = [];
 const TOAST_MS = 5_000;
 /** Armies and convoys come and go within reach of a radio tower without any event. */
@@ -750,6 +753,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     worldBuildings,
     settlements,
     claims,
+    land: around.land,
     watch,
     ownBuildings: own.buildings,
     freeConstructions: own.freeConstructions,

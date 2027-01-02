@@ -65,6 +65,7 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     events: new EventEmitter<ServerEvents>(),
     queue: new WorldQueue(),
     memory: new WorldMemory(),
+    land: new Map(),
     savesLater: options.config.SAVE_INTERVAL_MS > 0,
     timers: new TimerDesk(),
     live: new LiveChannel(),

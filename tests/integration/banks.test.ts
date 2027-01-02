@@ -51,7 +51,8 @@ beforeEach(async () => {
     await player.balances();
     await give(player, { wood: 9000, iron: 9000, copper: 9000, gold: 9000 });
   }
-  await bob.mustBuild(capitalAt(20, 10));
+  // Far enough from the bank for others to build near that.
+  await bob.mustBuild(capitalAt(20, 16));
   bank = await place(bob, 'bank', 26, 3);
   t.clock.advanceHours(3);
   await work();

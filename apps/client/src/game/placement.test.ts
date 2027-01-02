@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PositionedDeposit } from '@vanguard/shared';
 import { buildingDefinition, definitions } from './definitions';
 import type { Chunk, WorldMapData } from './map/WorldMapData';
+import { Land } from './map/land';
 import { BUILD_CATEGORIES, categoryOf, placementChecker, PlacementSurvey } from './placement';
 
 const mine = buildingDefinition('mine')!;
@@ -22,7 +23,7 @@ const world = {
 const situation = {
   world,
   worldBuildings: [],
-  claims: { capitals: [], standing: {} },
+  land: Land.NONE,
   ownBuildings: [],
   playerId: 'alice',
 };
@@ -44,6 +45,21 @@ describe('placement', () => {
   it('offers the deposit that yields most first', () => {
     const { deposits } = placementChecker(mine, situation)({ x: 1, y: 0 });
     expect(deposits.map((d) => d.resourceId)).toEqual(['copper', 'iron']);
+  });
+
+  it('shows the land that an outpost would win, if it is connected', () => {
+    const outpost = buildingDefinition('outpost')!;
+    const at = { x: 1, y: 0 };
+    expect(new PlacementSurvey(outpost, situation).newLand(at)).toBeNull();
+    expect(new PlacementSurvey(mine, situation).newLand(at)).toBeNull();
+    // The first two of the three tiles are hers.
+    const land = Land.NONE.with({
+      all: true,
+      owners: [{ id: 'alice', name: 'Alice', colour: 0 }],
+      zones: [{ x: 0, y: 0, runs: [2, 1, 1022, 0] }],
+    });
+    const survey = new PlacementSurvey(outpost, { ...situation, land });
+    expect(survey.newLand(at)).toEqual([{ x: 2, y: 0 }]);
   });
 
   it('has something to build in every category', () => {

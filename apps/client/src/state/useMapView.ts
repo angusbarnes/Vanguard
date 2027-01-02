@@ -11,8 +11,17 @@ import type { GameState } from './useGame';
 
 /** Tells the map what there is to draw, whenever it changes. */
 export function useMapView(bridge: GameBridge, game: GameState, playerId: string): void {
-  const { worldBuildings, settlements, ownBuildings, armies, convoys, battles, clock, isHonored } =
-    game;
+  const {
+    worldBuildings,
+    land,
+    settlements,
+    ownBuildings,
+    armies,
+    convoys,
+    battles,
+    clock,
+    isHonored,
+  } = game;
   const { schedules } = game;
 
   useEffect(() => {
@@ -51,7 +60,7 @@ export function useMapView(bridge: GameBridge, game: GameState, playerId: string
                   completesAt: Date.parse(b.repairCompletesAt),
                 }
               : null,
-          radius: (b.status === 'active' && definition?.effects?.protectionRadius) || null,
+          radius: (b.status === 'active' && definition?.effects?.supportRadius) || null,
           reach: b.status === 'active' ? reachOf(definition) : null,
           health: healthOf(b),
           ...privateView(b.id),
@@ -59,6 +68,8 @@ export function useMapView(bridge: GameBridge, game: GameState, playerId: string
       }),
     );
   }, [bridge, worldBuildings, ownBuildings, playerId]);
+
+  useEffect(() => bridge.emit('view.land', land), [bridge, land]);
 
   useEffect(() => {
     bridge.emit('view.links', supplyLines(ownBuildings, schedules));

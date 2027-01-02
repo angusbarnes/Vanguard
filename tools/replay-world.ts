@@ -93,6 +93,7 @@ const ctx: any = {
   queue: new WorldQueue(),
   live: new LiveChannel(),
   memory: new WorldMemory(),
+  land: new Map(),
   savesLater: true,
   timers: new TimerDesk(),
 };

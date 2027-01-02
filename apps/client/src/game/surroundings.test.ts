@@ -11,6 +11,7 @@ const update = (change: Partial<AreaUpdate>): AreaUpdate => ({
   battles: [],
   own: { buildings: [], armies: false, convoys: false },
   settlements: null,
+  territory: null,
   ...change,
 });
 const building = (id: string, name = id) => ({ id, name }) as unknown as PublicBuilding;

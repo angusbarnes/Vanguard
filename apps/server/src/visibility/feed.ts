@@ -7,6 +7,7 @@ import { getGameTime } from '../clock/service';
 import type { GameContext } from '../context';
 import { loadConvoys, loadConvoyStates, toConvoy } from '../logistics/convoy-records';
 import type { WorldChange } from '../realtime/live';
+import { canHoldLand, landSince, loadLand, type WorldLand } from '../territory/service';
 import { memoryOf } from '../world/memory';
 import { readWorld } from '../world/queue';
 import { ChunkGrid } from './chunks';
@@ -49,6 +50,8 @@ interface Viewer extends Audience {
   known: Set<string>;
   /** Battles in progress that the client has the latest state of. */
   upToDate: Set<string>;
+  /** The version of the borders that the client has (see `Territory`). Null until it looks. */
+  landVersion: number | null;
 }
 
 const NOWHERE = { watched: new Set<number>(), far: false, followed: [] };
@@ -74,6 +77,7 @@ export class AreaFeed {
       targets: new Set(),
       known: new Set(),
       upToDate: new Set(),
+      landVersion: null,
     };
     this.viewers.add(viewer);
     return {
@@ -97,6 +101,7 @@ export class AreaFeed {
       if (fresh) {
         viewer.known.clear();
         viewer.upToDate.clear();
+        viewer.landVersion = null;
       }
       await tell(viewer, scene, [], { fresh, lookAround: true, allSettlements: comesFar });
     });
@@ -138,6 +143,7 @@ class Scene {
   private readonly armyViews = new Map<string, Promise<Army>>();
   private standing: BuildingRecord[] | null = null;
   private moving: Promise<ArmyRecord[]> | null = null;
+  private borders: Promise<WorldLand> | null = null;
 
   private constructor(
     readonly ctx: GameContext,
@@ -159,8 +165,8 @@ class Scene {
       .filter((b) => b.status !== 'destroyed'));
   armies = () => (this.moving ??= loadArmies(this.ctx.db, { worldId: this.worldId }));
   convoys = () => loadConvoys(this.ctx.db, { worldId: this.worldId });
-  claims = (): Promise<ClaimsResponse> =>
-    claimsIn(this.ctx.definitions, this.ctx.db, this.worldId, this.now);
+  land = () => (this.borders ??= loadLand(this.ctx, this.ctx.db, this.worldId, this.now));
+  claims = (): Promise<ClaimsResponse> => claimsIn(this.ctx.definitions, this.ctx.db, this.worldId);
 
   /** Everywhere a journey leads, or only its end once it is over. */
   way({
@@ -215,6 +221,7 @@ async function tell(
       convoys: own.some((c) => c.kind === 'convoy'),
     },
     settlements: null,
+    territory: null,
   };
 
   const { lookAround } = how;
@@ -355,12 +362,23 @@ async function tell(
     };
   }
 
+  const landMayDiffer = changes.some(
+    (c) =>
+      c.kind === 'building' && canHoldLand(definitions, memory.buildings.get(c.id)?.buildingType),
+  );
+  if (lookAround || (landMayDiffer && viewer.landVersion !== null)) {
+    const land = await scene.land();
+    update.territory = landSince(land, viewer.landVersion ?? 0, how.fresh);
+    viewer.landVersion = land.territory.version;
+  }
+
   if (!isEmpty(update)) viewer.update(update);
 }
 
 const isEmpty = (u: AreaUpdate) =>
   !u.fresh &&
   !u.settlements &&
+  !u.territory &&
   !u.own.armies &&
   !u.own.convoys &&
   [u.buildings, u.armies, u.convoys, u.gone, u.battles, u.own.buildings].every(

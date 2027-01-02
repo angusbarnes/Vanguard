@@ -31,6 +31,11 @@ export const terrainDefinitionSchema = z.object({
    * Used for map validation/generation; does not by itself create deposits.
    */
   naturalResources: z.array(definitionIdSchema),
+  /**
+   * How much reach of a capital or outpost it takes to cross a tile (spec 6.4).
+   * Open ground costs 1; borders tend to end at what costs more.
+   */
+  landCost: z.number().min(1),
   /** What the ground does in a battle, for the armies standing on it (spec 14.11). Omitted: nothing. */
   battle: z
     .object({
@@ -184,12 +189,21 @@ export const buildingDefinitionSchema = z.object({
     .object({
       /** Goods can be moved by hand between the main inventory and stores within this distance. */
       inventoryRadius: z.number().positive(),
-      /** Other players cannot build within this distance. */
-      protectionRadius: z.number().positive(),
-      /** The owner's armies within the protection radius take this much less: damage / (1 + n/100). */
+      /** The owner's armies within this distance load themselves and defend better. */
+      supportRadius: z.number().positive(),
+      /** The owner's armies within the support radius take this much less: damage / (1 + n/100). */
       defenceBonusPercent: z.number().nonnegative(),
     })
     .nullable(),
+  /** It holds the land around it while active: others cannot build there (spec 6.4). */
+  territory: z
+    .object({
+      /** In tiles of open ground. Other terrain uses it up faster: see `landCost`. */
+      reach: z.number().min(1).max(32),
+      /** Holds land by itself. Any other has to be connected to one that does. */
+      independent: z.boolean(),
+    })
+    .optional(),
   /**
    * Paid straight into the owner's inventory while active, per game day. It
    * does not depend on deposits, so nobody can end up without any income.

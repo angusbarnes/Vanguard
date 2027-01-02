@@ -270,10 +270,10 @@ function PlaceBanner({
   const { setMode, showTile, compact } = useUi();
   const now = useNow();
   const { busy, act } = useAct();
-  const { worldBuildings, claims, ownBuildings } = game;
+  const { worldBuildings, land, ownBuildings } = game;
   const situation = useMemo(
-    () => ({ world, worldBuildings, claims, ownBuildings, playerId }),
-    [world, worldBuildings, claims, ownBuildings, playerId],
+    () => ({ world, worldBuildings, land, ownBuildings, playerId }),
+    [world, worldBuildings, land, ownBuildings, playerId],
   );
   const survey = useMemo(() => new PlacementSurvey(definition, situation), [definition, situation]);
   const mapVersion = useMapVersion();
@@ -287,7 +287,7 @@ function PlaceBanner({
       buildingType: definition.id,
       survey,
       resources: definition.placement.deposit?.resources ?? [],
-      reach: reachOf(definition) ?? definition.effects?.protectionRadius ?? null,
+      reach: reachOf(definition),
       tile,
     });
   }, [bridge, definition, survey, tile]);
@@ -305,6 +305,7 @@ function PlaceBanner({
   const profile = place && !refusal && productionProfile(definitions, definition, { deposit });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the survey sees more as the map arrives
   const nowhere = useMemo(() => !survey.hasPlace(), [survey, mapVersion]);
+  const newLand = place && !refusal ? survey.newLand(tile) : null;
   const possible = tile && known && !refusal && affordable;
   const build = () => {
     if (!tile) return;
@@ -345,6 +346,7 @@ function PlaceBanner({
             {free ? 'At once' : formatDuration(minutesToMs(durationMinutes))}
             {!free && wait > 0 && `, after ${formatDuration(wait)} of waiting for a builder`}
           </span>
+          {newLand && <span className="gain">{newLand.length} more tiles of land</span>}
           {profile && (
             <span className="gain">
               {profile.ratePerHour} {resourceName(profile.assetId).toLowerCase()} an hour
@@ -361,8 +363,13 @@ function PlaceBanner({
           </span>
         ) : !tile ? (
           <span className="muted">Choose one of the bright tiles.</span>
+        ) : !affordable ? (
+          <span className="warn">You do not have enough for it.</span>
         ) : (
-          !affordable && <span className="warn">You do not have enough for it.</span>
+          definition.territory &&
+          !newLand && (
+            <span className="warn">It is not connected to your land, so it will hold none.</span>
+          )
         )}
       </div>
       {deposits.length > 1 && deposit && (
