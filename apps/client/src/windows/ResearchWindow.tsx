@@ -175,7 +175,7 @@ function Progress({ research }: { research: ResearchResponse }) {
       </div>
       <Meter label={current.name} value={points / current.points} tone="info" />
       {queue.length > 0 && (
-        <ol className="bullets" aria-label="Waiting">
+        <ul className="bullets" aria-label="Waiting">
           {queue.map((waiting) => (
             <li key={waiting.researchId}>
               Then {researchName(waiting.researchId)}
@@ -187,7 +187,7 @@ function Progress({ research }: { research: ResearchResponse }) {
               )}
             </li>
           ))}
-        </ol>
+        </ul>
       )}
     </div>
   );
