@@ -596,7 +596,7 @@ Initial terrain types:
 | Water | restricted construction |
 | Desert | General construction, limited resources |
 
-These are data definitions rather than hardcoded conditions.
+These are data definitions rather than hardcoded conditions. What a terrain `blocks` has to go round it (12.8).
 
 Each terrain type can have configurable properties, allowing additional terrain types later.
 
@@ -1421,7 +1421,7 @@ Rules: `economy/storage.ts`; server: `apps/server/src/logistics/`.
 
 Goods travel between **stores**: warehouses, and capitals, which stand for the main inventory. Nobody builds or owns a convoy as a unit. One appears when goods are sent, by a player or by a trade (10.5), and disappears when it arrives.
 
-- **It goes in a straight line at 6 tiles an hour**, faster than infantry and slower than cavalry. Railways add 10%, and railway stations at both ends make it three times as fast (7.6). The speed is fixed when it leaves. Research makes convoys faster too (11.1).
+- **It goes by land at 6 tiles an hour**, round water and mountains (12.8), faster than infantry and slower than cavalry. Railways add 10%, and railway stations at both ends make it three times as fast (7.6). The speed is fixed when it leaves. Research makes convoys faster too (11.1).
 - **A player can have 10 convoys**; Dispatch Offices and Freight Network add 5 and 10 (`convoyLimit`, 11.1). Every schedule counts as one, whether its convoy is on the way or not, and also while it is paused (8.15). Every other convoy counts while it travels. Deliveries of trades and plunder do not count.
 - **It cannot be recalled or redirected** by its owner. If its store is destroyed or changes hands, it turns to the owner's nearest other store. Without any, the goods reach the main inventory at once.
 - **Everybody sees convoys** and how much each carries. What it carries and what it is for is known to its owner only.
@@ -2297,7 +2297,7 @@ The server only needs to update an army when a significant event occurs, such as
 - **Only the current leg is stored:** start, destination, departure and arrival. A standing army has a leg from its position to itself, so there is no movement status that could disagree with the clock. "Moving" means that the arrival time has not passed.
 - **Server and browser use the same function** for the position, so nothing is sent or saved while an army travels.
 - **An army has arrived when the clock says so**, even if the worker is late. The `ARMY_ARRIVAL` event only notifies the owner. An event left over from a replaced order no longer matches the arrival time, and does nothing.
-- **Terrain has no effect.** Armies cross water and mountains in a straight line ([register](backlog.md), G17).
+- **Terrain has no effect on armies.** They cross water and mountains in a straight line ([register](backlog.md), G17). Only convoys go round (12.8).
 
 ## 12.5 Army movement speed
 
@@ -2397,6 +2397,40 @@ Everybody sees where armies and convoys are, and how large. What they consist of
 
 Rules: `military/sight.ts`; fire in `military/combat.ts`.
 
+## 12.8 Ways over land (2027-01-02)
+
+Convoys cannot cross water or mountains (owner's request). It is the first use of path finding, and is built so that armies and boats can use it later.
+
+### Rules
+
+- **Terrain says what it stops.** `blocks` in a terrain definition lists movement classes, and `convoy.movement` says which one convoys are (`wheeled`). Both water and mountains block it. A bridge, a ship or a mountain unit needs a new class or a new entry, not new code.
+- **The two ends can always be stood on.** A warehouse on a mountain, or a building on the water, is left and entered across an edge. Buildings in between block nothing.
+- **Nothing slips through a corner.** Two blocked tiles that touch diagonally are a wall.
+- **Where there is no way,** the convoy goes to the reachable tile closest to its destination as the crow flies, and waits. Every 6 game hours (`convoy.rerouteMinutes`) it looks again. Its owner is told when it sets out, and the shipping tab and schedule dialog warn beforehand. It can still be raided and escorted. Terrain does not change during a game today, so looking again only matters once something does (a bridge, say).
+- **Which store goods go to has not changed.** Redirected convoys, plunder and deliveries still choose by straight distance.
+- Speed is unchanged, so a detour takes longer. An escort walks the same way.
+
+### Journeys with turns
+
+A `MovementLeg` has an optional `via`: the points where it turns. The speed is constant over its whole length, so the position still follows from the leg and the clock, and nothing is saved or sent while something travels. Encounters are still calculated exactly (13.2): every turn is one more moment at which a velocity changes. Saved in the `via` column of `convoys` and `armies` (escorts need it too).
+
+A change of speed, when an escort joins or leaves, keeps the way ahead. A new way is only looked for when a convoy sets out, loses its destination, or has waited.
+
+### Finding the way
+
+| Part | Where |
+|---|---|
+| Grid, regions, A* and straightening | `world/tile-search.ts`. It imports nothing, so a worker thread can load it |
+| Cache, and exact start and end points | `world/router.ts` |
+| One router per world, and the worker | `apps/server/src/routing` |
+
+- **Regions.** When a grid is built, joined tiles get one number. Whether there is a way is then known at once, and a search never floods the map to find out that there is none.
+- **A\* over eight neighbours,** with ties broken by tile number, so the same question always has the same answer, also after a restart.
+- **Straightening.** Every tile that can be passed by going straight is left out. A way is a few points (4 on average), which is what is stored and sent.
+- **Cache.** The 10,000 ways used last, by pair of tiles, and the same way back. Terrain is all they depend on, so they serve all players.
+- **Worker thread.** The simulation needs an answer at once, so the router searches on the spot if it has to. What can be foreseen is searched in a worker: asking how long a journey takes (`GET /api/convoys/route`, which the client does before anyone sends) fills the cache, and the send that follows finds it there. If the worker fails, the router searches itself.
+- **Not done: a second level of chunks (HPA\*).** On the 128 × 128 map a search takes 0.17 ms in the middle case and 2.6 ms at worst of 500 random pairs; on the same map repeated to 384 × 384, 1.4 ms and 9 ms (measured 2027-01-02). It would add code and give worse ways. Look again for much larger worlds.
+
 # 13. Battle formation and proximity detection
 
 ## 13.1 General behaviour
@@ -2444,7 +2478,7 @@ The implementation should also consider the movement segments between scans, so 
 
 For the alpha, a simple pairwise scan is acceptable for a small world. Use coordinate bucketing or a spatial index if army numbers grow.
 
-**Implementation (Milestone 6): encounters are calculated, not scanned.** An army moves in a straight line at constant speed, so the moment two of them come within 2 tiles has an exact answer. `firstContact` in `packages/game-engine/src/military/encounters.ts` solves it. Nothing can slip through between two scans, at any game speed.
+**Implementation (Milestone 6): encounters are calculated, not scanned.** Everything moves at constant speed in straight pieces (12.8), so the moment two of them come within 2 tiles has an exact answer. `firstContact` in `packages/game-engine/src/military/encounters.ts` solves it. Nothing can slip through between two scans, at any game speed.
 
 Everything military runs in one pure function, `advanceMilitary` (`military/simulation.ts`). It repeats:
 
@@ -2458,7 +2492,7 @@ Everything military runs in one pure function, `advanceMilitary` (`military/simu
 - **The state decides, not events.** The next military moment is calculated from the state when it is asked for (19.2). A late server gives the same result as a punctual one, which the tests check.
 - **One lock per world** costs parallelism that 16 players do not need, and rules out deadlocks and races between armies of several players.
 
-This is a deliberate choice for the MVP and will change. Path finding turns one leg into several. A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](backlog.md).
+This is a deliberate choice for the MVP and may change. Path finding fits it: a journey has turns, and is checked piece by piece (12.8). A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](backlog.md).
 
 ## 13.3 Battle formation
 
@@ -4350,6 +4384,7 @@ Clock changes are written to the server log with the administrator's id, but not
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/convoys` | The player's own convoys on their way, their `schedules`, and the `limit` (8.10). Those of others come by area (21.1), with `kind`, `toBuildingId`, `goods` and `trophies` null |
+| `GET /api/convoys/route?fromBuildingId&toBuildingId` | How a convoy would go between two own buildings: `points`, `distance`, and `reaches` (12.8) |
 | `POST /api/convoys` | `{ fromBuildingId, toBuildingId, goods, trophyIds, escortArmyId? }` → 201. A capital stands for the main inventory |
 | `POST /api/convoys/schedules` | `{ fromBuildingId, toBuildingId, goods: { id: { amount, keep } }, intervalMinutes, paused, escortArmyId }` → 201 (8.15) |
 | `PUT /api/convoys/schedules/:id` | The same body: changes a schedule |
@@ -5132,6 +5167,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 6.2, 8.10, 12.4, 12.8 (new), 13.2, 20.10, 30.1 | Path finding (owner's request), first for convoys: they go round water and mountains, and wait where there is no way. |
 | 2027-01-02 | After M8 | 7.2, 7.4, 7.8 (new), 8.8, 9.9 (new), 10.6, 10.7 (new), 11.1, 18.4, 18.8, 19.2, 20.3, 20.5, 20.8, 21, 22.5, 22.6, 30.1 | Owner's requests: constructions can be cancelled and buildings taken down for scrap; each capital is dearer than the last; missing materials can be bought while ordering; trading posts take standing buy and sell orders; research can be queued; a market tax; the server keeps tariffs and tax in an account; selling defaults to the largest store. |
 | 2027-01-02 | After M8 | 1.2, 2.1, 6.4, 6.5, 7.1, 7.2, 14.9, 16.1, 16.6, 17.2, 18.2, 20.2, 20.3, 21.1, 24.3, 28, 30.1 | Borders (owner's choice): capitals and outposts hold land that spreads over the terrain, outposts need a connection to a capital, and nobody else can build there. Replaces the protected circle and the claims. `protectionRadius` is now `supportRadius`, and only helps armies. Capital circles are shown only when selected. Worked out by zone, without a worker thread; the measurements are in 6.4. |
 | 2027-01-02 | After M8 | 7.1, 7.2, 8.3, 8.4, 8.8, 8.9, 8.13, 8.14, 17.8, 17.18, 20.3 | Capitals no longer collect (owner's decision). Goods go by themselves only to a chosen store or a warehouse that collects. *Collect all* delivers at once and brings the rest to the main inventory; collecting around one capital is gone. `collectionRadius` is now `inventoryRadius`. |
@@ -5249,6 +5285,8 @@ Changes to this specification, newest first. Each entry notes the sections affec
 | 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
 
 ## 30.1 Open questions
+
+- **A convoy with no way waits for ever (12.8).** Its goods are out of reach, it holds room at its destination, it counts as one of the owner's convoys, and a schedule waits for it. It cannot be recalled, and terrain does not change. Should it come home, or can its owner call it back?
 
 - **Rules of 7.8 to 10.7 chosen without review (2027-01-02).** Claude decided these: the second capital costs 3 times the list price; a free building gives back no materials; a building must be emptied first and cannot be removed under attack; the market tax is rounded up and does not touch trades between players; the market fills a trade order only when prices step, at its own price; a queued project is paid when ordered and cannot be cancelled.
 - **Farming scrap (7.8).** A cheap building built and taken down gives 100 to 1000 scrap for a few materials and an hour of a builder. It does not matter while scrap is useless. Before scrap gets a use, should the yield follow the cost of the building?
