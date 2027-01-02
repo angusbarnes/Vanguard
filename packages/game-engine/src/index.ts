@@ -50,6 +50,8 @@ export * from './buildings/requirements';
 export * from './buildings/costs';
 export * from './buildings/salvage';
 export * from './world/map';
+export * from './world/router';
+export * from './world/tile-search';
 export * from './world/random';
 export * from './world/generation';
 export * from './world/tiled';

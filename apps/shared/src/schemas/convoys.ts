@@ -18,7 +18,12 @@ export const convoySchema = z.object({
   ownerName: z.string(),
   ownerColour: playerColourSchema,
   start: mapPointSchema,
+  /** Where it is going now. Short of its store if `stranded`. */
   destination: mapPointSchema,
+  /** Where it turns on the way, in order. Left out when it goes straight. */
+  via: z.array(mapPointSchema).optional(),
+  /** There is no way over land: it stops at `destination`, and looks again later. */
+  stranded: z.boolean(),
   departureAt: z.string(),
   arrivalAt: z.string(),
   /** Nobody can raid it before this moment. */
@@ -85,6 +90,20 @@ export const convoyListResponseSchema = z.object({
 export const convoyScheduleResponseSchema = z.object({ schedule: convoyScheduleSchema });
 export const convoyResponseSchema = z.object({ convoy: convoySchema });
 
+/** Asks how a convoy would get from one store to another. */
+export const convoyRouteQuerySchema = z.object({
+  fromBuildingId: z.string().uuid(),
+  toBuildingId: z.string().uuid(),
+});
+export const convoyRouteResponseSchema = z.object({
+  /** From the first store on, through where it turns, to where it ends. */
+  points: z.array(mapPointSchema),
+  /** In tiles. */
+  distance: z.number().nonnegative(),
+  /** False if there is no way over land to the second store. */
+  reaches: z.boolean(),
+});
+
 /** Sends goods from one store to another: warehouses, or a capital for the main inventory. */
 export const sendConvoyRequestSchema = cargoSchema.extend({
   fromBuildingId: z.string().uuid(),
@@ -110,4 +129,5 @@ export type ConvoyScheduleRequest = z.input<typeof convoyScheduleRequestSchema>;
 export type ConvoyScheduleResponse = z.infer<typeof convoyScheduleResponseSchema>;
 export type ConvoyListResponse = z.infer<typeof convoyListResponseSchema>;
 export type ConvoyResponse = z.infer<typeof convoyResponseSchema>;
+export type ConvoyRouteResponse = z.infer<typeof convoyRouteResponseSchema>;
 export type SendConvoyRequest = z.input<typeof sendConvoyRequestSchema>;

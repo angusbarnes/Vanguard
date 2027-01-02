@@ -1,5 +1,5 @@
 import type { BattleRow } from '@vanguard/db';
-import { type MapPoint } from '@vanguard/game-engine';
+import { pointsOf, type MovementLeg } from '@vanguard/game-engine';
 import type { AreaRequest, AreaUpdate, Army, ClaimsResponse } from '@vanguard/shared';
 import { legOf, loadArmies, toArmy, withHoldings, type ArmyRecord } from '../armies/records';
 import { loadBuildings, toPublicBuilding, type BuildingRecord } from '../buildings/records';
@@ -169,16 +169,14 @@ class Scene {
   claims = (): Promise<ClaimsResponse> => claimsIn(this.ctx.definitions, this.ctx.db, this.worldId);
 
   /** Everywhere a journey leads, or only its end once it is over. */
-  way({
-    start,
-    destination,
-    arrivalAt,
-  }: {
-    start: MapPoint;
-    destination: MapPoint;
-    arrivalAt: number;
-  }): ReadonlySet<number> {
-    return this.grid.along(arrivalAt > this.now ? start : destination, destination);
+  way(leg: MovementLeg): ReadonlySet<number> {
+    const { destination, arrivalAt } = leg;
+    const points = arrivalAt > this.now ? pointsOf(leg) : [destination];
+    const chunks = new Set([this.grid.at(destination)]);
+    for (let i = 1; i < points.length; i++) {
+      for (const key of this.grid.along(points[i - 1]!, points[i]!)) chunks.add(key);
+    }
+    return chunks;
   }
 
   army(record: ArmyRecord): Promise<Army> {
@@ -310,7 +308,7 @@ async function tell(
       (c) => void shown.push(c),
     );
     const states = await loadConvoyStates(db, shown);
-    update.convoys = shown.map((c) => toConvoy(c, states.get(c.id)!, null));
+    update.convoys = shown.map((c) => toConvoy(db, c, states.get(c.id)!, null));
   }
   // What is no longer in the world was not among the things above.
   const exists = (c: WorldChange) =>

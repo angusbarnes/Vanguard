@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import {
   convoyScheduleParamsSchema,
+  convoyRouteQuerySchema,
   convoyScheduleRequestSchema,
   goodsSourceChoiceSchema,
   sendConvoyRequestSchema,
   type ConvoyListResponse,
   type ConvoyResponse,
+  type ConvoyRouteResponse,
   type ConvoyScheduleResponse,
   type GoodsSourceChoice,
 } from '@vanguard/shared';
@@ -13,7 +15,7 @@ import { parseInput } from '../api/errors';
 import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
-import { listConvoys, sendConvoy } from './convoys';
+import { listConvoys, previewRoute, sendConvoy } from './convoys';
 import { chooseGoodsSource } from './paying';
 import { deleteSchedule, saveSchedule } from './schedules';
 
@@ -24,6 +26,12 @@ export async function logisticsRoutes(app: FastifyInstance, ctx: AppContext): Pr
   app.get('/api/convoys', async (request): Promise<ConvoyListResponse> => {
     const { player } = requireAuth(request);
     return listConvoys(ctx, await currentWorld(), player.id);
+  });
+
+  app.get('/api/convoys/route', async (request): Promise<ConvoyRouteResponse> => {
+    const { player } = requireAuth(request);
+    const query = parseInput(convoyRouteQuerySchema, request.query);
+    return previewRoute(ctx, await currentWorld(), player.id, query);
   });
 
   app.post('/api/convoys', async (request, reply) => {

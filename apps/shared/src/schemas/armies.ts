@@ -46,6 +46,8 @@ export const armySchema = z.object({
   /** The current journey. A standing army departs and arrives at the same moment. */
   start: mapPointSchema,
   destination: mapPointSchema,
+  /** Where it turns on the way, as when it goes along with a convoy. */
+  via: z.array(mapPointSchema).optional(),
   departureAt: z.string(),
   arrivalAt: z.string(),
   /** The battle it is in. An army that moves while in a battle is retreating. */

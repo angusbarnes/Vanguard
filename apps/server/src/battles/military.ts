@@ -15,6 +15,7 @@ import {
 import {
   addUnits,
   advanceMilitary,
+  convoyDueAt,
   nextMilitaryMoment,
   splitContents,
   subtractUnits,
@@ -130,6 +131,7 @@ export async function loadMilitary(
       newId: randomUUID,
       newSeed: newBattleSeed,
       terrainAt: await terrainOf(tx, worldId),
+      route: (await ctx.routes.of(tx, worldId)).find,
     },
     state: {
       armies: new Map(loaded.map((holding) => [holding.army.id, toArmyState(holding)])),
@@ -349,7 +351,7 @@ export async function catchUpWithRepairs(
 
 /** When something happens next that armies or convoys have a part in (game time, ms). */
 export function nextMoment({ simulation, state }: Military): number | null {
-  const moments = [...state.convoys.values()].map((c) => c.leg.arrivalAt);
+  const moments = [...state.convoys.values()].map((c) => convoyDueAt(simulation, state, c));
   const next = nextMilitaryMoment(simulation, state);
   if (next !== null) moments.push(next);
   return moments.length === 0 ? null : Math.min(...moments);
@@ -367,7 +369,9 @@ export async function catchUp(
 ): Promise<void> {
   const { state } = military;
   for (;;) {
-    const arrivals = [...state.convoys.values()].map((c) => c.leg.arrivalAt);
+    const arrivals = [...state.convoys.values()].map((c) =>
+      convoyDueAt(military.simulation, state, c),
+    );
     const next = Math.max(state.now, Math.min(...arrivals));
     if (next >= until) break;
     await runUntil(ctx, tx, military, next);

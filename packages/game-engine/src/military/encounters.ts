@@ -1,6 +1,8 @@
 import { HOUR_MS } from '../clock/game-clock';
 import {
   distanceBetween,
+  passingTimes,
+  pointsOf,
   positionAt,
   travelTime,
   type MapPoint,
@@ -8,8 +10,9 @@ import {
 } from './movement';
 
 /**
- * When armies meet (spec 13.2). Armies move in straight lines at constant
- * speed, so these moments have exact answers and nothing has to be scanned.
+ * When armies meet (spec 13.2). Everything moves at constant speed in straight
+ * pieces (spec 12.8), so these moments have exact answers and nothing has to be
+ * scanned.
  * Results are whole ms of game time.
  */
 
@@ -21,12 +24,15 @@ export interface Area {
   bottom: number;
 }
 
-export const areaOf = ({ start, destination }: MovementLeg): Area => ({
-  left: Math.min(start.x, destination.x),
-  right: Math.max(start.x, destination.x),
-  top: Math.min(start.y, destination.y),
-  bottom: Math.max(start.y, destination.y),
-});
+export const areaOf = (leg: MovementLeg): Area => {
+  const points = pointsOf(leg);
+  return {
+    left: Math.min(...points.map((p) => p.x)),
+    right: Math.max(...points.map((p) => p.x)),
+    top: Math.min(...points.map((p) => p.y)),
+    bottom: Math.max(...points.map((p) => p.y)),
+  };
+};
 
 /**
  * Whether two legs may ever be within `radius` of each other. If not, they have no
@@ -53,27 +59,25 @@ export function firstContact(
   // Between these moments neither army changes speed or direction.
   const moments = [
     from,
-    ...[a.departureAt, a.arrivalAt, b.departureAt, b.arrivalAt]
-      .filter((t) => t > from)
-      .sort((x, y) => x - y),
+    ...[...passingTimes(a), ...passingTimes(b)].filter((t) => t > from).sort((x, y) => x - y),
   ];
   for (let i = 0; i < moments.length; i++) {
     const t0 = moments[i]!;
     const p0 = offset(a, b, t0);
-    if (Math.hypot(p0.x, p0.y) <= radius) return t0;
+    if (Math.hypot(p0.x, p0.y) <= radius) return Math.ceil(t0);
     const t1 = moments[i + 1];
     if (t1 === undefined) break;
     const p1 = offset(a, b, t1);
     const d = { x: p1.x - p0.x, y: p1.y - p0.y };
     const root = circleCrossings(p0, d, radius)?.[0];
     if (root !== undefined && root >= 0 && root <= 1) {
-      return Math.min(t1, Math.ceil(t0 + root * (t1 - t0)));
+      return Math.ceil(Math.min(t1, t0 + root * (t1 - t0)));
     }
   }
   return null;
 }
 
-/** When a leg that starts inside a circle leaves it; null if it ends inside. */
+/** When a straight leg that starts inside a circle leaves it; null if it ends inside. */
 export function leavesCircleAt(leg: MovementLeg, centre: MapPoint, radius: number): number | null {
   if (distanceBetween(leg.destination, centre) <= radius) return null;
   const p = { x: leg.start.x - centre.x, y: leg.start.y - centre.y };
@@ -115,25 +119,34 @@ function meetingTime(
   notBefore: number,
 ): number {
   const t0 = Math.max(now, notBefore);
-  const p0 = positionAt(target, t0);
-  const headStart = tilesPerMs * (t0 - now);
-  const q = { x: p0.x - start.x, y: p0.y - start.y };
-  if (Math.hypot(q.x, q.y) <= headStart) return t0;
+  /** How far the army is from where the target is then, and how far it can have got. */
+  const gap = (time: number) => {
+    const p = positionAt(target, time);
+    return { q: { x: p.x - start.x, y: p.y - start.y }, headStart: tilesPerMs * (time - now) };
+  };
+  const first = gap(t0);
+  if (Math.hypot(first.q.x, first.q.y) <= first.headStart) return t0;
   if (t0 >= target.arrivalAt) return t0;
 
-  // The distance to the target and the distance the army can cover are equal.
-  const remaining = target.arrivalAt - t0;
-  const w = {
-    x: (target.destination.x - p0.x) / remaining,
-    y: (target.destination.y - p0.y) / remaining,
-  };
-  const roots = quadraticRoots(
-    w.x * w.x + w.y * w.y - tilesPerMs * tilesPerMs,
-    2 * (q.x * w.x + q.y * w.y - tilesPerMs * headStart),
-    q.x * q.x + q.y * q.y - headStart * headStart,
-  );
-  const soonest = roots.find((r) => r > 0);
-  return soonest === undefined ? target.arrivalAt : Math.min(target.arrivalAt, t0 + soonest);
+  // One straight piece of the target's way after another.
+  const moments = [t0, ...passingTimes(target).filter((t) => t > t0)];
+  for (let i = 1; i < moments.length; i++) {
+    const [from, to] = [moments[i - 1]!, moments[i]!];
+    const { q, headStart } = gap(from);
+    const end = positionAt(target, to);
+    const begin = positionAt(target, from);
+    const w = { x: (end.x - begin.x) / (to - from), y: (end.y - begin.y) / (to - from) };
+    // The distance to the target and the distance the army can cover are equal.
+    const roots = quadraticRoots(
+      w.x * w.x + w.y * w.y - tilesPerMs * tilesPerMs,
+      2 * (q.x * w.x + q.y * w.y - tilesPerMs * headStart),
+      q.x * q.x + q.y * q.y - headStart * headStart,
+    );
+    const soonest = roots.find((r) => r > 0);
+    // A hair more, so that rounding does not lose a meeting right at a turn.
+    if (soonest !== undefined && soonest <= to - from + 1e-3) return Math.min(to, from + soonest);
+  }
+  return target.arrivalAt;
 }
 
 function offset(a: MovementLeg, b: MovementLeg, time: number): MapPoint {

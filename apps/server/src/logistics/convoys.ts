@@ -1,6 +1,12 @@
 import { type Transaction, type WorldRow } from '@vanguard/db';
-import { isStore, isWarehouse, tileCentre } from '@vanguard/game-engine';
-import type { Convoy, ConvoyListResponse, sendConvoyRequestSchema } from '@vanguard/shared';
+import { isStore, isWarehouse, routeLength, tileCentre } from '@vanguard/game-engine';
+import type {
+  Convoy,
+  ConvoyListResponse,
+  ConvoyRouteResponse,
+  convoyRouteQuerySchema,
+  sendConvoyRequestSchema,
+} from '@vanguard/shared';
 import type { z } from 'zod';
 import { AppError } from '../api/errors';
 import { findPlayerAccountId, getBalances } from '../assets/accounts';
@@ -42,11 +48,37 @@ export async function listConvoys(
     );
     const now = await getGameTime(ctx, ctx.db, world.id);
     return {
-      convoys: records.map((c) => toConvoy(c, states.get(c.id)!, trophies)),
+      convoys: records.map((c) => toConvoy(ctx.db, c, states.get(c.id)!, trophies)),
       schedules: schedulesOf(ctx.db, world.id, playerId).map(toSchedule),
       limit: await convoyLimit(ctx, ctx.db, world.id, playerId, now),
     };
   });
+}
+
+/** How a convoy would get from one building of the player to another (spec 12.8). */
+export async function previewRoute(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  { fromBuildingId, toBuildingId }: z.output<typeof convoyRouteQuerySchema>,
+): Promise<ConvoyRouteResponse> {
+  const { router, from, to } = await readWorld(ctx, async () => {
+    const found = await loadBuildings(ctx.db, {
+      worldId: world.id,
+      ownerPlayerId: playerId,
+      ids: [fromBuildingId, toBuildingId],
+    });
+    const [from, to] = [fromBuildingId, toBuildingId].map((id) => {
+      const building = found.find((b) => b.id === id);
+      if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
+      return centreOf(building);
+    });
+    return { router: await ctx.routes.of(ctx.db, world.id), from: from!, to: to! };
+  });
+  // Outside the turn: a long search holds up nobody.
+  await ctx.routes.prepare(world.id, router, from, to);
+  const route = router.find(from, to);
+  return { ...route, distance: routeLength(route) };
 }
 
 export async function sendConvoy(
@@ -99,6 +131,7 @@ export async function sendConvoy(
     });
     await announceStore(tx, playerId, from, source);
     return toConvoy(
+      tx,
       record,
       military.state.convoys.get(record.id)!,
       await loadTrophiesIn(tx, [record.inventoryAccountId]),

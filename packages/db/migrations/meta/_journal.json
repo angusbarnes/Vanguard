@@ -281,6 +281,13 @@
       "when": 1798880961501,
       "tag": "0039_trade_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798889366651,
+      "tag": "0040_convoy_routes",
+      "breakpoints": true
     }
   ]
 }

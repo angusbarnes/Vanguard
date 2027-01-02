@@ -61,6 +61,8 @@ export const armies = pgTable(
     startY: doublePrecision('start_y').notNull(),
     destinationX: doublePrecision('destination_x').notNull(),
     destinationY: doublePrecision('destination_y').notNull(),
+    /** Where it turns between the two, in order (spec 12.8). */
+    via: jsonb('via').$type<{ x: number; y: number }[]>().notNull().default([]),
     departureAt: timestamp('departure_at', { withTimezone: true }).notNull(),
     arrivalAt: timestamp('arrival_at', { withTimezone: true }).notNull(),
     /** The battle it is in, also while retreating from it. */

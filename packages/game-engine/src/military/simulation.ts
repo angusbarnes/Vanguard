@@ -25,6 +25,7 @@ import {
   type ConvoyOccurrence,
   type ConvoyState,
 } from './convoys';
+import type { RouteFinder } from '../world/router';
 import { considerFire } from './fire';
 import { recoverLosses, type Recovery } from './recovery';
 import {
@@ -285,6 +286,8 @@ export interface SimulationContext {
   newSeed: () => number;
   /** Terrain id of a tile of the world. */
   terrainAt: (x: number, y: number) => string | undefined;
+  /** Finds the way over land for convoys (spec 12.8). Without it they go straight. */
+  route?: RouteFinder;
 }
 
 export const isInBattle = (p: ParticipantState): boolean =>

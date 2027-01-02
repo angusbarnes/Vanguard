@@ -12,12 +12,17 @@ export interface MapPoint {
   y: number;
 }
 
-/** One straight journey. A standing army has a leg that takes no time. */
+/**
+ * One journey at a constant speed. It is straight unless it turns at points on
+ * the way (spec 12.8). A standing army has a leg that takes no time.
+ */
 export interface MovementLeg {
   start: MapPoint;
   destination: MapPoint;
   departureAt: number;
   arrivalAt: number;
+  /** Where it turns, in order. Left out when it goes straight. */
+  via?: readonly MapPoint[];
 }
 
 export const tileCentre = (tile: MapPoint): MapPoint => ({ x: tile.x + 0.5, y: tile.y + 0.5 });
@@ -32,17 +37,72 @@ export const standingAt = (point: MapPoint, now: number): MovementLeg => ({
   arrivalAt: now,
 });
 
+export const pointsOf = ({ start, via = [], destination }: MovementLeg): MapPoint[] => [
+  start,
+  ...via,
+  destination,
+];
+
+export const pathLength = (points: readonly MapPoint[]): number =>
+  points.reduce((sum, p, i) => (i === 0 ? 0 : sum + distanceBetween(points[i - 1]!, p)), 0);
+
+/** A journey through points, at a speed in tiles per game hour. */
+export function legThrough(
+  points: readonly MapPoint[],
+  departureAt: number,
+  speed: number,
+): MovementLeg {
+  const via = points.slice(1, -1);
+  return {
+    start: points[0]!,
+    destination: points[points.length - 1]!,
+    departureAt,
+    arrivalAt: departureAt + travelTime(pathLength(points), speed),
+    ...(via.length > 0 && { via }),
+  };
+}
+
+/** The moment at which each of its points is passed. */
+export function passingTimes(leg: MovementLeg): number[] {
+  const { departureAt, arrivalAt } = leg;
+  if (!leg.via) return [departureAt, arrivalAt];
+  const points = pointsOf(leg);
+  const length = pathLength(points);
+  let covered = 0;
+  return points.map((p, i) => {
+    if (i === 0) return departureAt;
+    covered += distanceBetween(points[i - 1]!, p);
+    return i === points.length - 1
+      ? arrivalAt
+      : departureAt + (arrivalAt - departureAt) * (covered / length);
+  });
+}
+
+/** What is left of a journey: from where it has got to, through the turns that are ahead. */
+export function wayAhead(leg: MovementLeg, now: number): MapPoint[] {
+  const times = passingTimes(leg);
+  const ahead = pointsOf(leg).filter((_, i) => i > 0 && times[i]! > now);
+  return [positionAt(leg, now), ...ahead];
+}
+
 /** An army has arrived as soon as its arrival time passes, whether or not anyone noticed. */
 export const isMoving = (leg: MovementLeg, now: number): boolean => leg.arrivalAt > now;
 
 export function positionAt(leg: MovementLeg, now: number): MapPoint {
   if (now >= leg.arrivalAt) return leg.destination;
   if (now <= leg.departureAt) return leg.start;
-  const progress = (now - leg.departureAt) / (leg.arrivalAt - leg.departureAt);
-  return {
-    x: leg.start.x + (leg.destination.x - leg.start.x) * progress,
-    y: leg.start.y + (leg.destination.y - leg.start.y) * progress,
-  };
+  if (!leg.via) {
+    return between(leg.start, leg.destination, now, leg.departureAt, leg.arrivalAt);
+  }
+  const points = pointsOf(leg);
+  const times = passingTimes(leg);
+  const next = times.findIndex((t) => t >= now);
+  return between(points[next - 1]!, points[next]!, now, times[next - 1]!, times[next]!);
+}
+
+function between(a: MapPoint, b: MapPoint, now: number, from: number, to: number): MapPoint {
+  const progress = to > from ? (now - from) / (to - from) : 1;
+  return { x: a.x + (b.x - a.x) * progress, y: a.y + (b.y - a.y) * progress };
 }
 
 /**

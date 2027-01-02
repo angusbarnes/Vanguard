@@ -21,6 +21,12 @@ export const definitionIdSchema = z
  */
 export const constructionPolicySchema = z.enum(['general', 'restricted', 'none']);
 
+/**
+ * A way of getting about, such as `wheeled`. Terrain says which it stops (spec 12.8);
+ * a new one needs no code.
+ */
+export const movementClassSchema = definitionIdSchema;
+
 export const terrainDefinitionSchema = z.object({
   id: definitionIdSchema,
   name: z.string().min(1),
@@ -36,6 +42,8 @@ export const terrainDefinitionSchema = z.object({
    * Open ground costs 1; borders tend to end at what costs more.
    */
   landCost: z.number().min(1),
+  /** What cannot cross it. */
+  blocks: z.array(movementClassSchema).optional(),
   /** What the ground does in a battle, for the armies standing on it (spec 14.11). Omitted: nothing. */
   battle: z
     .object({
@@ -618,6 +626,10 @@ export const gameConfigSchema = z.object({
   convoy: z.object({
     /** Tiles per game hour, whatever it carries. */
     speed: z.number().positive(),
+    /** Which terrain stops it: see `blocks` of the terrain. */
+    movement: movementClassSchema,
+    /** Game minutes after which a convoy that found no way looks again. */
+    rerouteMinutes: z.number().positive(),
     /** How many a player can have, on the road or on a schedule. Trades and plunder do not count. */
     maxPerPlayer: z.number().int().positive(),
     /** An army raids a convoy from this many tiles away. */

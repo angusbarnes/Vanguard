@@ -11,7 +11,9 @@ import {
   escortConvoy,
   instanceTransferEntries,
   isKeep,
+  isStranded,
   isWarehouse,
+  tileCentre,
   transferEntries,
   type ArmyState,
   type ConvoyOccurrence,
@@ -21,7 +23,7 @@ import {
 } from '@vanguard/game-engine';
 import type { Convoy } from '@vanguard/shared';
 import { addRow, changeRow, memoryOf } from '../world/memory';
-import { foreignArmyName, legColumns } from '../armies/records';
+import { foreignArmyName, legColumns, legOf } from '../armies/records';
 import {
   createConvoyAccount,
   findPlayerAccountId,
@@ -90,12 +92,7 @@ export async function loadConvoyStates(
       {
         id: c.id,
         ownerId: c.ownerPlayerId,
-        leg: {
-          start: { x: c.startX, y: c.startY },
-          destination: { x: c.destinationX, y: c.destinationY },
-          departureAt: c.departureAt.getTime(),
-          arrivalAt: c.arrivalAt.getTime(),
-        },
+        leg: legOf(c),
         goods: { ...goods.get(c.inventoryAccountId) },
         trophies: trophies.filter((t) => t.accountId === c.inventoryAccountId).length,
         isPlunder: c.kind === 'plunder',
@@ -110,11 +107,13 @@ export async function loadConvoyStates(
 
 /** A convoy as its owner sees it, with what it carries, or as everyone does. */
 export function toConvoy(
+  db: DbExecutor,
   record: ConvoyRecord,
   state: ConvoyState,
   /** For the owner. */
   trophies: readonly AssetInstanceRow[] | null,
 ): Convoy {
+  const store = memoryOf(db).buildings.get(state.destinationId);
   return {
     id: record.id,
     ownerId: record.ownerPlayerId,
@@ -122,6 +121,8 @@ export function toConvoy(
     ownerColour: record.ownerColour,
     start: state.leg.start,
     destination: state.leg.destination,
+    ...(state.leg.via && { via: [...state.leg.via] }),
+    stranded: !!store && isStranded(state.leg, tileCentre({ x: store.tileX, y: store.tileY })),
     departureAt: new Date(state.leg.departureAt).toISOString(),
     arrivalAt: new Date(state.leg.arrivalAt).toISOString(),
     raidableFrom: new Date(state.raidableFrom).toISOString(),
@@ -180,6 +181,11 @@ export async function launchConvoy(
     safeFrom: convoy.safeFrom ?? null,
     tolledBy: [],
   };
+  if (isStranded(leg, convoy.to.position)) {
+    await publishToPlayer(tx, convoy.ownerId, 'player.notification', {
+      message: `There is no way over land to where your convoy is going. It goes as far as it can, and waits at (${Math.floor(leg.destination.x)}, ${Math.floor(leg.destination.y)}).`,
+    });
+  }
   const record = await insertConvoy(tx, worldId, created, {
     kind: convoy.kind,
     tradeOfferId: convoy.tradeOfferId ?? null,
@@ -261,8 +267,14 @@ export async function recordConvoy(
 
   switch (event.type) {
     case 'convoy_redirected': {
-      const { name } = await placeOf(event.buildingId);
-      await notify(owner, `A convoy of yours has lost its destination and turns to ${name}.`);
+      const { building, name } = await placeOf(event.buildingId);
+      const to = military.state.convoys.get(record.id);
+      const goal = tileCentre({ x: building.tileX, y: building.tileY });
+      const blocked = to && isStranded(to.leg, goal) ? ' There is no way over land there.' : '';
+      await notify(
+        owner,
+        `A convoy of yours has lost its destination and turns to ${name}.${blocked}`,
+      );
       return;
     }
     case 'convoy_tolled': {

@@ -3,6 +3,8 @@ import { HOUR_MS, MINUTE_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
 import { convoyLeg, escortConvoy, goesAlong, pursueConvoy, type ConvoyState } from './convoys';
 import { standingAt } from './movement';
+import { Router } from '../world/router';
+import { buildTravelGrid } from '../world/tile-search';
 import {
   advanceMilitary,
   changeCourse,
@@ -252,5 +254,49 @@ describe('an escort', () => {
     advance(HOUR_MS + 1);
     expect(load.destinationId).toBe('other');
     expect(ride(guard)).toEqual(ride(load));
+  });
+});
+
+describe('over land', () => {
+  const { rerouteMinutes } = registry.config.convoy;
+  const recheck = rerouteMinutes * MINUTE_MS;
+  /** A map two rows high from x = 0 to 29, with water where `isWater` says. */
+  const land = (isWater: (x: number, y: number) => boolean) => {
+    ctx.route = new Router(buildTravelGrid(30, 5, (x, y) => !isWater(x, y))).find;
+  };
+
+  it('takes longer round water, and its escort goes the same way', () => {
+    land((x, y) => x === 12 && y < 4);
+    building('home', 'alice', 24.5, 'warehouse', 0.5);
+    const load = convoy({ iron: 5 }, { leg: standingAt({ x: 0.5, y: 0.5 }, 0) });
+    load.leg = convoyLeg(ctx, state, 'alice', { x: 0.5, y: 0.5 }, { x: 24.5, y: 0.5 }, 0);
+    expect(load.leg.via?.length).toBeGreaterThan(0);
+    expect(load.leg.arrivalAt).toBeGreaterThan((24 / speed) * HOUR_MS);
+    const guard = army('guard', 'alice', 0.5, { cavalry: 10 }, 0.5);
+    escortConvoy(ctx, state, guard, load, 0);
+    expect(guard.leg).toEqual(load.leg);
+    expect(goesAlong(guard, load)).toBe(true);
+  });
+
+  it('goes as far as it can where there is no way, and looks again from time to time', () => {
+    land((x) => x === 12);
+    building('home', 'alice', 24.5, 'warehouse', 0.5);
+    const load = convoy({ iron: 5 }, { leg: standingAt({ x: 0.5, y: 0.5 }, 0) });
+    load.leg = convoyLeg(ctx, state, 'alice', { x: 0.5, y: 0.5 }, { x: 24.5, y: 0.5 }, 0);
+    const there = load.leg.arrivalAt;
+    expect(load.leg.destination).toEqual({ x: 11.5, y: 0.5 });
+
+    expect(advance(there + 3 * recheck)).toEqual([]);
+    expect(state.convoys.get('convoy')!.leg).toMatchObject({
+      start: { x: 11.5, y: 0.5 },
+      destination: { x: 11.5, y: 0.5 },
+    });
+
+    // The water is gone: the next look finds the way.
+    land(() => false);
+    const log = advance(there + 5 * recheck + DAY);
+    expect(of(log, 'convoy_arrived')).toMatchObject([
+      { at: there + 4 * recheck + (13 / speed) * HOUR_MS, buildingId: 'home' },
+    ]);
   });
 });

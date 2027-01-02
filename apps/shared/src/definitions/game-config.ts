@@ -65,6 +65,10 @@ export const GAME_CONFIG = {
   /** Goods on their way (spec 8.10). Cavalry overtakes them, infantry has to cut them off. */
   convoy: {
     speed: 6,
+    /** Which terrain stops it (spec 12.8). */
+    movement: 'wheeled',
+    /** Game minutes after which one that found no way looks again. */
+    rerouteMinutes: 6 * 60,
     maxPerPlayer: 10,
     raidRange: 1,
     plunderPerUnit: 20,

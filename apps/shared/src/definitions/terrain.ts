@@ -4,7 +4,8 @@ import type { TerrainDefinition } from '../schemas/definitions';
  * Initial terrain types (spec 6.2). Terrain is data, not code: rules consult
  * these properties rather than checking terrain ids directly.
  *
- * For the MVP terrain does not modify army movement speed.
+ * Terrain does not change how fast anything moves. What it `blocks` has to go
+ * round (spec 12.8): so far that is convoys.
  */
 export const TERRAIN_DEFINITIONS = [
   {
@@ -40,6 +41,7 @@ export const TERRAIN_DEFINITIONS = [
     constructionPolicy: 'restricted',
     naturalResources: ['iron', 'copper', 'gold'],
     landCost: 2.2,
+    blocks: ['wheeled'],
     battle: { softCoverPercent: 35, armouredCoverPercent: 35, armouredPenaltyPercent: 40 },
   },
   {
@@ -49,6 +51,7 @@ export const TERRAIN_DEFINITIONS = [
     constructionPolicy: 'restricted',
     naturalResources: ['crude_oil'],
     landCost: 2.2,
+    blocks: ['wheeled'],
   },
   {
     id: 'desert',

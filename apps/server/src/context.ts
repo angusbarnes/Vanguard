@@ -4,6 +4,7 @@ import type { DefinitionRegistry } from '@vanguard/game-engine';
 import type { WallClock } from './clock/wall-clock';
 import type { ServerConfig } from './config';
 import type { LiveChannel } from './realtime/live';
+import type { RouteService } from './routing/service';
 import type { TimerDesk } from './scheduler/desk';
 import type { LandOfWorlds } from './territory/service';
 import type { WorldMemory } from './world/memory';
@@ -28,6 +29,8 @@ export interface GameContext {
   queue: WorldQueue;
   /** The world itself. Functions reach it through the transaction they are given: see `memoryOf`. */
   memory: WorldMemory;
+  /** The ways over land: see `RouteService`. */
+  routes: RouteService;
   /** Whose land is whose: see `loadLand`. */
   land: LandOfWorlds;
   /** Whether what the world does by itself can be saved later (spec 4.4). */

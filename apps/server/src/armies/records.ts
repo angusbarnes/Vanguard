@@ -48,7 +48,7 @@ export const foreignArmyName = (army: Pick<ArmyRecord, 'name' | 'ownerName'>) =>
 
 type Travelling = Pick<
   ArmyRow,
-  'startX' | 'startY' | 'destinationX' | 'destinationY' | 'departureAt' | 'arrivalAt'
+  'startX' | 'startY' | 'destinationX' | 'destinationY' | 'departureAt' | 'arrivalAt' | 'via'
 >;
 
 /** Of an army, or of a convoy. */
@@ -57,9 +57,17 @@ export const legOf = (army: Travelling): MovementLeg => ({
   destination: { x: army.destinationX, y: army.destinationY },
   departureAt: army.departureAt.getTime(),
   arrivalAt: army.arrivalAt.getTime(),
+  ...(army.via.length > 0 && { via: army.via }),
 });
 
-export const legColumns = ({ start, destination, departureAt, arrivalAt }: MovementLeg) => ({
+export const legColumns = ({
+  start,
+  destination,
+  departureAt,
+  arrivalAt,
+  via = [],
+}: MovementLeg) => ({
+  via: [...via],
   startX: start.x,
   startY: start.y,
   destinationX: destination.x,
@@ -146,7 +154,7 @@ const HIDDEN = {
 
 /** An army as its owner sees it, or as everyone does: without its composition. */
 export function toArmy(army: ArmyRecord, holdings: Holdings, owner: OwnerView | null): Army {
-  const { start, destination } = legOf(army);
+  const { start, destination, via } = legOf(army);
   return {
     ...(owner ? privateView(army, holdings, owner) : HIDDEN),
     id: army.id,
@@ -157,6 +165,7 @@ export function toArmy(army: ArmyRecord, holdings: Holdings, owner: OwnerView | 
     size: unitTotal(holdings.units),
     start,
     destination,
+    ...(via && { via: [...via] }),
     departureAt: army.departureAt.toISOString(),
     arrivalAt: army.arrivalAt.toISOString(),
     battleId: army.battleId,

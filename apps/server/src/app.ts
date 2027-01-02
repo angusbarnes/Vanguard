@@ -20,6 +20,7 @@ import { marketRoutes } from './market/routes';
 import { tradeRoutes } from './trade/routes';
 import { systemWallClock, type WallClock } from './clock/wall-clock';
 import { preferenceRoutes } from './preferences/routes';
+import { RouteService } from './routing/service';
 import { TimerDesk } from './scheduler/desk';
 import { worldLockName } from './world/lock';
 import { attachMemory, WorldMemory } from './world/memory';
@@ -56,11 +57,13 @@ export async function buildApp(options: BuildAppOptions): Promise<App> {
     trustProxy: true,
   });
 
+  // Validates all game definitions at start-up; throws on bad data.
+  const definitions = loadDefaultDefinitions();
   const ctx: AppContext = {
     config: options.config,
     db: options.connection.db,
-    // Validates all game definitions at start-up; throws on bad data.
-    definitions: loadDefaultDefinitions(),
+    definitions,
+    routes: new RouteService(definitions),
     wallClock: options.wallClock ?? systemWallClock,
     events: new EventEmitter<ServerEvents>(),
     queue: new WorldQueue(),
@@ -135,6 +138,7 @@ async function claimWorld(app: FastifyInstance, ctx: AppContext, waitMs: number)
   }
   app.addHook('onClose', async () => {
     try {
+      await ctx.routes.close();
       await saveWorld(ctx);
     } catch (err) {
       app.log.error({ err }, 'The last save failed. What it had will happen again.');

@@ -6,9 +6,10 @@ import type { UnitCounts } from './combat';
 import { firstContact, interceptLeg } from './encounters';
 import {
   distanceBetween,
+  legThrough,
   positionAt,
   standingAt,
-  travelTime,
+  wayAhead,
   type MapPoint,
   type MovementLeg,
 } from './movement';
@@ -158,7 +159,15 @@ const siteOf = (b: BuildingState): AuraSite => ({
   y: Math.floor(b.position.y),
 });
 
-/** The way of a convoy of a player. Armies that go along can only slow it down. */
+/** The way over land from one place to another (spec 12.8). */
+export const routeFor = (ctx: SimulationContext, from: MapPoint, to: MapPoint): MapPoint[] =>
+  ctx.route?.(from, to).points ?? [from, to];
+
+/**
+ * The journey of a convoy of a player to a destination: by the way over land that
+ * is given, which ends short of it if there is no way. Armies that go along can
+ * only slow it down.
+ */
 export function convoyLeg(
   ctx: SimulationContext,
   state: MilitaryState,
@@ -167,6 +176,7 @@ export function convoyLeg(
   destination: MapPoint,
   at: number,
   escorts: readonly ArmyState[] = [],
+  way: readonly MapPoint[] = routeFor(ctx, start, destination),
 ): MovementLeg {
   const own = [...state.buildings.values()].filter((b) => b.ownerId === ownerId).map(siteOf);
   const { convoySpeedPercent } = effectsOf(ctx, state, ownerId, at);
@@ -174,13 +184,28 @@ export function convoyLeg(
     convoySpeed(ctx.registry, own, [start, destination], convoySpeedPercent, at),
     ...escorts.map((army) => speedOf(ctx, state, army, at)),
   );
-  return {
-    start,
-    destination,
-    departureAt: at,
-    arrivalAt: at + travelTime(distanceBetween(start, destination), speed),
-  };
+  return legThrough(way.length > 1 ? way : [way[0]!, way[0]!], at, speed);
 }
+
+/** Where a convoy is going: its store, or where it was headed if that is gone. */
+const goalOf = (state: MilitaryState, convoy: ConvoyState): MapPoint =>
+  state.buildings.get(convoy.destinationId)?.position ?? convoy.leg.destination;
+
+/** Whether its way ends short of where it is going, because there is no way there. */
+export const isStranded = (leg: MovementLeg, goal: MapPoint): boolean =>
+  distanceBetween(leg.destination, goal) > THERE;
+
+/** When something happens to a convoy by itself: it arrives, or looks for a way again. */
+export const convoyDueAt = (
+  ctx: Pick<SimulationContext, 'registry'>,
+  state: Pick<MilitaryState, 'buildings'>,
+  { leg, destinationId }: ConvoyState,
+): number => {
+  const store = state.buildings.get(destinationId);
+  return store && isStranded(leg, store.position)
+    ? leg.arrivalAt + ctx.registry.config.convoy.rerouteMinutes * MINUTE_MS
+    : leg.arrivalAt;
+};
 
 /** Whether an army is with the convoy that it protects: then they have the same way. */
 export const goesAlong = (army: ArmyState, { id, leg }: ConvoyState): boolean =>
@@ -198,12 +223,14 @@ function setCourse(
   ctx: SimulationContext,
   state: MilitaryState,
   convoy: ConvoyState,
-  destination: MapPoint,
   escorts: readonly ArmyState[],
   at: number,
+  /** The way ahead, if it stays on the one it has. Otherwise a way is looked for. */
+  way?: readonly MapPoint[],
 ): void {
   const position = positionAt(convoy.leg, at);
-  convoy.leg = convoyLeg(ctx, state, convoy.ownerId, position, destination, at, escorts);
+  const goal = goalOf(state, convoy);
+  convoy.leg = convoyLeg(ctx, state, convoy.ownerId, position, goal, at, escorts, way);
   state.changedConvoys.add(convoy.id);
   for (const army of state.armies.values()) {
     if (escorts.includes(army)) army.leg = { ...convoy.leg };
@@ -222,7 +249,15 @@ export const setPace = (
   state: MilitaryState,
   convoy: ConvoyState,
   at: number,
-): void => setCourse(ctx, state, convoy, convoy.leg.destination, escortsOf(state, convoy), at);
+): void => keepCourse(ctx, state, convoy, escortsOf(state, convoy), at);
+
+const keepCourse = (
+  ctx: SimulationContext,
+  state: MilitaryState,
+  convoy: ConvoyState,
+  escorts: readonly ArmyState[],
+  at: number,
+): void => setCourse(ctx, state, convoy, escorts, at, wayAhead(convoy.leg, at));
 
 /** Sends an army to a convoy of its owner, to stay with it until it arrives. */
 export function escortConvoy(
@@ -248,7 +283,7 @@ function closeUp(
   at: number,
 ): void {
   if (isBeside(ctx, army, convoy, at)) {
-    setCourse(ctx, state, convoy, convoy.leg.destination, [...escortsOf(state, convoy), army], at);
+    keepCourse(ctx, state, convoy, [...escortsOf(state, convoy), army], at);
     return;
   }
   army.leg = followLeg(ctx, state, army, convoy, at);
@@ -359,7 +394,10 @@ export function considerConvoys(
       );
       continue;
     }
-    consider(convoy.leg.arrivalAt, RANK.deliver, convoy.id, (at, log) => {
+    const stranded = isStranded(convoy.leg, store.position);
+    consider(convoyDueAt(ctx, state, convoy), RANK.deliver, convoy.id, (at, log) => {
+      // It has come as far as it can, and looks again whether there is a way now.
+      if (stranded) return setCourse(ctx, state, convoy, escortsOf(state, convoy), at);
       removeConvoy(state, convoy.id);
       log.push({ type: 'convoy_arrived', at, convoyId: convoy.id, buildingId: store.id });
     });
@@ -450,7 +488,7 @@ function redirect(
     return;
   }
   convoy.destinationId = store.id;
-  setCourse(ctx, state, convoy, store.position, escortsOf(state, convoy), at);
+  setCourse(ctx, state, convoy, escortsOf(state, convoy), at);
   log.push({ type: 'convoy_redirected', at, convoyId: convoy.id, buildingId: store.id });
 }
 
