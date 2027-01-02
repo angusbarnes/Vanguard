@@ -47,7 +47,7 @@ export function Production({ building }: { building: OwnedBuilding }) {
   return (
     <Group
       title={recruits ? 'Recruit' : 'Make'}
-      hint="Materials come from your inventory and from warehouses around it that supply, or from the store that it draws from. Finished goods wait here until they are collected."
+      hint="Materials come from your inventory and from warehouses around it that supply, or from the store that it draws from. Finished goods wait here until a store or you collect them."
     >
       {job && (
         <Timed

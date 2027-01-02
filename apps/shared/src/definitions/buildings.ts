@@ -9,7 +9,7 @@ export const BUILDING_DEFINITIONS = [
     id: 'capital',
     name: 'Capital',
     description:
-      'Anchors a region: collects from your nearby buildings every game hour while you are online and for 12 hours after, keeps rivals from building close by, strengthens your armies there, and supplies a little wood and iron. Can house guards.',
+      'Anchors a region: gives access to your main inventory, keeps rivals from building close by, strengthens your armies there, and supplies a little wood and iron. Can house guards.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: {
       cost: { wood: 300, iron: 150, copper: 50, gold: 25 },
@@ -18,7 +18,7 @@ export const BUILDING_DEFINITIONS = [
       freeAfterLoss: true,
     },
     production: null,
-    effects: { collectionRadius: 6, protectionRadius: 6, defenceBonusPercent: 20 },
+    effects: { inventoryRadius: 6, protectionRadius: 6, defenceBonusPercent: 20 },
     incomePerDay: { wood: 10, iron: 10 },
     garrison: { defensiveRadius: null },
     fortified: true,

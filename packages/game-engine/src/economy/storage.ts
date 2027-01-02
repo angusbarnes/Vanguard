@@ -167,11 +167,11 @@ export function distribute(goods: Amounts, destinations: readonly Destination[])
   return { parts, left };
 }
 
-/** How far a type of building collects for the main inventory; null if it is no capital. */
+/** How far from this type of building the main inventory can be reached; null if it is no capital. */
 export const capitalRadius = (registry: DefinitionRegistry, buildingType: string): number | null =>
-  registry.buildings.get(buildingType)?.effects?.collectionRadius || null;
+  registry.buildings.get(buildingType)?.effects?.inventoryRadius || null;
 
-/** Whether the main inventory can be reached from a place through this capital (spec 8.3). */
+/** Whether the main inventory can be reached from a place through this capital (spec 8.9). */
 export function capitalReaches(
   registry: DefinitionRegistry,
   capital: StoreSite,

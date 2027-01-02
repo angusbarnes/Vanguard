@@ -11,6 +11,7 @@ import { readWorld } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_WORLD_KEY,
   importGameWorld,
   mineAt,
@@ -58,10 +59,13 @@ function recorded(log: string[]): TimerHandlers {
 
 it('does everything once, however many work at it', async () => {
   await alice.mustBuild(capitalAt(5, 3));
+  const hut = await collectorAt(t, alice, 2, 2);
   await alice.mustBuild(mineAt(2, 0));
   t.clock.advanceHours(10);
   await Promise.all([runWorker(t, worldId), runWorker(t, worldId), runWorker(t, worldId)]);
-  expect((await alice.balances()).iron).toBe(180 + 80 + 4);
+  expect((await alice.balances()).iron).toBe(180 + 4);
+  const stored = (await alice.buildings()).buildings.find((b) => b.id === hut)?.contents;
+  expect(stored).toEqual({ iron: 80 });
   expect(await runWorker(t, worldId)).toBe(0);
   expect(await nextDue()).toBeNull();
 });

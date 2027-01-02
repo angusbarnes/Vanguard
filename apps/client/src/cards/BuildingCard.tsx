@@ -1,11 +1,4 @@
-import {
-  amountMeeting,
-  cropsOf,
-  isWithinRadius,
-  recipesFor,
-  repairCost,
-  yieldsGoods,
-} from '@vanguard/game-engine';
+import { amountMeeting, cropsOf, recipesFor, repairCost } from '@vanguard/game-engine';
 import {
   MAX_BUILDING_NAME_LENGTH,
   type OwnedBuilding,
@@ -235,14 +228,6 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
   const { goods, units } = contentsNow(building, now);
   const collects = active && !isWarehouse(building);
   const n = totalOf(units);
-  const radius = definition?.effects?.collectionRadius ?? 0;
-  const inRange = game.ownBuildings.filter(
-    (b) =>
-      b.status === 'active' &&
-      !isWarehouse(b) &&
-      isWithinRadius(b, building, radius) &&
-      totalOf(contentsNow(b, now).goods) > 0,
-  ).length;
   return (
     <>
       {repairs && (
@@ -266,18 +251,9 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
           icon="collect"
           label="Collect"
           tone="primary"
+          title="Bring the goods to your main inventory"
           disabled={busy}
           onClick={() => act(() => game.collect(building.id))}
-        />
-      )}
-      {active && definition?.effects && (
-        <Action
-          icon="collect"
-          label="Collect"
-          tone="primary"
-          title={`From all ${inRange} buildings in range that have something`}
-          disabled={busy || inRange === 0}
-          onClick={() => act(() => game.collectAll(building.id))}
         />
       )}
       {active && n > 0 && (
@@ -554,7 +530,7 @@ function Warehouse({ building }: { building: OwnedBuilding }) {
       {storage.collects && (
         <Switch
           label="Collects"
-          detail={`From buildings within ${storage.radius} tiles`}
+          detail={`From buildings within ${storage.radius} tiles every game hour, until ${definitions.config.offlineCollectionHours} real hours after you leave`}
           checked={building.autoCollect}
           disabled={busy}
           onChange={(autoCollect) => set({ autoCollect })}
@@ -643,11 +619,7 @@ function Exhibition({ building }: { building: OwnedBuilding }) {
 function Capital({ capital }: { capital: OwnedBuilding }) {
   const { game } = usePlay();
   const definition = buildingDefinition(capital.buildingType);
-  const { collectionRadius = 0, defenceBonusPercent } = definition?.effects ?? {};
-  const served = game.ownBuildings.filter((b) => {
-    const other = buildingDefinition(b.buildingType);
-    return other && yieldsGoods(definitions, other) && isWithinRadius(b, capital, collectionRadius);
-  }).length;
+  const { inventoryRadius = 0, defenceBonusPercent } = definition?.effects ?? {};
   const { people, room, foodPerHour } = populationSummary(game.ownBuildings);
   const lost = Object.keys(definition?.incomePerDay ?? {})
     .filter((id) => id !== COINS && isFull(game.stores, id))
@@ -655,13 +627,9 @@ function Capital({ capital }: { capital: OwnedBuilding }) {
   return (
     <Group
       title="Region"
-      hint={`Collects from your buildings within ${collectionRadius} tiles every game hour while you are online, and for ${definitions.config.offlineCollectionHours} real hours after. Other players cannot build there, and your armies there take less damage, as if they were ${defenceBonusPercent}% stronger.`}
+      hint={`You can move goods by hand between your main inventory and stores within ${inventoryRadius} tiles. Other players cannot build there, and your armies there take less damage, as if they were ${defenceBonusPercent}% stronger.`}
     >
       <ul className="facts">
-        <li>
-          <span>Buildings that it collects from</span>
-          <span className="number">{served}</span>
-        </li>
         {definition?.incomePerDay && (
           <li>
             <span>Income each day</span>

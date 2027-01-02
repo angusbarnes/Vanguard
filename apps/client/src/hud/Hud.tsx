@@ -128,7 +128,7 @@ function CollectAll() {
       type="button"
       className="hud-chip collect"
       disabled={busy}
-      title={`Collect ${waiting.toLocaleString()} goods from all your buildings`}
+      title={`Send ${waiting.toLocaleString()} goods from all your buildings to their stores, or else to your main inventory`}
       onClick={() => act(() => game.collectAll())}
     >
       <Icon name="collect" size={18} />

@@ -1,4 +1,5 @@
-import { worlds } from '@vanguard/db';
+import { eq } from 'drizzle-orm';
+import { buildings, worlds } from '@vanguard/db';
 import type { LightMyRequestResponse } from 'fastify';
 import type { WorldMap } from '@vanguard/game-engine';
 import type {
@@ -117,6 +118,28 @@ export const runWorker = (t: TestApp, worldId: string) =>
  */
 export const stopCollections = (t: TestApp) =>
   t.edit((db) => db.update(worlds).set({ nextCollectionAt: new Date('2100-01-01') }));
+
+/** A finished storage hut that collects from the buildings around it. Returns its id. */
+export async function collectorAt(
+  t: TestApp,
+  player: TestPlayer,
+  x: number,
+  y: number,
+): Promise<string> {
+  const { building } = await player.mustBuild({ buildingType: 'storage_hut', x, y });
+  await t.edit((db) =>
+    db
+      .update(buildings)
+      .set({
+        status: 'active',
+        constructionCompletesAt: t.clock.now(),
+        lastProductionAt: t.clock.now(),
+        autoCollect: true,
+      })
+      .where(eq(buildings.id, building.id)),
+  );
+  return building.id;
+}
 
 export const mineAt = (x: number, y: number, resourceId = 'iron'): ConstructBuildingRequest => ({
   buildingType: 'mine',

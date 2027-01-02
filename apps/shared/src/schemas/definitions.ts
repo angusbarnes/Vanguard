@@ -182,8 +182,8 @@ export const buildingDefinitionSchema = z.object({
   /** Area effects while the building is active, in tiles from its centre. */
   effects: z
     .object({
-      /** The owner's buildings within this distance are collected automatically. */
-      collectionRadius: z.number().positive(),
+      /** Goods can be moved by hand between the main inventory and stores within this distance. */
+      inventoryRadius: z.number().positive(),
       /** Other players cannot build within this distance. */
       protectionRadius: z.number().positive(),
       /** The owner's armies within the protection radius take this much less: damage / (1 + n/100). */
@@ -463,7 +463,7 @@ export const gameConfigSchema = z.object({
   /** How much of each item fits into the main inventory. */
   mainInventoryLimit: z.number().int().positive(),
   autoCollectionIntervalMinutes: z.number().int().positive(),
-  /** Automatic collection goes on for this many real hours after a player has left. */
+  /** Goods go on moving to stores by themselves for this many real hours after a player has left. */
   offlineCollectionHours: z.number().nonnegative(),
   /** Units can be moved from where they were made to a garrison this many tiles away. */
   unitTransferRange: z.number().positive(),

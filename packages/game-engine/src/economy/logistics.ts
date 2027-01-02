@@ -7,6 +7,7 @@ import {
   isKeep,
   isRecycler,
   isWarehouse,
+  warehousesAround,
   type Room,
   type StoreSite,
 } from './storage';
@@ -47,6 +48,27 @@ export function linkRefusal(
   return isWithinRadius(at(store), at(building), registry.config.storeLinkRange)
     ? null
     : 'STORE_TOO_FAR';
+}
+
+/**
+ * Where the goods of a building go by themselves (spec 8.3): to the store that
+ * its owner chose, and no other, or else to the warehouses around it that
+ * collect, the nearest first. If there is none, they stay where they are.
+ */
+export function deliveryStores<T extends StoreSite & { autoCollect: boolean }>(
+  registry: DefinitionRegistry,
+  building: Pick<StoreSite, 'tileX' | 'tileY'> & { deliverToId: string | null },
+  /** Those of the same owner that are finished and not damaged. */
+  stores: readonly T[],
+): T[] {
+  return building.deliverToId !== null
+    ? stores.filter((s) => s.id === building.deliverToId)
+    : warehousesAround(
+        registry,
+        'collects',
+        stores.filter((s) => s.autoCollect),
+        building,
+      );
 }
 
 /** Whether convoys on a schedule can leave from a type of building, or arrive there. */

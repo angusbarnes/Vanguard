@@ -145,20 +145,20 @@ export const collectRequestSchema = z.object({
   assets: assetAmountsSchema.optional(),
 });
 
-export const collectAllRequestSchema = z.object({
-  /** Only collect from buildings within this capital's collection radius. */
-  capitalId: z.string().uuid().optional(),
-});
-
 export const constructBuildingResponseSchema = z.object({
   building: ownedBuildingSchema,
   balances: assetBalancesSchema,
 });
 
 export const collectResponseSchema = z.object({
+  /** What came to the main inventory. */
   collected: assetBalancesSchema,
-  /** What stayed in the buildings because there is no room for it. */
+  /** What went to the stores that the buildings deliver to, or that collect from them. */
+  delivered: assetBalancesSchema,
+  /** What stayed in the buildings because the main inventory has no room for it. */
   leftBehind: assetBalancesSchema,
+  /** What stayed in the buildings because their stores have no room for it. */
+  undelivered: assetBalancesSchema,
   balances: assetBalancesSchema,
 });
 
@@ -248,5 +248,4 @@ export type BuildingInventoryResponse = z.infer<typeof buildingInventoryResponse
 export type ConstructBuildingRequest = z.infer<typeof constructBuildingRequestSchema>;
 export type ConstructBuildingResponse = z.infer<typeof constructBuildingResponseSchema>;
 export type CollectRequest = z.infer<typeof collectRequestSchema>;
-export type CollectAllRequest = z.infer<typeof collectAllRequestSchema>;
 export type CollectResponse = z.infer<typeof collectResponseSchema>;

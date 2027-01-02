@@ -46,7 +46,7 @@ export function ShipTab() {
     return (
       <Empty icon="stores">
         You have one store, so there is nowhere to send goods. A warehouse keeps goods away from
-        your capital, collects from the buildings around it and supplies them.
+        your capital, and can collect from the buildings around it and supply them.
         {refusal && ` ${refusal}.`}
         {warehouse && !refusal && (
           <button type="button" className="btn primary" onClick={() => startPlacing(warehouse.id)}>

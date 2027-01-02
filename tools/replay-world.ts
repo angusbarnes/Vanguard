@@ -170,7 +170,7 @@ async function giveOrder(): Promise<unknown> {
   switch (kind) {
     case 0:
     case 1:
-      return m.collection.collectFromAllBuildings(ctx, world, me, {});
+      return m.collection.collectFromAllBuildings(ctx, world, me);
     case 2:
       return m.collection.collectFromBuilding(ctx, world, me, pick(mine)!.id);
     case 3:

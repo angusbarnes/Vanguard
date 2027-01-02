@@ -9,6 +9,7 @@ import { readWorld, runRoutine, saveWorld } from '../../apps/server/src/world/qu
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_WORLD_KEY,
   importGameWorld,
   mineAt,
@@ -22,6 +23,7 @@ let t: TestApp;
 let worldId: string;
 let alice: TestPlayer;
 let mine: string;
+let hut: string;
 
 beforeAll(async () => {
   t = await createTestApp({ WORLD_KEY: GAME_WORLD_KEY, SAVE_INTERVAL_MS: '60000' });
@@ -34,13 +36,16 @@ beforeEach(async () => {
   worldId = await importGameWorld(t);
   alice = await addPlayer(t, 'Alice');
   await alice.mustBuild(capitalAt(5, 3));
+  hut = await collectorAt(t, alice, 2, 2);
   mine = (await alice.mustBuild(mineAt(2, 0))).building.id;
   t.clock.advanceHours(3);
   await work(); // Building it was an event, so that has been saved.
 });
 
 const work = () => processDueTimers(t.ctx, worldId);
-const ironNow = async () => (await alice.balances()).iron ?? 0;
+/** What the mine has brought to the hut. */
+const ironNow = async () =>
+  (await alice.buildings()).buildings.find((b) => b.id === hut)?.contents.iron ?? 0;
 /** What the database says about the last collection. */
 const stored = async () => {
   const [row] = await t.ctx.db.select().from(buildings).where(eq(buildings.id, mine));
@@ -92,6 +97,7 @@ describe('a collection', () => {
     t.clock.advanceHours(2);
     await work();
     const iron = await ironNow();
+    expect(iron).toBeGreaterThan(0);
     await alice.request('POST', `/api/buildings/${mine}/repair`);
     expect(t.ctx.memory.hasUnsaved).toBe(true);
     await saveWorld(t.ctx);

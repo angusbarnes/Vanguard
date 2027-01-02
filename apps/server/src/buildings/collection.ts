@@ -1,25 +1,17 @@
 import { buildings, type Transaction, type WorldRow } from '@vanguard/db';
 import {
   assetName,
-  capitalRadius,
-  capitalReaches,
   collectableGoods,
   collectionRefusal,
+  deliveryStores,
   distribute,
   isCollectedFor,
   isWarehouse,
   transferEntries,
-  warehousesAround,
   yieldsGoods,
-  type Destination,
   type JournalEntry,
 } from '@vanguard/game-engine';
-import type {
-  AssetAmounts,
-  AssetBalances,
-  CollectAllRequest,
-  CollectResponse,
-} from '@vanguard/shared';
+import type { AssetAmounts, AssetBalances, CollectResponse } from '@vanguard/shared';
 import { changeRow } from '../world/memory';
 import { AppError } from '../api/errors';
 import {
@@ -62,30 +54,48 @@ interface CollectInput {
   /** Specific amounts to take; everything if omitted. */
   amounts?: AssetAmounts | undefined;
   /**
-   * Where the goods of a building go: as much as fits into the first, the rest
-   * into the next, and what is left stays. Without it, to the main inventory, which
-   * has a limit for each item (spec 8.13).
+   * Stores of the player that are at work. The goods of a building go to those
+   * that it delivers to (`deliveryStores`): as much as fits into the first, the
+   * rest into the next, and what is left stays. Without any, they go to the main
+   * inventory if a player asked for it, and otherwise stay.
    */
-  destinationsOf?: (building: BuildingRecord, main: Destination) => readonly Destination[];
+  stores: readonly BuildingRecord[];
   automatic: boolean;
   /** Game time, ms. */
   now: number;
 }
 
 /**
- * Brings production up to date and moves all goods to the player, as one
+ * Brings production up to date and moves all goods to where they belong, as one
  * ledger transaction. Writes nothing if there is nothing to collect.
  */
-async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
+async function collect(
+  ctx: GameContext,
+  tx: Transaction,
+  input: CollectInput,
+): Promise<CollectResponse> {
   const { now, playerAccountId } = input;
   const settled = await settleBuildings(ctx, tx, input.buildings, now);
   const states = await loadBuildingStates(ctx, tx, input.worldId, settled);
   const productionAccountId = await getSystemAccountId(tx, input.worldId, 'production');
 
   const main = await loadMainRoom(ctx.definitions, tx, input);
-  const leftBehind: AssetBalances = {};
+  const targets = new Map(
+    settled.map((b) => [b.id, deliveryStores(ctx.definitions, b, input.stores)]),
+  );
+  const used = [...new Set([...targets.values()].flat())];
+  const rooms = await loadStoreRooms(ctx.definitions, tx, used);
+  const places = new Map(
+    used.map((s) => [s.id, { accountId: s.inventoryAccountId, room: rooms.get(s.id)! }]),
+  );
   const entries: JournalEntry[] = [];
   const collected: AssetBalances = {};
+  const delivered: AssetBalances = {};
+  const leftBehind: AssetBalances = {};
+  const undelivered: AssetBalances = {};
+  const add = (total: AssetBalances, goods: AssetAmounts) => {
+    for (const [id, n] of Object.entries(goods)) total[id] = (total[id] ?? 0) + n;
+  };
   const sources: BuildingRecord[] = [];
   const producedUntil: { id: string; at: Date }[] = [];
   for (const building of settled) {
@@ -102,15 +112,17 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
     const available = collectableGoods(ctx.definitions, state.inventory, production?.made ?? {});
     if (input.amounts) requireCollectable(ctx, input.amounts, available);
 
+    const stores = targets.get(building.id) ?? [];
+    const toStores = stores.length > 0 || input.automatic;
     const { parts, left } = distribute(
       input.amounts ?? available,
-      input.destinationsOf?.(building, main) ?? [main],
+      toStores ? stores.map((s) => places.get(s.id)!) : [main],
     );
     for (const { to, goods } of parts) {
       entries.push(...transferEntries(accountId, to, goods));
-      for (const [id, n] of Object.entries(goods)) collected[id] = (collected[id] ?? 0) + n;
+      add(toStores ? delivered : collected, goods);
     }
-    for (const [id, n] of Object.entries(left)) leftBehind[id] = (leftBehind[id] ?? 0) + n;
+    add(toStores ? undelivered : leftBehind, left);
     if (parts.length > 0) sources.push(building);
   }
 
@@ -134,7 +146,7 @@ async function collect(ctx: GameContext, tx: Transaction, input: CollectInput) {
   if (entries.length > 0) {
     await publishToPlayer(tx, input.playerId, 'player.assets.changed', { balances });
   }
-  return { collected, leftBehind, balances };
+  return { collected, delivered, leftBehind, undelivered, balances };
 }
 
 /** Refuses amounts that the building does not hold, and units. */
@@ -148,7 +160,7 @@ function requireCollectable(ctx: GameContext, wanted: AssetAmounts, available: A
   throw new AppError(409, refusal.code, `This building only holds ${refusal.held} ${name}.`);
 }
 
-/** Collects from one building (spec 8.4). */
+/** Collects from one building to the main inventory, wherever it delivers to (spec 8.4). */
 export async function collectFromBuilding(
   ctx: GameContext,
   world: WorldRow,
@@ -172,35 +184,31 @@ export async function collectFromBuilding(
       playerAccountId,
       buildings: [building],
       amounts,
+      stores: [],
       automatic: false,
       now,
     });
   });
 }
 
-/** Collects from all the player's buildings, or only those in range of one of their capitals. */
+/**
+ * Does for all of a player's buildings at once what the hourly collection does,
+ * and brings the goods of those without a store to the main inventory (spec 8.4).
+ */
 export async function collectFromAllBuildings(
   ctx: GameContext,
   world: WorldRow,
   playerId: string,
-  request: CollectAllRequest,
 ): Promise<CollectResponse> {
   const playerAccountId = await ensurePlayerAccount(ctx, world, playerId);
   return runInWorld(ctx, world.id, async (tx, now) => {
     const owned = await loadBuildings(tx, { worldId: world.id, ownerPlayerId: playerId });
-    let sources = owned.filter((b) => isCollectable(ctx, b, now));
-    if (request.capitalId) {
-      const capital = owned.find((b) => b.id === request.capitalId);
-      if (!capital || !isCapital(ctx, capital, now)) {
-        throw new AppError(404, 'CAPITAL_NOT_FOUND', 'You have no such active capital.');
-      }
-      sources = sources.filter((b) => isServedBy(ctx, b, [capital], now));
-    }
     return collect(ctx, tx, {
       worldId: world.id,
       playerId,
       playerAccountId,
-      buildings: sources,
+      buildings: owned.filter((b) => isCollectable(ctx, b, now)),
+      stores: storesAtWork(ctx, owned, now),
       automatic: false,
       now,
     });
@@ -231,13 +239,12 @@ export const runOfflineCollection = (ctx: GameContext, tx: Transaction, event: D
   collectAutomatically(ctx, tx, event, event.entityId);
 
 /**
- * Automatic collection (spec 8.3): every building close to a warehouse of its
- * owner that collects, or within the collection radius of one of their active
- * capitals, is collected, unless the owner has been away for too long. The
- * nearest warehouse with room comes first. A building that delivers to a store
- * (spec 8.14) is collected for that one alone, wherever it is: what does not fit, or
- * comes while the store is damaged, waits in the building. Capitals pay their income (spec 8.6)
- * in any case. Writes at most two ledger transactions per player.
+ * Automatic collection (spec 8.3): the goods of every building go to the store
+ * that it delivers to (spec 8.14), or else to the warehouses of its owner around it
+ * that collect (spec 8.9), unless the owner has been away for too long. What does
+ * not fit waits in the building, and a building without such a store is left alone.
+ * Capitals pay their income (spec 8.6) in any case. Writes at most two ledger
+ * transactions per player.
  */
 async function collectAutomatically(
   ctx: GameContext,
@@ -253,62 +260,25 @@ async function collectAutomatically(
   const absences = await loadAbsences(tx, event.worldId);
   // Time away is counted on the real clock (spec 5.6).
   const realNow = event.dueRealTime ?? (await getRealTimeAt(tx, event.worldId, now));
-  const collectors = all.filter(
-    (b) => b.autoCollect && isAtWork(b) && statusAt(b, now) === 'active',
-  );
-  const warehousesFor = (b: BuildingRecord) =>
-    warehousesAround(
-      ctx.definitions,
-      'collects',
-      collectors.filter((w) => w.ownerPlayerId === b.ownerPlayerId),
-      b,
-    );
-  const linked = new Map(all.map((b) => [b.id, b]));
-  const delivers = (b: BuildingRecord) => {
-    const store = linked.get(b.deliverToId ?? '');
-    return store && isAtWork(store) && store.ownerPlayerId === b.ownerPlayerId ? [store] : [];
-  };
-  const isServed = (b: BuildingRecord) =>
-    isCollectable(ctx, b, now) &&
-    isCollectedFor(ctx.definitions, absences.get(b.ownerPlayerId) ?? null, realNow) &&
-    (b.deliverToId !== null
-      ? delivers(b).length > 0
-      : warehousesFor(b).length > 0 || isServedBy(ctx, b, all, now));
-  const relevant = all.filter((b) => isServed(b) || paysIncome(ctx, b));
-  if (relevant.length === 0) return;
-
-  const locked = await loadBuildings(tx, { ids: relevant.map((b) => b.id) });
-  const byOwner = Map.groupBy(locked, (b) => b.ownerPlayerId);
+  const byOwner = Map.groupBy(all, (b) => b.ownerPlayerId);
   for (const playerId of [...byOwner.keys()].sort()) {
+    const owned = byOwner.get(playerId) ?? [];
+    const stores = storesAtWork(ctx, owned, now);
+    const served = isCollectedFor(ctx.definitions, absences.get(playerId) ?? null, realNow)
+      ? owned.filter(
+          (b) =>
+            isCollectable(ctx, b, now) && deliveryStores(ctx.definitions, b, stores).length > 0,
+        )
+      : [];
+    const earning = owned.filter((b) => paysIncome(ctx, b));
+    if (served.length + earning.length === 0) continue;
     const playerAccountId = await findPlayerAccountId(tx, event.worldId, playerId);
     if (!playerAccountId) throw new Error(`Player ${playerId} owns buildings but has no account`);
-    const owned = byOwner.get(playerId) ?? [];
     const target = { worldId: event.worldId, playerId, playerAccountId, now };
-    // Check again after waiting for the locks: a building may have changed hands.
-    const served = owned.filter(isServed);
     if (served.length > 0) {
-      const own = [
-        ...new Set([
-          ...collectors.filter((w) => w.ownerPlayerId === playerId),
-          ...served.flatMap(delivers),
-        ]),
-      ];
-      const rooms = await loadStoreRooms(ctx.definitions, tx, own);
-      const stores = new Map<string, Destination>(
-        own.map((w) => [w.id, { accountId: w.inventoryAccountId, room: rooms.get(w.id)! }]),
-      );
-      const into = (list: readonly BuildingRecord[]) => list.flatMap((w) => stores.get(w.id) ?? []);
-      await collect(ctx, tx, {
-        ...target,
-        buildings: served,
-        destinationsOf: (b, main) =>
-          b.deliverToId !== null
-            ? into(delivers(b))
-            : [...into(warehousesFor(b)), ...(isServedBy(ctx, b, all, now) ? [main] : [])],
-        automatic: true,
-      });
+      await collect(ctx, tx, { ...target, buildings: served, stores, automatic: true });
     }
-    await payIncome(ctx, tx, { ...target, buildings: owned.filter((b) => paysIncome(ctx, b)) });
+    await payIncome(ctx, tx, { ...target, buildings: earning });
   }
 }
 
@@ -318,20 +288,9 @@ const isCollectable = (ctx: GameContext, b: BuildingRecord, now: number) => {
   return statusAt(b, now) === 'active' && !!definition && yieldsGoods(ctx.definitions, definition);
 };
 
-/** Whether a building is an active capital. */
-const isCapital = (ctx: GameContext, b: BuildingRecord, now: number) =>
-  statusAt(b, now) === 'active' && capitalRadius(ctx.definitions, b.buildingType) !== null;
-
-/** Whether one of `candidates` is an active capital of the same owner with the building in range. */
-const isServedBy = (
-  ctx: GameContext,
-  b: BuildingRecord,
-  candidates: readonly BuildingRecord[],
-  now: number,
-) =>
-  candidates.some(
-    (c) =>
-      c.ownerPlayerId === b.ownerPlayerId &&
-      statusAt(c, now) === 'active' &&
-      capitalReaches(ctx.definitions, c, b),
+/** The stores that take goods now: finished and not damaged. */
+const storesAtWork = (ctx: GameContext, owned: readonly BuildingRecord[], now: number) =>
+  owned.filter(
+    (b) =>
+      isWarehouse(ctx.definitions, b.buildingType) && statusAt(b, now) === 'active' && isAtWork(b),
   );

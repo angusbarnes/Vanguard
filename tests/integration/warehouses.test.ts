@@ -154,9 +154,9 @@ describe('storing', () => {
 });
 
 describe('collecting', () => {
-  it('comes before the capital, up to what fits', async () => {
+  it('takes what fits, and leaves the rest in the building', async () => {
     const id = await store(8, 3);
-    const farm = await place('farm', 7, 3); // In reach of both.
+    const farm = await place('farm', 7, 3); // In reach of the capital as well.
     const held = (await alice.balances()).potatoes ?? 0;
     await post(id, 'logistics', { autoCollect: true });
     await pass(1);
@@ -167,8 +167,8 @@ describe('collecting', () => {
     await fill(id, { iron: 100_000 - potatoes! - 5 });
     await pass(1);
     expect((await contents(id)).potatoes).toBe(25);
-    expect((await alice.balances()).potatoes).toBe(held + 15);
-    expect((await contents(farm)).potatoes ?? 0).toBe(0);
+    expect((await alice.balances()).potatoes ?? 0).toBe(held);
+    expect((await contents(farm)).potatoes).toBe(15);
   });
 
   it('works far from any capital, but only within five tiles and when wanted', async () => {

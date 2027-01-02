@@ -8,6 +8,7 @@ import { setPresence } from '../../apps/server/src/realtime/presence';
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_WORLD_KEY,
   importGameWorld,
   mineAt,
@@ -76,6 +77,7 @@ it('counts time away in real hours, and gets the same result however late', asyn
   const limit = t.ctx.definitions.config.offlineCollectionHours;
   await setClock({ speedMultiplier: 10 });
   await alice.mustBuild(capitalAt(5, 3));
+  await collectorAt(t, alice, 2, 2);
   await alice.mustBuild(mineAt(2, 0));
   await pass(1);
   await setPresence(t.ctx, worldId, alice.id, false);

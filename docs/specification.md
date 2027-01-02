@@ -816,7 +816,7 @@ Primary functions:
 
 - Establishes a local protection radius.
 - Provides a defensive military bonus.
-- Enables automatic resource collection.
+- Gives access to the main inventory: goods move by hand between it and stores nearby (8.9).
 - Establishes a protected construction zone.
 - Can be traded as a unique building asset.
 - Can be destroyed through military action.
@@ -830,13 +830,13 @@ The capital should have configurable:
 ```text
 protection_radius
 defence_bonus
-automatic_collection_radius
+inventory_radius
 health
 construction_cost
 construction_time
 ```
 
-For the MVP, use the same radius for defensive protection and automatic collection unless testing identifies a reason to separate them.
+For the MVP, use the same radius for defensive protection and access to the main inventory unless testing identifies a reason to separate them.
 
 Example starting configuration:
 
@@ -894,7 +894,7 @@ Definitions live in `apps/shared/src/definitions/buildings.ts` and are validated
 | Oil Rig | water | 100 iron | 3 h 40 min | 50 crude oil | 100 |
 | Lumbermill | forest, grassland, hills, desert | 40 wood, 10 iron | 1 h | 12 wood | 100 |
 
-A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (collection and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
+A definition consists of `placement` (terrain, deposit rule), `construction` (cost, duration, `freeFirst`; see below), `production` (base rate per resource, storage hours), `effects` (`inventoryRadius`, within which goods move by hand, and protection radius) and `health`. Adding a building that fits these fields needs no code, apart from a sprite frame.
 
 **Any goods can be a price (2027-01-01, owner's request).** The `cost` of a building and of a research project is any mixture of resources and items, coins included, such as `{ wood: 200, engines: 5, coins: 100 }`. Goods are paid like everything else, from the main inventory and then the warehouses (8.8), and coins from the account that the player chose (9.8). Repairs cost their share of it (16.5). Units cannot be a price: they live in garrisons and armies, never in the inventory that prices are paid from. The registry refuses such a definition at start-up.
 
@@ -902,7 +902,7 @@ A definition consists of `placement` (terrain, deposit rule), `construction` (co
 
 **A lost capital is replaced (Milestone 7).** A player whose last capital was destroyed founds the next one free as well (`freeAfterLoss`). Without a capital there is no income (8.6), so there would be no way back, and the MVP has no player elimination (2.2). Each capital lost earns at most one, and only while the player has no other. It is judged by destroyed buildings, so a capital that is sold (Milestone 8) does not count.
 
-**Capitals in Milestone 3** protect land and collect resources (8.3). The defence bonus and sieges came with Milestone 7 (16).
+**Capitals in Milestone 3** protected land and collected resources. Since 2027-01-02 stores collect instead (8.3). The defence bonus and sieges came with Milestone 7 (16).
 
 ### Definitions implemented in Milestone 4
 
@@ -1186,39 +1186,38 @@ Capacity is configurable per building and asset type.
 
 ## 8.3 Automatic collection
 
-A building is automatically collected when:
+Goods move by themselves only from a building to a **store that is known for it** (owner's decision, 2027-01-02). That is:
 
-- It belongs to the player.
-- It is within the collection radius of at least one active capital belonging to that player.
+1. the store that its owner chose for it, and no other (8.14), or else
+2. the warehouses of its owner that collect and have it within their radius, the nearest first (8.9).
 
-Automatic collection moves assets from the building account to the player's central asset account.
+**A building without such a store is left alone.** Its goods wait in it, and it stops when it is full. Its card says so.
 
-The worker should check eligible buildings periodically.
+**Capitals do not collect.** Until 2027-01-02 they brought everything within 6 tiles to the main inventory. That was a stand-in until there were warehouses, links and convoys. It also worked against them: the main inventory is safe from raids and can be reached from every capital, so goods that arrived there for free made stores and supply lines pointless.
 
-**Implementation (Milestone 3).** Every active capital triggers collection **once per game hour**, on the hour, from its owner's finished buildings within its radius (6 tiles, a circle). The interval is `autoCollectionIntervalMinutes` in `GAME_CONFIG`.
+**How it runs.** It takes place **once per game hour**, on the hour (`autoCollectionIntervalMinutes` in `GAME_CONFIG`).
 
 - It is one repeating timer per world (19.2), which stores when it is due next, so it follows game speed and pausing.
-- Each player gets one ledger transaction per run, however many buildings were collected. Overlapping capitals do not collect twice.
-- Because collection is hourly and storage holds 12 hours, buildings in range effectively never fill up. Buildings out of range do, which is the incentive to found more capitals.
+- It looks at every finished building that makes goods, finds its stores (`deliveryStores` in `economy/logistics.ts`), and fills them in order (`distribute`). Each player gets one ledger transaction per run, however many buildings were collected.
+- Because collection is hourly and storage holds 12 hours, buildings with a store that has room never fill up. Others do, which is the incentive to build stores.
+- **What fits nowhere stays in the building**, as if nobody collected from it.
+- **A damaged store takes nothing** until it is repaired.
 - **It stops 12 real hours after the player has left** (`offlineCollectionHours`; owner's decision, 2026-12-31, on the real clock since 2027-01-01, 5.6). A last collection takes place exactly then, by the timer `OFFLINE_COLLECTION`. If they return before it, there is none. After that buildings fill up; at speed 1 a player who is away therefore finds at most 24 hours of goods, 12 collected and 12 in store. It resumes with the first hourly run after they return. In a fast world the 12 real hours cover many more game hours of collecting (720 at speed 60).
 - **"Away" means without any open connection.** An open browser tab counts as present. `player_absences` has a row, with the real time of leaving, only while a player is away. When the API starts, it counts everyone without a connection as leaving at that moment.
-- **Income (8.6) is not affected,** because it is not collected from anywhere.
-- **A building that delivers to a store of its choice** brings everything there, and nowhere else (8.14).
-- **Warehouses can collect too, and come first (8.9).** What does not fit into them goes to a capital in range, if there is one.
-- **What fits nowhere stays in the building** (8.13), which fills up as if nobody collected from it.
+- **Income (8.6) is not affected,** because it is not collected from anywhere. Capitals still pay it into the main inventory.
 - **Units are never collected**, automatically or by hand (Milestone 4). They stay in the building that made them until they are moved to a garrison (12.2). Manufactured goods such as fuel are collected like any resource.
 
 ## 8.4 Manual collection
 
-Buildings outside the capital radius retain their production locally.
+There are two ways. Both work at any distance, and there is no travel cost yet.
 
-Players must manually collect resources.
+- **Collect one building**, optionally only some of its contents. It always brings the goods to the main inventory, even if the building has a store: whoever presses it wants them now.
+- **Collect all** (2027-01-02) does at once, for all buildings of the player, what the hourly collection does (8.3). The goods of buildings **without a store** go to the main inventory. Where the capitals are makes no difference.
+  - A building whose store is full has a store all the same, so the rest waits in it. Otherwise the button would flood the main inventory with what a limit keeps out (8.9).
+  - A damaged store does not count, because nothing can go in. Unlike the hourly collection, somebody is there and asks for the goods.
+  - It only moves goods. The rest of the hourly run, such as upkeep, food and waste, is paid by the hour and does not happen again.
 
-The collection operation transfers selected assets from the building inventory to the player's account.
-
-There should be a convenient option to collect all available inventory.
-
-**Implementation (Milestone 3).** There are three manual options: one building (optionally only some of its contents), everything within range of one capital, and everything the player owns. Players can collect at any distance; there is no travel cost yet. What the main inventory has no room for stays where it is (8.13), and the response names it in `leftBehind`.
+The response tells the two places apart: `collected` and `leftBehind` for the main inventory, `delivered` and `undelivered` for stores. What there is no room for stays where it is (8.13).
 
 ## 8.5 Production calculations
 
@@ -1308,7 +1307,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 
 **Automatic or chosen (2027-01-01).** For the first row, the stores are the main inventory and every finished warehouse, wherever it is. The choice is remembered by the server (18.15) and holds for all three kinds of order, on every device.
 
-- **Automatic** is the default, so that nobody's own goods are locked away: a warehouse beside a capital collects before the capital does. "The most" counts all goods in a store, not only those that are needed: whoever pays sees at a glance which store that is. What the fullest store lacks comes from the next, good by good.
+- **Automatic** is the default, so that nobody's own goods are locked away: what warehouses collect never reaches the main inventory by itself. "The most" counts all goods in a store, not only those that are needed: whoever pays sees at a glance which store that is. What the fullest store lacks comes from the next, good by good.
 - **A recovery centre never pays** (8.16), and cannot be chosen.
 - **A chosen store** pays alone. If it has too little, the order is refused, whatever the others hold.
 - If the chosen store is destroyed or sold, the choice is automatic again.
@@ -1324,12 +1323,12 @@ A warehouse holds up to **100,000 things** (a hut 10,000, a fulfillment centre 1
 
 Two switches, both off at first, for those that have them:
 
-- **Collect.** At the hourly collection (8.3) it takes what is in the owner's buildings within its radius (warehouse 5 tiles, hut 3), before any capital does. The 12 hours after the player has left apply to it as well.
+- **Collect.** At the hourly collection (8.3) it takes what is in the owner's buildings within its radius (warehouse 5 tiles, hut 3), unless they deliver to another store (8.14). The 12 hours after the player has left apply to it as well.
 - **Supply.** Buildings within the same radius use what is in it: food for houses, inputs for recipes, shells for bunkers. Armies load their supplies from it too, if they or the garrison they stand beside are within it (14.9).
 
 **Supplying is drawing, not pushing.** Goods stay in the warehouse until the moment they are used. Nothing has to be stocked twice, and nothing gets stuck in a building. What a building needs follows from its definition, so new buildings are supplied without new code.
 
-- **Moving goods by hand** between the main inventory and a warehouse is instant, but only within the collection radius of a capital. Anywhere else it takes a convoy; otherwise the main inventory would be a free convoy to everywhere.
+- **Moving goods by hand** between the main inventory and a warehouse is instant, but only within 6 tiles of a capital (`inventoryRadius`). Anywhere else it takes a convoy; otherwise the main inventory would be a free convoy to everywhere.
 - **Limits for single items (2027-01-02, owner's request).** The owner can set how much of an item a store takes, so that one overproduced good does not fill it. The limit counts what is there and what is on its way. It holds for everything that brings goods: by hand, by convoy and by itself. Nothing is taken away when a limit is set below what is there. A producer whose goods are refused fills up and stops, which is the purpose. A keep has no limits, because what arrives there is loot. They are in `buildings.item_limits`.
 - **A full store shows the alert of a full producer** on the map and in the list of buildings (17.10).
 - **Room is reserved** for convoys on their way to it. Goods that come back, such as from a cancelled offer, are let in even without room: nothing is lost to a full warehouse.
@@ -1400,7 +1399,7 @@ What happens when something arrives that does not fit:
 
 | How it arrives | What happens |
 |---|---|
-| Collection, by hand or hourly (8.3, 8.4) | What fits is taken. The rest stays in the building |
+| Collection by hand (8.4) | What fits is taken. The rest stays in the building |
 | Income of a capital (8.6) | The rest is lost |
 | Out of a warehouse by hand, by convoy, from the market | Refused as a whole (`INVENTORY_FULL`) |
 | A trade (10.5) | Refused when the seller makes the offer or the buyer accepts it. If the seller has no room any more, the buyer is told so (`PARTNER_INVENTORY_FULL`) |
@@ -1427,9 +1426,9 @@ A building can name one store that it **delivers to** and one that it **draws fr
 - **Who can have one.** Delivering: whatever makes goods that are collected. Drawing: whatever uses goods, for recipes, people or upkeep, such as factories and houses (`canLink`). Guns cannot: they load in the military simulation, which looks for shells in supplying warehouses and the main inventory (8.8).
 - **Which stores.** The player's own finished storage buildings within 10 tiles (`storeLinkRange`). This is further than any warehouse reaches by itself, because it is a deliberate choice, but still a distance: longer ways are for convoys. A store needs no `collects` or `supplies` of its own, so the fulfillment centre and the recovery centre can be linked.
   - A keep takes no deliveries (8.13). Nothing is drawn from a recovery centre.
-  - The main inventory cannot be named. It remains the automatic choice near a capital.
-- **A link wins, alone.** No other warehouse and no capital takes the goods or helps out. A chain that quietly fell back to something else would be hard to understand and to rely on.
-- **Delivering** is part of the hourly collection (8.3), with the same 12 hours after the player has left. Collecting by hand near a capital still brings goods to the main inventory.
+  - The main inventory cannot be named. Goods only get there by hand (8.4, 8.9) or by convoy.
+- **A link wins, alone.** No other warehouse takes the goods or helps out. A chain that quietly fell back to something else would be hard to understand and to rely on.
+- **Delivering** is part of the hourly collection (8.3), with the same 12 hours after the player has left. Collecting one building by hand still brings its goods to the main inventory, and *Collect all* delivers at once (8.4).
 - **Drawing** happens at the moment of use, as with a supplying warehouse (8.9). Coins still come from the accounts (9.8).
 
 | The store is | What happens |
@@ -1800,7 +1799,7 @@ A building transfer changes its owner while retaining its location and physical 
 
 Its local inventory remains associated with the building and transfers with it.
 
-A transfer of a capital also transfers its associated protection and automatic collection effects.
+A transfer of a capital also transfers its protection and its access to the main inventory.
 
 **Implementation (Milestone 8).** `apps/server/src/buildings/ownership.ts`.
 
@@ -2790,7 +2789,7 @@ Each active capital provides:
 
 - A protected construction radius.
 - A defensive bonus to the owner's armies.
-- An automatic resource collection radius.
+- Access to the main inventory for stores nearby (8.9).
 
 The capital does not prevent hostile movement.
 
@@ -2858,7 +2857,7 @@ Barracks and outposts have a switch. While it is on, the units inside come out a
 
 A building below full health is damaged. **Damaged buildings stop working** until they are repaired: no production, no jobs, no research.
 
-- **Capitals keep working** (`worksWhileDamaged`): income, collection, protection and defence bonus last until the capital is destroyed. If one hit switched off protection, a rival could build beside a capital at once. If it stopped the income, a player with nothing left could never pay for repairs.
+- **Capitals keep working** (`worksWhileDamaged`): income, access to the main inventory, protection and defence bonus last until the capital is destroyed. If one hit switched off protection, a rival could build beside a capital at once. If it stopped the income, a player with nothing left could never pay for repairs.
 - **Only the moment of the first hit is stored** (`damaged_at`). Production and jobs look at it when they are calculated (8.5). What was made before the hit stays, and can be collected.
 - **Garrisons still hold units**, and the defensive setting still works. Construction continues, and the finished building is damaged.
 - **Repair** is complete, and paid for when it is ordered:
@@ -2895,7 +2894,7 @@ At zero health a building is destroyed. In one transaction (`destroyBuilding`):
   - What is left when the bank is destroyed is lost.
 - **The rest is lost**, and so is a running job.
 - The building's asset leaves its owner through the ledger and is retired. The row stays as a record, with the time and who did it.
-- Its tile, deposit, protection, collection and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
+- Its tile, deposit, protection, access to the main inventory and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
 - The owner's next capital is free if this was the last one (7.2).
 
 Players cannot demolish their own buildings yet ([register](backlog.md), G30).
@@ -3098,7 +3097,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 ## 17.8 Economy and building client (Milestone 3)
 
 - **Top bar:** pinned goods, builders and the game clock (17.18). Coins and pinned goods are the full totals, over all accounts and all stores; the tooltip says what can be spent, and what is in warehouses. Beside a cost, *Goods from* and *Coins from* choose what pays; what it lacks is red. Administrators get speed and pause controls in the player menu until there is an administration interface.
-- **Building card:** an own building shows construction progress, or its rate, contents and Collect; a capital collects from everything in range. Another player's building shows only its type, owner and construction progress.
+- **Building card:** an own building shows construction progress, or its rate, contents and Collect. A building whose goods no store takes says so. Another player's building shows only its type, owner and construction progress.
 - **Map:** building sprites, construction progress bars, capital circles and owner flags in the colour of the player (17.3). Flags keep a minimum size on screen, so buildings stay visible when zoomed out.
 - **State flow:** a command goes to the REST API; resulting changes come back in the response and over the socket. The client reloads its game state on every reconnection, so missed events do not matter. When several loads overlap, only the newest is applied.
 - **GameBridge** gained `view.buildings` and `view.clock`. State events are replayed to late listeners, so it does not matter whether React or the map is ready first.
@@ -3250,7 +3249,7 @@ One button on the map, or the Alt key alone, turns on the detail view, after the
 | Blue | A convoy schedule (8.15), also while it is paused |
 | Thin and faint, green or red | Nothing was chosen: the nearest warehouse that collects, and every warehouse in range that supplies (8.9) |
 
-What capitals collect is not drawn, because it is the same for everything in their circle. Only own buildings have lines and icons: the client does not know these things about others (21.1).
+A building without a green line keeps its goods until they are collected by hand. Only own buildings have lines and icons: the client does not know these things about others (21.1).
 
 - **Without the detail view**, a selected building shows the lines to and from the stores that were chosen for it, half transparent.
 - **Choosing a store on the map** (mode `link`): the banner asks, the stores in range are marked, a circle shows the range, and the same dashed line and reticle as for the orders of armies (`rendering/aim.ts`) follow the pointer. One press decides, with a finger too, because a link costs nothing and can be changed at once. "Automatic" in the banner removes the link.
@@ -4062,7 +4061,7 @@ The destroy operation is initially available only for valid capital siege outcom
 | `GET /api/buildings/:id`, `/:id/inventory` | One building; its contents right now. |
 | `POST /api/buildings` | `{ buildingType, x, y, deposit? }` → 201 with the building and new balances. |
 | `POST /api/buildings/:id/collect` | Collects everything, or only `{ assets }`. |
-| `POST /api/buildings/collect-all` | Collects everywhere, or within range of `{ capitalId }`. |
+| `POST /api/buildings/collect-all` | Delivers to the stores of all buildings, and brings the goods of those without one to the main inventory (8.4). Returns `collected`, `delivered`, `leftBehind`, `undelivered` and `balances`. |
 
 A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `PROTECTED_BY_CAPITAL`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy route arrives with its milestone.
 
@@ -4601,7 +4600,7 @@ The following properties must always hold:
 3. Unit quantities cannot become negative.
 4. A completed trade cannot be reversed through normal player commands.
 5. Every transfer of coins or unique assets is in the journal, and all goods that exist are what was gained less what was lost.
-6. A destroyed capital provides no further protection or collection effects.
+6. A destroyed capital provides no further protection or access to the main inventory.
 7. A battle cannot resolve after being completed.
 8. A timer that has been handled cannot be due again.
 9. No building can be placed inside another player's active capital radius.
@@ -4972,8 +4971,8 @@ The MVP is considered complete when:
 3. Players can construct multiple buildings.
 4. Geographic resources influence production.
 5. Resources persist while players are offline.
-6. Remote production requires manual collection.
-7. Capital regions provide automatic collection and defensive bonuses.
+6. Production without a store nearby requires manual collection.
+7. Capital regions provide protection and defensive bonuses, and stores collect automatically.
 8. Players can claim territory without enforced exclusive ownership.
 9. Players can recruit and deploy multiple unit types.
 10. Armies move continuously across the map.
@@ -5024,6 +5023,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 7.1, 7.2, 8.3, 8.4, 8.8, 8.9, 8.13, 8.14, 17.8, 17.18, 20.3 | Capitals no longer collect (owner's decision). Goods go by themselves only to a chosen store or a warehouse that collects. *Collect all* delivers at once and brings the rest to the main inventory; collecting around one capital is gone. `collectionRadius` is now `inventoryRadius`. |
 | 2027-01-02 | After M8 | 17.2, 17.16, 17.18 | Interface for stage 6 (owner's requests): the stores window follows the map, limits are set in it, schedules start in the shipping tab, stores are chosen on the map, and the detail view shows supply lines and products. The server tariff appears as "Server Tax" in the history. No rule changed. |
 | 2027-01-02 | After M8 | 7.2, 8.3, 8.8, 8.9, 8.10, 8.14 to 8.16 (new), 11.1, 12.6, 17.10, 17.16, 18.11, 19.2, 20.3, 20.10 | Transition plan stage 6: links from buildings to stores, convoy schedules, escorts, limits for single items, the recovery centre, and research for more convoys (owner's requests). |
 | 2027-01-01 | After M8 | 18.16 | Measurements after stage 5. Two shortcuts in the military simulation make a world with many armies five times as fast. No game rule changed. |
@@ -5139,7 +5139,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 ## 30.1 Open questions
 
-- **Links to capitals (8.14).** Only storage buildings can be linked, so a building outside every collection radius cannot deliver to the main inventory, which would reach across the map for free. Should one within 10 tiles of a capital be able to?
+- **Links to capitals (8.14).** Only storage buildings can be linked, so nothing is delivered to the main inventory by itself since capitals stopped collecting (8.3). Should a building within 10 tiles of a capital be able to choose it?
 - **Escorts that are late (8.15).** A scheduled convoy is skipped until the next departure if its escort is not back. It could instead leave the moment the army returns.
 This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
 

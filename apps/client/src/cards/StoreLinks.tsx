@@ -1,7 +1,7 @@
 import type { StoreLink } from '@vanguard/game-engine';
 import type { OwnedBuilding } from '@vanguard/shared';
 import { definitions } from '../game/definitions';
-import { linkableStores } from '../game/links';
+import { linkableStores, waitsForPlayer } from '../game/links';
 import { placeName } from '../game/stores';
 import { useAct, usePlay } from '../state/play';
 import { useUi } from '../state/ui';
@@ -15,7 +15,8 @@ export function StoreLinks({ building }: { building: OwnedBuilding }) {
   const { startLinking } = useUi();
   const storesFor = (link: StoreLink) => linkableStores(game.ownBuildings, building, link);
   const [takers, givers] = [storesFor('deliver'), storesFor('draw')];
-  if (takers.length + givers.length === 0) return null;
+  const waits = building.status === 'active' && waitsForPlayer(game.ownBuildings, building);
+  if (takers.length + givers.length === 0 && !waits) return null;
   const choice = (
     link: StoreLink,
     stores: readonly OwnedBuilding[],
@@ -62,8 +63,9 @@ export function StoreLinks({ building }: { building: OwnedBuilding }) {
   return (
     <Group
       title="Stores"
-      hint={`Choose a store within ${definitions.config.storeLinkRange} tiles to use that one and no other. What does not fit there waits here. Automatic leaves it to your capital and the warehouses nearby. The map shows a green line to where it delivers, and a red one from where it draws.`}
+      hint={`Choose a store within ${definitions.config.storeLinkRange} tiles to use that one and no other. What does not fit there waits here. Automatic delivers to warehouses nearby that collect, and draws from your main inventory and those that supply. The map shows a green line to where it delivers, and a red one from where it draws.`}
     >
+      {waits && <p className="warn">No store takes its goods now, so they wait here for you.</p>}
       <div className="fields">
         {choice('deliver', takers, building.deliverToId, (deliverToId) =>
           game.setLinks(building.id, { deliverToId }),

@@ -1,5 +1,6 @@
 import {
   canLink,
+  deliveryStores,
   distanceBetween,
   linkRefusal,
   warehousesAround,
@@ -22,11 +23,20 @@ export function linkableStores(
     .sort((a, b) => distanceBetween(a, building) - distanceBetween(b, building));
 }
 
+/** Whether the goods that a building makes stay in it until the player collects them (spec 8.3). */
+export function waitsForPlayer(own: readonly OwnedBuilding[], building: OwnedBuilding): boolean {
+  if (!canLink(definitions, building.buildingType, 'deliver')) return false;
+  const stores = warehousesOf(own)
+    .filter((w) => w.damagedAt === null)
+    .map((w) => ({ ...siteOf(w), autoCollect: w.autoCollect }));
+  const { deliverToId } = building;
+  return deliveryStores(definitions, { ...siteOf(building), deliverToId }, stores).length === 0;
+}
+
 /**
  * Which way goods go between the player's buildings: to and from the stores
  * that the player chose, by schedules, and, where nothing was chosen, to and
- * from the warehouses that collect and supply by themselves. What the capitals
- * do is left out: it is the same for everything in their circle.
+ * from the warehouses that collect and supply by themselves.
  */
 export function supplyLines(
   own: readonly OwnedBuilding[],

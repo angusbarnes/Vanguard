@@ -182,7 +182,7 @@ export const isServedBy = (capital: OwnedBuilding, place: { x: number; y: number
   isWithinRadius(
     capital,
     place,
-    definitions.buildings.get(capital.buildingType)?.effects?.collectionRadius ?? 0,
+    definitions.buildings.get(capital.buildingType)?.effects?.inventoryRadius ?? 0,
   );
 
 /** How long a convoy takes from one own building to another if it leaves now, in game time (ms). */

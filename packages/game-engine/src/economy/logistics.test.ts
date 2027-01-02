@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOUR_MS } from '../clock/game-clock';
 import { loadDefaultDefinitions } from '../definitions/defaults';
-import { canLink, canSchedule, linkRefusal, scheduledLoad } from './logistics';
+import { canLink, canSchedule, deliveryStores, linkRefusal, scheduledLoad } from './logistics';
 import { recycle } from './recycling';
 import { distribute, fitting, lacksRoomFor, roomFor, type Room } from './storage';
 
@@ -9,6 +9,33 @@ import { distribute, fitting, lacksRoomFor, roomFor, type Room } from './storage
 
 const registry = loadDefaultDefinitions();
 const { storeLinkRange, convoy } = registry.config;
+
+describe('the goods of a building', () => {
+  const store = (id: string, tileX: number, autoCollect = true, buildingType = 'warehouse') => ({
+    id,
+    buildingType,
+    tileX,
+    tileY: 0,
+    autoCollect,
+  });
+  const from = (deliverToId: string | null, stores: ReturnType<typeof store>[]) =>
+    deliveryStores(registry, { tileX: 0, tileY: 0, deliverToId }, stores).map((s) => s.id);
+
+  it('go to the chosen store alone, whether it collects or not', () => {
+    const stores = [store('near', 1), store('chosen', 9, false)];
+    expect(from('chosen', stores)).toEqual(['chosen']);
+    // Damaged, so it is not among those at work.
+    expect(from('chosen', [store('near', 1)])).toEqual([]);
+  });
+
+  it('go to the stores around it that collect, and nowhere without one', () => {
+    expect(from(null, [store('far', 3), store('off', 1, false), store('near', 2)])).toEqual([
+      'near',
+      'far',
+    ]);
+    expect(from(null, [store('beyond', 100), store('capital', 1, true, 'capital')])).toEqual([]);
+  });
+});
 
 describe('a limit on an item', () => {
   const room: Room = { of: 'everything', free: 100, limits: { iron: 50 }, taken: { iron: 30 } };

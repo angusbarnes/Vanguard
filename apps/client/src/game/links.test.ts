@@ -1,7 +1,7 @@
 import type { OwnedBuilding } from '@vanguard/shared';
 import { describe, expect, it } from 'vitest';
 import { definitions } from './definitions';
-import { linkableStores, productOf, supplyLines } from './links';
+import { linkableStores, productOf, supplyLines, waitsForPlayer } from './links';
 
 const all = [...definitions.buildings.values()];
 const warehouse = all.find((d) => d.storage?.collects && d.storage.supplies)!;
@@ -63,6 +63,17 @@ describe('supply lines', () => {
       { kind: 'schedule', from: { x: 1, y: 0 }, to: { x: 9, y: 0 }, automatic: false },
     ]);
   });
+});
+
+it('tells whether goods wait for the player', () => {
+  const store = (more: Partial<OwnedBuilding>) => building('store', warehouse.id, 1, more);
+  const waits = (b: OwnedBuilding, more: Partial<OwnedBuilding> = {}) =>
+    waitsForPlayer([b, store(more)], b);
+  expect(waits(maker())).toBe(true);
+  expect(waits(maker(), { autoCollect: true })).toBe(false);
+  expect(waits(maker({ deliverToId: 'store' }))).toBe(false);
+  expect(waits(maker(), { autoCollect: true, damagedAt: '2027-01-01T00:00:00Z' })).toBe(true);
+  expect(waits(store({}))).toBe(false);
 });
 
 it('offers the stores in range, the nearest first', () => {

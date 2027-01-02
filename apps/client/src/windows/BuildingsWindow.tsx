@@ -139,6 +139,7 @@ export function CollectAllButton() {
     <button
       type="button"
       className="btn small"
+      title="Send goods to the stores of their buildings, or else to your main inventory"
       disabled={busy}
       onClick={() => act(() => game.collectAll())}
     >

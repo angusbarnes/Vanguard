@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
   buildingIdParamsSchema,
-  collectAllRequestSchema,
   collectRequestSchema,
   constructBuildingRequestSchema,
   moveStockRequestSchema,
@@ -64,8 +63,7 @@ export async function buildingRoutes(app: FastifyInstance, ctx: AppContext): Pro
 
   app.post('/api/buildings/collect-all', async (request): Promise<CollectResponse> => {
     const { player } = requireAuth(request);
-    const input = parseInput(collectAllRequestSchema, request.body ?? {});
-    return collectFromAllBuildings(ctx, await currentWorld(), player.id, input);
+    return collectFromAllBuildings(ctx, await currentWorld(), player.id);
   });
 
   app.get('/api/buildings/:id', async (request): Promise<BuildingDetailResponse> => {

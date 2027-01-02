@@ -12,6 +12,7 @@ import { inTurn } from '../../apps/server/src/world/queue';
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_WORLD_KEY,
   importGameWorld,
   mineAt,
@@ -153,7 +154,8 @@ describe('links', () => {
     await pass(2);
   });
 
-  it('win over the capital and warehouses nearby, and leave goods waiting when the store is full', async () => {
+  it('win over warehouses nearby, and leave goods waiting when the store is full', async () => {
+    const hut = await collectorAt(t, alice, 2, 2);
     await must(post(mine, 'links', { deliverToId: west }));
     const { iron } = await alice.balances();
     await pass(2);
@@ -162,10 +164,11 @@ describe('links', () => {
     await must(post(west, 'logistics', { itemLimits: { iron: arrived } }));
     await pass(3);
     expect((await contents(west))['iron']).toBe(arrived);
-    expect((await alice.balances()).iron! - iron!).toBeLessThan(CAPITAL_INCOME);
+    expect(await contents(hut)).toEqual({});
     await must(post(mine, 'links', { deliverToId: null }));
     await pass(1);
-    expect((await alice.balances()).iron! - iron!).toBeGreaterThan(CAPITAL_INCOME);
+    expect((await contents(hut))['iron']).toBeGreaterThan(0);
+    expect((await alice.balances()).iron! - iron!).toBeLessThan(CAPITAL_INCOME);
   });
 
   it('are refused to stores out of range, of others, or for nothing', async () => {
@@ -182,9 +185,9 @@ describe('links', () => {
     await destroy(west);
     expect((await find(mine)).deliverToId).toBeNull();
     expect((await list()).schedules).toEqual([]);
-    const { iron } = await alice.balances();
+    const hut = await collectorAt(t, alice, 2, 2); // Automatic again.
     await pass(2);
-    expect((await alice.balances()).iron).toBeGreaterThan(iron!);
+    expect((await contents(hut))['iron']).toBeGreaterThan(0);
   });
 
   it('draw from one store alone', async () => {

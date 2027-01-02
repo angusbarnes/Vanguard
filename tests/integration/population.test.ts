@@ -59,7 +59,7 @@ const find = async (id: string): Promise<OwnedBuilding> => (await own()).find((b
 const people = async () => (await own()).reduce((sum, b) => sum + b.population, 0);
 const food = async () => (await alice.balances()).potatoes ?? 0;
 
-/** A capital, a farm too far from it to be collected, and two houses. */
+/** A capital, a farm that no store collects from, and two houses. */
 async function settle() {
   await place('capital', 5, 3);
   const farm = await place('farm', 20, 10);

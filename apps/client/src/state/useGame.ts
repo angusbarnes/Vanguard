@@ -158,7 +158,7 @@ export interface GameState {
   dismissToast: (id: number) => void;
   build: (request: ConstructBuildingRequest) => Promise<void>;
   collect: (buildingId: string) => Promise<void>;
-  collectAll: (capitalId?: string) => Promise<void>;
+  collectAll: () => Promise<void>;
   nameBuilding: (buildingId: string, name: string) => Promise<void>;
   repairBuilding: (buildingId: string) => Promise<void>;
   /** Whether the units inside attack enemies who come close. */
@@ -533,14 +533,23 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   );
 
   const commands = useMemo(() => {
-    const reportCollection = ({ collected, leftBehind, balances }: CollectResponse) => {
-      setBalances(balances);
+    const reportCollection = (result: CollectResponse) => {
+      const { collected, delivered, leftBehind, undelivered } = result;
+      setBalances(result.balances);
       // A building that waited for these goods may have taken some already.
       void refreshAssets();
-      const full = Object.keys(leftBehind).map((id) => assetName(id).toLowerCase());
-      const got = Object.keys(collected).length > 0 && `Collected ${formatAmounts(collected)}.`;
-      const left = full.length > 0 && `Your main inventory is full of ${full.join(', ')}.`;
-      notify([got, left].filter(Boolean).join(' ') || 'Nothing to collect yet.');
+      const any = (goods: object) => Object.keys(goods).length > 0;
+      const names = (goods: object) =>
+        Object.keys(goods)
+          .map((id) => assetName(id).toLowerCase())
+          .join(', ');
+      const lines = [
+        any(collected) && `Collected ${formatAmounts(collected)}.`,
+        any(delivered) && `Sent ${formatAmounts(delivered)} to your stores.`,
+        any(leftBehind) && `Your main inventory is full of ${names(leftBehind)}.`,
+        any(undelivered) && `Your stores have no room for all the ${names(undelivered)}.`,
+      ];
+      notify(lines.filter(Boolean).join(' ') || 'Nothing to collect yet.');
     };
     return {
       build: async (request: ConstructBuildingRequest) => {
@@ -552,8 +561,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         reportCollection(await gameApi.collectFromBuilding(id));
         await refreshSome([id]);
       },
-      collectAll: async (capitalId?: string) =>
-        reportCollection(await gameApi.collectFromAll(capitalId)),
+      collectAll: async () => reportCollection(await gameApi.collectFromAll()),
       nameBuilding: async (id: string, name: string) => {
         await gameApi.nameBuilding(id, name);
         await refreshSome([id]);

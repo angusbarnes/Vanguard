@@ -9,7 +9,7 @@ export const GAME_CONFIG = {
    * do not count. Keep it above the dearest cost of anything that is built.
    */
   mainInventoryLimit: 20_000,
-  /** Game time between automatic collections around capitals (spec 8.3). */
+  /** Game time between collections by stores (spec 8.3). */
   autoCollectionIntervalMinutes: 60,
   /**
    * Real hours (spec 5.6). At speed 1, with 12 hours of storage in each

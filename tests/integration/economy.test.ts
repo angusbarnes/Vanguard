@@ -16,6 +16,7 @@ import { importWorldMap, WorldInUseError } from '../../apps/server/src/world/imp
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_MAP,
   GAME_WORLD_KEY,
   importGameWorld,
@@ -55,8 +56,10 @@ const makeAdmin = (p: TestPlayer) =>
 const code = (res: { json: () => { error?: { code: string } } }) => res.json().error?.code;
 const collect = (p: TestPlayer, id: string, assets?: Record<string, number>) =>
   p.request('POST', `/api/buildings/${id}/collect`, assets ? { assets } : {});
-const collectAll = async (p: TestPlayer, body = {}) =>
-  (await p.request('POST', '/api/buildings/collect-all', body)).json<CollectResponse>();
+const collectAll = async (p: TestPlayer) =>
+  (await p.request('POST', '/api/buildings/collect-all', {})).json<CollectResponse>();
+const ironIn = async (p: TestPlayer, id: string) =>
+  (await p.buildings()).buildings.find((b) => b.id === id)?.contents.iron ?? 0;
 
 describe('joining the world', () => {
   it('pays the starting grant exactly once, even for simultaneous first requests', async () => {
@@ -299,59 +302,6 @@ describe('capitals', () => {
     expect((await bob.build(mineAt(25, 0))).statusCode).toBe(201);
   });
 
-  it('collects automatically once per game hour, only within range', async () => {
-    await alice.mustBuild(capitalAt(5, 3));
-    await alice.mustBuild(mineAt(2, 0)); // in range
-    await alice.mustBuild(mineAt(25, 0)); // far away
-    t.clock.advanceHours(2);
-    await runWorker(t, worldId);
-    const { iron: start = 0 } = await alice.balances();
-
-    t.clock.advanceHours(0.5);
-    await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBe(start);
-
-    t.clock.advanceHours(0.5);
-    await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBe(start + 10 + 1); // The mine, and the capital's own.
-
-    // A worker that was down for a day catches up without losing production,
-    // even though storage only holds 12 hours.
-    t.clock.advanceHours(24);
-    await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBe(start + 250 + 11);
-    const remote = (await alice.buildings()).buildings.find((b) => b.x === 25);
-    expect(remote?.production?.stored).toBe(120);
-  });
-
-  it('collects for 12 hours after its owner has left, and the buildings fill up after that', async () => {
-    await alice.mustBuild(capitalAt(5, 3));
-    await alice.mustBuild(mineAt(2, 0)); // ready at 02:00
-    t.clock.advanceHours(4.5);
-    await runWorker(t, worldId);
-    await setPresence(t.ctx, worldId, alice.id, false); // gone at 04:30
-    // Coming back for a moment starts the time anew.
-    t.clock.advanceHours(1);
-    await setPresence(t.ctx, worldId, alice.id, true);
-    await setPresence(t.ctx, worldId, alice.id, false); // gone at 05:30
-    await setPresence(t.ctx, worldId, alice.id, false); // and still gone
-    t.clock.advanceHours(100);
-    await runWorker(t, worldId);
-
-    // The last collection is on the minute, not on the hour.
-    const { iron = 0 } = await alice.balances();
-    const income = Math.floor((105 / 24) * 10); // The capital itself still pays.
-    expect(iron).toBe(180 + 155 + income);
-    const mine = (await alice.buildings()).buildings.find((b) => b.buildingType === 'mine');
-    expect(mine?.production?.stored).toBe(120);
-
-    // Back in the game, the next full hour brings in the rest.
-    await setPresence(t.ctx, worldId, alice.id, true);
-    t.clock.advanceHours(1);
-    await runWorker(t, worldId);
-    expect((await alice.balances()).iron).toBeGreaterThanOrEqual(iron + 120);
-  });
-
   it('supply wood and iron every day, even to a player with nothing else', async () => {
     await alice.mustBuild(capitalAt(5, 3));
     t.clock.advanceHours(24);
@@ -368,21 +318,102 @@ describe('capitals', () => {
     // 54 hours of one capital, and 24 of the other.
     expect(income).toContainEqual({ type: 'INCOME', assetId: 'wood', gained: 32, lost: 0 });
   });
+});
 
-  it('collect-all takes everything, or only what one capital can reach', async () => {
-    const { building: capital } = await alice.mustBuild(capitalAt(5, 3));
-    await alice.mustBuild(mineAt(2, 0));
-    await alice.mustBuild(mineAt(25, 0));
-    await stopCollections(t);
-    t.clock.advanceHours(5);
-    expect((await collectAll(alice, { capitalId: capital.id })).collected).toEqual({ iron: 30 });
-    expect((await collectAll(alice)).collected).toEqual({ iron: 30 });
-    expect((await collectAll(alice)).collected).toEqual({});
+describe('stores', () => {
+  it('collects for stores once per game hour, and for nobody else', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    const hut = await collectorAt(t, alice, 0, 2);
+    await alice.mustBuild(mineAt(2, 0)); // in range of the hut
+    await alice.mustBuild(mineAt(3, 0)); // only in range of the capital
+    t.clock.advanceHours(2);
+    await runWorker(t, worldId);
 
-    const notMine = await bob.request('POST', '/api/buildings/collect-all', {
-      capitalId: capital.id,
+    t.clock.advanceHours(0.5);
+    await runWorker(t, worldId);
+    expect(await ironIn(alice, hut)).toBe(0);
+    t.clock.advanceHours(0.5);
+    await runWorker(t, worldId);
+    expect(await ironIn(alice, hut)).toBe(10);
+
+    // A worker that was down for a day catches up without losing production,
+    // even though storage only holds 12 hours.
+    t.clock.advanceHours(24);
+    await runWorker(t, worldId);
+    expect(await ironIn(alice, hut)).toBe(250);
+    const other = (await alice.buildings()).buildings.find((b) => b.x === 3)?.production;
+    expect(other?.stored).toBe(other?.capacity);
+  });
+
+  it('collects for 12 hours after its owner has left, and the buildings fill up after that', async () => {
+    await alice.mustBuild(capitalAt(5, 3));
+    const hut = await collectorAt(t, alice, 2, 2);
+    await alice.mustBuild(mineAt(2, 0)); // ready at 02:00
+    t.clock.advanceHours(4.5);
+    await runWorker(t, worldId);
+    await setPresence(t.ctx, worldId, alice.id, false); // gone at 04:30
+    // Coming back for a moment starts the time anew.
+    t.clock.advanceHours(1);
+    await setPresence(t.ctx, worldId, alice.id, true);
+    await setPresence(t.ctx, worldId, alice.id, false); // gone at 05:30
+    await setPresence(t.ctx, worldId, alice.id, false); // and still gone
+    t.clock.advanceHours(100);
+    await runWorker(t, worldId);
+
+    // The last collection is on the minute, not on the hour.
+    expect(await ironIn(alice, hut)).toBe(155);
+    const income = Math.floor((105 / 24) * 10); // The capital itself still pays.
+    expect((await alice.balances()).iron).toBe(180 + income);
+    const mine = (await alice.buildings()).buildings.find((b) => b.buildingType === 'mine');
+    expect(mine?.production?.stored).toBe(120);
+
+    // Back in the game, the next full hour brings in the rest.
+    await setPresence(t.ctx, worldId, alice.id, true);
+    t.clock.advanceHours(1);
+    await runWorker(t, worldId);
+    expect(await ironIn(alice, hut)).toBeGreaterThanOrEqual(155 + 120);
+  });
+
+  describe('and collect-all', () => {
+    let hut: string;
+    /** A mine beside a hut and one without a store, each with 30 iron. */
+    beforeEach(async () => {
+      hut = await collectorAt(t, alice, 2, 2);
+      await alice.mustBuild(mineAt(2, 0));
+      await alice.mustBuild(mineAt(25, 0));
+      await stopCollections(t);
+      t.clock.advanceHours(5);
     });
-    expect(notMine.statusCode).toBe(404);
+    const change = (set: Partial<typeof buildings.$inferInsert>) =>
+      t.edit((db) => db.update(buildings).set(set).where(eq(buildings.id, hut)));
+
+    it('delivers at once, and brings the rest to the main inventory', async () => {
+      const { iron = 0 } = await alice.balances();
+      expect(await collectAll(alice)).toMatchObject({
+        collected: { iron: 30 },
+        delivered: { iron: 30 },
+        leftBehind: {},
+        undelivered: {},
+      });
+      expect(await ironIn(alice, hut)).toBe(30);
+      expect((await alice.balances()).iron).toBe(iron + 30);
+      expect(await collectAll(alice)).toMatchObject({ collected: {}, delivered: {} });
+      expect(await collectAll(bob)).toMatchObject({ collected: {}, delivered: {} });
+    });
+
+    it('leaves what a store has no room for', async () => {
+      await change({ itemLimits: { iron: 20 } });
+      expect(await collectAll(alice)).toMatchObject({
+        collected: { iron: 30 },
+        delivered: { iron: 20 },
+        undelivered: { iron: 10 },
+      });
+    });
+
+    it('does not count a damaged store', async () => {
+      await change({ damagedAt: t.clock.now(), health: 1 });
+      expect(await collectAll(alice)).toMatchObject({ collected: { iron: 60 }, delivered: {} });
+    });
   });
 });
 

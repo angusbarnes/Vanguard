@@ -5,8 +5,8 @@ import type { DefinitionRegistry } from '../definitions/registry';
 type Amounts = Readonly<Record<string, number>>;
 
 /**
- * Whether capitals still collect for a player (spec 8.3): always while they are
- * online, and for some hours after they have left.
+ * Whether goods still go to the stores of a player by themselves (spec 8.3): always
+ * while they are online, and for some hours after they have left.
  */
 export const isCollectedFor = (
   registry: DefinitionRegistry,

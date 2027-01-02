@@ -41,9 +41,9 @@ export const constructBuilding = (request: ConstructBuildingRequest) =>
 export const collectFromBuilding = (id: string, assets?: AssetAmounts) =>
   apiRequest<CollectResponse>('POST', `/api/buildings/${id}/collect`, assets ? { assets } : {});
 
-/** Collects everywhere, or only within range of one capital. */
-export const collectFromAll = (capitalId?: string) =>
-  apiRequest<CollectResponse>('POST', '/api/buildings/collect-all', capitalId ? { capitalId } : {});
+/** Sends all goods to the stores of their buildings, and the rest to the main inventory. */
+export const collectFromAll = () =>
+  apiRequest<CollectResponse>('POST', '/api/buildings/collect-all', {});
 
 export const startJob = (buildingId: string, request: StartJobRequest) =>
   apiRequest<BuildingCommandResponse>('POST', `/api/buildings/${buildingId}/jobs`, request);

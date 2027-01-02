@@ -6,6 +6,7 @@ import { verifyLedger } from '../../apps/server/src/assets/verify';
 import {
   addPlayer,
   capitalAt,
+  collectorAt,
   GAME_WORLD_KEY,
   importGameWorld,
   mineAt,
@@ -124,17 +125,17 @@ describe('jobs', () => {
     expect(await t.ctx.db.select().from(productionJobs)).toEqual([]);
   });
 
-  it('lets a capital collect goods from factories, but never units', async () => {
+  it('lets a store collect goods from factories, but never units', async () => {
     await alice.mustBuild(capitalAt(5, 3));
     const factory = await place('factory', 5, 5);
     const barracks = await place('barracks', 6, 5);
+    const hut = await collectorAt(t, alice, 5, 6);
     t.clock.advanceHours(4);
     await make(factory, 'fuel');
     await make(barracks, 'infantry', 2);
     t.clock.advanceHours(2);
     await work();
-    expect(await alice.balances()).toMatchObject({ fuel: 10 });
-    expect(await alice.balances()).not.toHaveProperty('infantry');
+    expect((await view(hut)).contents).toEqual({ fuel: 10 });
     expect((await view(barracks)).contents).toEqual({ infantry: 2 });
 
     expect((await collect(barracks)).json().collected).toEqual({});

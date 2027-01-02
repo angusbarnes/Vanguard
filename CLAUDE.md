@@ -61,6 +61,7 @@ apps/client/public/assets/, ids mapped to frames by assets/manifest.json. Placeh
 ## Current status
 The MVP is reached (owner's decision, 2027-01-01). Milestones 1 to 8 are complete and the remaining roadmap is dropped.
 Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 6.7, 17.2), 2 (money and banks; spec 9.8) and 3 (market prices; spec 10.6) are complete, 2027-01-01. Stage 4 (world process) is complete: one process with a queue (spec 4.3), the world in memory (4.4), timers from the world (19.2), sending by area (21.1). Stage 5 (economy inside the simulation) is complete: goods outside the journal (9.5), routine work saved every 5 s (4.4), the rules in the engine (4.2), the cap and the keep (8.13). Stage 6 (storage and logistics) is complete, 2027-01-02: links to stores (8.14), convoy schedules (8.15), escorts (8.10), item limits (8.9), the recovery centre (8.16). Stage 7 (military, paths and fog of war) is next; start it only when the owner asks.
+Goods go by themselves only to a store that `deliveryStores` finds: the chosen one, or warehouses nearby that collect. Capitals do not collect (spec 8.3, 8.4).
 A store that is destroyed or changes hands must go through `forgetStore` (apps/server/src/logistics/links.ts), which ends its links and schedules.
 Nothing is scheduled: a timer is read from the world, and its handler must change what it was read from (spec 19.2).
 Coins are in bank accounts, never in a store: pay and receive them with `payOut` and `deposit` in apps/server/src/bank/accounts.ts.
