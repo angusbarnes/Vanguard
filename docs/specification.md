@@ -1529,7 +1529,7 @@ A schedule sends a convoy from one store to another again and again. Together wi
 - **One convoy at a time.** While the last one is on the road, a departure is skipped. Otherwise a short interval would be a way around the limit.
 - **It counts as one convoy of the limit for as long as it exists** (8.10; owner's decision), paused or not. So nobody has more than 10 without research. A convoy that is still on the road when its schedule is deleted counts by itself until it arrives.
 
-**If it cannot leave,** the departure is skipped and tried again at the next one. The reason is kept as `last_outcome` and shown with the schedule, without a notification, because it may happen every hour: nothing to send, no room, one of the stores damaged, the last one still on the road, or the escort not there.
+**If it cannot leave,** the departure is skipped and tried again at the next one. The reason is kept as `last_outcome` and shown with the schedule, without a notification, because it may happen every hour: nothing to send, no room, one of the stores damaged, the last one still on the road, the escort not there, or no way over land (12.8).
 
 **If one of the stores is destroyed or changes hands,** the schedule ends and the player is told. A convoy on the road finds another store (8.10).
 
@@ -2297,7 +2297,7 @@ The server only needs to update an army when a significant event occurs, such as
 - **Only the current leg is stored:** start, destination, departure and arrival. A standing army has a leg from its position to itself, so there is no movement status that could disagree with the clock. "Moving" means that the arrival time has not passed.
 - **Server and browser use the same function** for the position, so nothing is sent or saved while an army travels.
 - **An army has arrived when the clock says so**, even if the worker is late. The `ARMY_ARRIVAL` event only notifies the owner. An event left over from a replaced order no longer matches the arrival time, and does nothing.
-- **Terrain has no effect on armies.** They cross water and mountains in a straight line ([register](backlog.md), G17). Only convoys go round (12.8).
+- **Water and mountains stop armies** (2027-01-02), which go round them (12.8). Terrain does not change their speed.
 
 ## 12.5 Army movement speed
 
@@ -2399,22 +2399,45 @@ Rules: `military/sight.ts`; fire in `military/combat.ts`.
 
 ## 12.8 Ways over land (2027-01-02)
 
-Convoys cannot cross water or mountains (owner's request). It is the first use of path finding, and is built so that armies and boats can use it later.
+Convoys and armies cannot cross water or mountains (owner's request). It is built so that boats and mountain troops can use it later.
 
 ### Rules
 
-- **Terrain says what it stops.** `blocks` in a terrain definition lists movement classes, and `convoy.movement` says which one convoys are (`wheeled`). Both water and mountains block it. A bridge, a ship or a mountain unit needs a new class or a new entry, not new code.
+- **Terrain says what it stops.** `blocks` in a terrain definition lists movement classes. `convoy.movement` (`wheeled`) and `army.movement` (`foot`) say which one each is. Both water and mountains block both. A bridge, a ship or a mountain unit needs a new class or a new entry, not new code.
 - **The two ends can always be stood on.** A warehouse on a mountain, or a building on the water, is left and entered across an edge. Buildings in between block nothing.
 - **Nothing slips through a corner.** Two blocked tiles that touch diagonally are a wall.
-- **Where there is no way,** the convoy goes to the reachable tile closest to its destination as the crow flies, and waits. Every 6 game hours (`convoy.rerouteMinutes`) it looks again. Its owner is told when it sets out, and the shipping tab and schedule dialog warn beforehand. It can still be raided and escorted. Terrain does not change during a game today, so looking again only matters once something does (a bridge, say).
+- **Where there is no way,** whatever moves goes to the reachable tile closest to its goal as the crow flies, and stops. Its owner is told.
+- **A stopped convoy goes home.** It waits 6 game hours (`convoy.strandedWaitMinutes`) and looks once more. If there is still no way, it turns back to the store it left from. Where that is gone, or was never its owner's (traded goods, plunder), it takes the closest store it can reach in a straight line among those with a way. A schedule does not send a convoy that could not get there; it says so and tries again next time.
+- **Ground that cannot be left.** Whoever is in the middle of blocked ground, with nothing open beside them (a building in a lake, say), makes straight for the closest open tile.
 - **Which store goods go to has not changed.** Redirected convoys, plunder and deliveries still choose by straight distance.
-- Speed is unchanged, so a detour takes longer. An escort walks the same way.
+- Speed is unchanged, so a detour takes longer. An escort walks the convoy's way.
+
+### Armies (2027-01-02)
+
+Every march goes over land: moving, retreating, entering, attacking, joining, escorting and pursuing.
+
+| Order | Where there is no way |
+|---|---|
+| March | It stops at the closest land it can reach. A march into water or a mountain ends on the shore. If it is there already, the order is refused (`NO_WAY`) |
+| Enter or attack a building | It walks as close as it can, then gives up the order and its owner is told |
+| Bombard | It walks as close as it can. Out of range, the bombardment ends |
+| Pursue, raid, escort | It waits as close as it can get, and follows again when the other changes course |
+| Retreat | Refused if the way would end inside the battle |
+
+- **An attack stops at the first point of the way that is in range** of the building, not on a straight line from it.
+- **A march may end on water or a mountain only where something is**: a building, or a battle.
+- **Range, sight, battles and guns ignore terrain in between.** Two armies on either side of a river fight if they are within 2 tiles.
+- **Preview.** `GET /api/armies/routes` says how far each of the player's armies would march to a place, and whether it would get there. The order banner and the dialog that picks an army use it; until it answers they show the straight distance.
 
 ### Journeys with turns
 
 A `MovementLeg` has an optional `via`: the points where it turns. The speed is constant over its whole length, so the position still follows from the leg and the clock, and nothing is saved or sent while something travels. Encounters are still calculated exactly (13.2): every turn is one more moment at which a velocity changes. Saved in the `via` column of `convoys` and `armies` (escorts need it too).
 
-A change of speed, when an escort joins or leaves, keeps the way ahead. A new way is only looked for when a convoy sets out, loses its destination, or has waited.
+A change of speed, when an escort joins or leaves, keeps the way ahead. A new way is only looked for when somebody gets an order, a convoy sets out, loses its destination or has waited, or a pursuit or raid has to follow a change of course.
+
+### Meeting over land
+
+**Encounters are still predicted, not found by ticking (decided 2027-01-02).** Everything still moves in straight pieces at constant speed, so the moment two come within reach has an exact answer for any number of turns. A pursuer aims as follows (`interceptLeg`): first where it would meet the target as the crow flies; if the way there is longer, it aims where the target will be by the time it arrives, up to 8 times, and then at the end of the target's way. It may so meet the target a little later than the best possible, never not at all. Ticking would only be needed if movement stopped being predictable, for example if units steered around each other (T14).
 
 ### Finding the way
 
@@ -2422,13 +2445,13 @@ A change of speed, when an escort joins or leaves, keeps the way ahead. A new wa
 |---|---|
 | Grid, regions, A* and straightening | `world/tile-search.ts`. It imports nothing, so a worker thread can load it |
 | Cache, and exact start and end points | `world/router.ts` |
-| One router per world, and the worker | `apps/server/src/routing` |
+| One router per world and kind of blocked terrain, and the worker | `apps/server/src/routing` |
 
 - **Regions.** When a grid is built, joined tiles get one number. Whether there is a way is then known at once, and a search never floods the map to find out that there is none.
 - **A\* over eight neighbours,** with ties broken by tile number, so the same question always has the same answer, also after a restart.
 - **Straightening.** Every tile that can be passed by going straight is left out. A way is a few points (4 on average), which is what is stored and sent.
 - **Cache.** The 10,000 ways used last, by pair of tiles, and the same way back. Terrain is all they depend on, so they serve all players.
-- **Worker thread.** The simulation needs an answer at once, so the router searches on the spot if it has to. What can be foreseen is searched in a worker: asking how long a journey takes (`GET /api/convoys/route`, which the client does before anyone sends) fills the cache, and the send that follows finds it there. If the worker fails, the router searches itself.
+- **Worker thread.** The simulation needs an answer at once, so the router searches on the spot if it has to. What can be foreseen is searched in a worker: asking how long a journey takes (`GET /api/convoys/route` and `GET /api/armies/routes`, which the client does before anyone gives the order) fills the cache, and the send that follows finds it there. If the worker fails, the router searches itself.
 - **Not done: a second level of chunks (HPA\*).** On the 128 × 128 map a search takes 0.17 ms in the middle case and 2.6 ms at worst of 500 random pairs; on the same map repeated to 384 × 384, 1.4 ms and 9 ms (measured 2027-01-02). It would add code and give worse ways. Look again for much larger worlds.
 
 # 13. Battle formation and proximity detection
@@ -2905,7 +2928,7 @@ No complex pathfinding is required.
 
 This mechanic should use the same movement calculations and proximity detection as ordinary movement.
 
-**Implementation (Milestone 6).** `interceptLeg` aims at the point where the army can **meet** its target, not at where the target is now. The course changes only when the target's does, so nothing has to run in between. A target that cannot be caught on the way is followed to its destination. While a truce lasts, the pursuer waits beside its target. If the target disbands or enters a garrison, the pursuer finishes its walk.
+**Implementation (Milestone 6).** `interceptLeg` aims at the point where the army can **meet** its target, not at where the target is now. The course changes only when the target's does, so nothing has to run in between. A target that cannot be caught on the way is followed to its destination. While a truce lasts, the pursuer waits beside its target. If the target disbands or enters a garrison, the pursuer finishes its walk. Since 2027-01-02 both go over land (12.8, *Meeting over land*).
 
 ## 15.3 Avoiding infinite battle duplication
 
@@ -5167,6 +5190,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 8.15, 12.4, 12.6, 12.8, 15.2, 30.1 | Owner's choices: armies go round water and mountains too, with encounters still predicted; a convoy with no way waits and then turns back. |
 | 2027-01-02 | After M8 | 6.2, 8.10, 12.4, 12.8 (new), 13.2, 20.10, 30.1 | Path finding (owner's request), first for convoys: they go round water and mountains, and wait where there is no way. |
 | 2027-01-02 | After M8 | 7.2, 7.4, 7.8 (new), 8.8, 9.9 (new), 10.6, 10.7 (new), 11.1, 18.4, 18.8, 19.2, 20.3, 20.5, 20.8, 21, 22.5, 22.6, 30.1 | Owner's requests: constructions can be cancelled and buildings taken down for scrap; each capital is dearer than the last; missing materials can be bought while ordering; trading posts take standing buy and sell orders; research can be queued; a market tax; the server keeps tariffs and tax in an account; selling defaults to the largest store. |
 | 2027-01-02 | After M8 | 1.2, 2.1, 6.4, 6.5, 7.1, 7.2, 14.9, 16.1, 16.6, 17.2, 18.2, 20.2, 20.3, 21.1, 24.3, 28, 30.1 | Borders (owner's choice): capitals and outposts hold land that spreads over the terrain, outposts need a connection to a capital, and nobody else can build there. Replaces the protected circle and the claims. `protectionRadius` is now `supportRadius`, and only helps armies. Capital circles are shown only when selected. Worked out by zone, without a worker thread; the measurements are in 6.4. |
@@ -5286,7 +5310,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 ## 30.1 Open questions
 
-- **A convoy with no way waits for ever (12.8).** Its goods are out of reach, it holds room at its destination, it counts as one of the owner's convoys, and a schedule waits for it. It cannot be recalled, and terrain does not change. Should it come home, or can its owner call it back?
+- **Ways over land (12.8, 2027-01-02).** Claude chose these: armies are a movement class of their own that the same terrain stops; a scheduled convoy with no way is not sent; battles and guns reach across water and mountains; a building in the middle of a lake can be left in a straight line but not reached.
 
 - **Rules of 7.8 to 10.7 chosen without review (2027-01-02).** Claude decided these: the second capital costs 3 times the list price; a free building gives back no materials; a building must be emptied first and cannot be removed under attack; the market tax is rounded up and does not touch trades between players; the market fills a trade order only when prices step, at its own price; a queued project is paid when ordered and cannot be cancelled.
 - **Farming scrap (7.8).** A cheap building built and taken down gives 100 to 1000 scrap for a few materials and an hour of a builder. It does not matter while scrap is useless. Before scrap gets a use, should the yield follow the cost of the building?
