@@ -530,6 +530,8 @@ export const gameConfigSchema = z.object({
     /** How strongly a larger army is slowed down (spec 12.5). */
     sizeCoefficient: z.number().nonnegative(),
     /** Units change between an army and another army or a garrison within this many tiles. */
+    /** Which terrain stops an army: see `blocks` of the terrain. */
+    movement: movementClassSchema,
     interactionRange: z.number().positive(),
     maxPerPlayer: z.number().int().positive(),
   }),
@@ -628,8 +630,8 @@ export const gameConfigSchema = z.object({
     speed: z.number().positive(),
     /** Which terrain stops it: see `blocks` of the terrain. */
     movement: movementClassSchema,
-    /** Game minutes after which a convoy that found no way looks again. */
-    rerouteMinutes: z.number().positive(),
+    /** Game minutes that a convoy which found no way waits, before it turns back. */
+    strandedWaitMinutes: z.number().positive(),
     /** How many a player can have, on the road or on a schedule. Trades and plunder do not count. */
     maxPerPlayer: z.number().int().positive(),
     /** An army raids a convoy from this many tiles away. */

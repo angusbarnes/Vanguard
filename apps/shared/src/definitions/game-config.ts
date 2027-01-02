@@ -22,7 +22,14 @@ export const GAME_CONFIG = {
   research: { queueLength: 2 },
   salvage: { refundPercent: 25, yields: { scrap: { min: 100, max: 1000 } } },
   /** Army movement and organisation (spec 12.3 to 12.5). */
-  army: { baseSpeed: 8, sizeCoefficient: 0.05, interactionRange: 1, maxPerPlayer: 20 },
+  army: {
+    baseSpeed: 8,
+    sizeCoefficient: 0.05,
+    interactionRange: 1,
+    maxPerPlayer: 20,
+    /** Which terrain stops it (spec 12.8). */
+    movement: 'foot',
+  },
   /** Battles (spec 13 to 15). */
   battle: {
     engagementRadius: 2,
@@ -67,8 +74,8 @@ export const GAME_CONFIG = {
     speed: 6,
     /** Which terrain stops it (spec 12.8). */
     movement: 'wheeled',
-    /** Game minutes after which one that found no way looks again. */
-    rerouteMinutes: 6 * 60,
+    /** Game minutes that one that found no way waits, before it turns back. */
+    strandedWaitMinutes: 6 * 60,
     maxPerPlayer: 10,
     raidRange: 1,
     plunderPerUnit: 20,

@@ -93,8 +93,26 @@ export function searchTiles(grid: TravelGrid, from: number, to: number): TileRou
   return { tiles: straighten(grid, shortestPath(grid, from, goal), from, goal), reaches };
 }
 
+/** Whether a tile is closed and has nothing open beside it, as in the middle of a lake. */
+export const isEnclosed = (grid: TravelGrid, tile: number): boolean =>
+  !grid.open[tile] && regionsAt(grid, tile).size === 0;
+
+/** The open tile closest to one as the crow flies; null on a map with none. */
+export function nearestOpen({ width, open }: TravelGrid, from: number): number | null {
+  let best: number | null = null;
+  let nearest = Infinity;
+  for (let tile = 0; tile < open.length; tile++) {
+    if (!open[tile]) continue;
+    const d =
+      ((tile % width) - (from % width)) ** 2 +
+      (Math.floor(tile / width) - Math.floor(from / width)) ** 2;
+    if (d < nearest) [best, nearest] = [tile, d];
+  }
+  return best;
+}
+
 /** Of the tiles that can be reached, the one closest to the goal as the crow flies. */
-function closestReachable(grid: TravelGrid, from: number, to: number): number {
+export function closestReachable(grid: TravelGrid, from: number, to: number): number {
   const { width } = grid;
   const regions = regionsAt(grid, from);
   const distance = (tile: number) =>

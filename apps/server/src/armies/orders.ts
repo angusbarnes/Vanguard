@@ -1,6 +1,8 @@
 import { type Transaction, type WorldRow, type DbExecutor } from '@vanguard/db';
+import type { z } from 'zod';
 import {
   changeCourse,
+  cutWithin,
   distanceBetween,
   escortConvoy,
   gunReach,
@@ -10,6 +12,7 @@ import {
   positionAt,
   pursue,
   pursueConvoy,
+  routeLength,
   sendToBuilding,
   standingAt,
   strikeDamage,
@@ -20,6 +23,8 @@ import {
 } from '@vanguard/game-engine';
 import type {
   Army,
+  ArmyRouteResponse,
+  armyRouteQuerySchema,
   ArmyStance,
   BombardmentTarget,
   JoinBattleRequest,
@@ -36,7 +41,7 @@ import { readWorld } from '../world/queue';
 import { publishToPlayer } from '../realtime/publish';
 import { getGameTime } from '../clock/service';
 import { knownCompletions, loadResearch } from '../research/service';
-import { loadArmies, toArmy, withHoldings } from './records';
+import { legOf, loadArmies, toArmy, withHoldings } from './records';
 
 /**
  * Army queries and orders (spec 12.4, 12.6, 15). An order stores one straight
@@ -85,15 +90,29 @@ export async function moveArmy(
   if (x < 0 || y < 0 || x > world.width || y > world.height) {
     throw new AppError(400, 'OUTSIDE_WORLD', 'That is outside the world.');
   }
-  return giveOrder(ctx, world, playerId, armyId, (military, army) => {
+  return giveOrder(ctx, world, playerId, armyId, async (military, army, tx) => {
     const { simulation, state, now } = military;
     requireWayOut(ctx, military, army, destination);
     if (distanceBetween(positionAt(army.leg, now), destination) < MIN_DISTANCE) {
       throw new AppError(409, 'ALREADY_THERE', `${nameOf(military, army)} is already there.`);
     }
-    changeCourse(simulation, state, army, now, {
-      leg: marchLeg(simulation, state, army, { x, y }, now),
-    });
+    const leg = marchLeg(simulation, state, army, { x, y }, now, true);
+    const short = distanceBetween(leg.destination, destination) >= MIN_DISTANCE;
+    if (short && !isMoving(leg, now)) {
+      throw new AppError(
+        409,
+        'NO_WAY',
+        `There is no way over land there. ${nameOf(military, army)} is as close as it can get.`,
+      );
+    }
+    // A retreat that ends in the battle it leaves is none.
+    requireWayOut(ctx, military, army, leg.destination);
+    changeCourse(simulation, state, army, now, { leg });
+    if (short) {
+      await publishToPlayer(tx, playerId, 'player.notification', {
+        message: `There is no way over land there. ${nameOf(military, army)} goes as far as it can.`,
+      });
+    }
   });
 }
 
@@ -131,7 +150,8 @@ export async function stationArmy(
       throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
     }
     requireGarrison(ctx, building, m.now);
-    requireWayOut(ctx, m, army, building.position);
+    const leg = marchLeg(m.simulation, m.state, army, building.position, m.now);
+    requireWayOut(ctx, m, army, leg.destination);
     sendToBuilding(m.simulation, m.state, army, { buildingId, order: 'station' }, m.now);
   });
   // It may have been next to the building, and be inside already.
@@ -363,6 +383,38 @@ export async function joinBattle(
   });
 }
 
+/**
+ * How far each army of a player would have to march to a place by the way over
+ * land, and whether it would get there (spec 12.8).
+ */
+export async function previewMarch(
+  ctx: GameContext,
+  world: WorldRow,
+  playerId: string,
+  { x, y, range, onLand }: z.output<typeof armyRouteQuerySchema>,
+): Promise<ArmyRouteResponse> {
+  const to = { x: Math.min(x, world.width), y: Math.min(y, world.height) };
+  const { router, starts } = await readWorld(ctx, async () => {
+    const now = await getGameTime(ctx, ctx.db, world.id);
+    const starts = (await loadArmies(ctx.db, { worldId: world.id }))
+      .filter((a) => a.ownerPlayerId === playerId)
+      .map((a) => ({ armyId: a.id, from: positionAt(legOf(a), now) }));
+    const { movement } = ctx.definitions.config.army;
+    return { router: await ctx.routes.of(ctx.db, world.id, movement), starts };
+  });
+  // Outside the turn: a long search holds up nobody.
+  await Promise.all(starts.map(({ from }) => ctx.routes.prepare(router, from, to)));
+  const routes = starts.map(({ armyId, from }) => {
+    const route = router.find(from, to, onLand);
+    const points = range > 0 ? cutWithin(route.points, to, range) : route.points;
+    const end = points.at(-1)!;
+    // It gets there if it ends in range, or on the spot.
+    const reaches = range > 0 ? distanceBetween(end, to) <= range + 1e-6 : route.reaches;
+    return { armyId, distance: routeLength({ points }), reaches };
+  });
+  return { routes };
+}
+
 /** Armies that get to where they were going at a moment in game time (ms). */
 export const armiesArrivingAt = (db: DbExecutor, worldId: string, at: number): string[] =>
   memoryOf(db)
@@ -398,10 +450,10 @@ async function giveOrder(
   world: WorldRow,
   playerId: string,
   armyId: string,
-  order: (military: Military, army: ArmyState) => void,
+  order: (military: Military, army: ArmyState, tx: Transaction) => void | Promise<void>,
 ): Promise<Army> {
   const military = await commandWorld(ctx, world.id, async (tx, m) => {
-    order(m, ownArmy(m, playerId, armyId));
+    await order(m, ownArmy(m, playerId, armyId), tx);
   });
   return ownView(military, armyId);
 }

@@ -1,5 +1,13 @@
 import { distanceBetween, tileCentre, type MapPoint } from '../military/movement';
-import { isClear, searchTiles, type TileRoute, type TravelGrid } from './tile-search';
+import {
+  closestReachable,
+  isClear,
+  isEnclosed,
+  nearestOpen,
+  searchTiles,
+  type TileRoute,
+  type TravelGrid,
+} from './tile-search';
 
 /**
  * Routes between two places on one grid, remembered (spec 12.8). A search only
@@ -14,7 +22,12 @@ export interface Route {
   reaches: boolean;
 }
 
-export type RouteFinder = (from: MapPoint, to: MapPoint) => Route;
+export type RouteFinder = (
+  from: MapPoint,
+  to: MapPoint,
+  /** The far end has to be ground that can be crossed, and not a building on a mountain say. */
+  onLand?: boolean,
+) => Route;
 
 /** How far it is along a route, in tiles. */
 export const routeLength = ({ points }: Pick<Route, 'points'>): number =>
@@ -62,8 +75,21 @@ export class Router {
     return back?.reaches ? { tiles: back.tiles.toReversed(), reaches: true } : undefined;
   }
 
-  find: RouteFinder = (from, to) => {
+  find: RouteFinder = (from, to, onLand = false) => {
     const [start, goal] = [this.tileAt(from), this.tileAt(to)];
+    // In the middle of ground that it cannot cross, it makes straight for the edge.
+    if (isEnclosed(this.grid, start)) {
+      const out = nearestOpen(this.grid, start);
+      if (out !== null) {
+        const rest = this.find(this.centre(out), to, onLand);
+        return { ...rest, points: [from, ...rest.points] };
+      }
+    }
+    if (onLand && !this.grid.open[goal]) {
+      const near = closestReachable(this.grid, start, goal);
+      const points = near === start ? [from] : this.find(from, this.centre(near)).points;
+      return { points, reaches: false };
+    }
     let route = this.recall(start, goal);
     if (!route) {
       route = searchTiles(this.grid, start, goal);
@@ -71,6 +97,11 @@ export class Router {
     }
     return this.fit(route, from, to, start, goal);
   };
+
+  private centre(tile: number): MapPoint {
+    const { width } = this.grid;
+    return tileCentre({ x: tile % width, y: Math.floor(tile / width) });
+  }
 
   /** Puts the exact places at the two ends of a way over tiles. */
   private fit(
@@ -80,8 +111,7 @@ export class Router {
     start: number,
     goal: number,
   ): Route {
-    const { width } = this.grid;
-    const points = tiles.map((t) => tileCentre({ x: t % width, y: Math.floor(t / width) }));
+    const points = tiles.map((t) => this.centre(t));
     // Nowhere to go: it stays where it is.
     if (!reaches && points.length === 1) return { points: [from], reaches };
     if (reaches) points[points.length - 1] = to;

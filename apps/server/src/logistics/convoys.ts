@@ -73,10 +73,11 @@ export async function previewRoute(
       if (!building) throw new AppError(404, 'BUILDING_NOT_FOUND', 'You have no such building.');
       return centreOf(building);
     });
-    return { router: await ctx.routes.of(ctx.db, world.id), from: from!, to: to! };
+    const { movement } = ctx.definitions.config.convoy;
+    return { router: await ctx.routes.of(ctx.db, world.id, movement), from: from!, to: to! };
   });
   // Outside the turn: a long search holds up nobody.
-  await ctx.routes.prepare(world.id, router, from, to);
+  await ctx.routes.prepare(router, from, to);
   const route = router.find(from, to);
   return { ...route, distance: routeLength(route) };
 }

@@ -91,6 +91,14 @@ export async function recordAtBuilding(
       );
       return;
     }
+    case 'order_unreachable': {
+      const army = recordOf(military, event.armyId);
+      await notify(
+        army.ownerPlayerId,
+        `There is no way over land to the ${place}. ${army.name} has stopped as close as it can get.`,
+      );
+      return;
+    }
     case 'siege_abandoned': {
       const army = recordOf(military, event.armyId);
       await notify(army.ownerPlayerId, `${army.name} is too weak to damage the ${place}.`);

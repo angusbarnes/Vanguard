@@ -1,5 +1,6 @@
 import type {
   ArmyListResponse,
+  ArmyRouteResponse,
   ArmyResponse,
   ArmyStance,
   BombardmentTarget,
@@ -11,6 +12,10 @@ import type {
 import { apiRequest } from './http';
 
 export const fetchArmies = () => apiRequest<ArmyListResponse>('GET', '/api/armies');
+
+/** `query` says where to: see `armyRouteQuerySchema`. */
+export const fetchArmyRoutes = (query: string) =>
+  apiRequest<ArmyRouteResponse>('GET', `/api/armies/routes?${query}`);
 
 export const createArmy = (request: CreateArmyRequest) =>
   apiRequest<ArmyResponse>('POST', '/api/armies', request);

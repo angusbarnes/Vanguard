@@ -16,7 +16,14 @@ import {
   type Stance,
 } from './combat';
 import { nameBattle, roundLuck } from './fate';
-import { areaOf, comeNear, firstContact, interceptLeg, leavesCircleAt } from './encounters';
+import {
+  areaOf,
+  comeNear,
+  cutWithin,
+  firstContact,
+  interceptLeg,
+  leavesCircleAt,
+} from './encounters';
 import {
   considerConvoys,
   considerEscorts,
@@ -34,9 +41,9 @@ import {
   isMoving,
   positionAt,
   standingAt,
-  travelTime,
   type MapPoint,
   type MovementLeg,
+  legThrough,
 } from './movement';
 import {
   researchEffects,
@@ -257,6 +264,8 @@ type BuildingOccurrence = { buildingId: string; armyId: string } & (
   | { type: 'siege_started' }
   /** The army has become too weak to do any damage. */
   | { type: 'siege_abandoned' }
+  /** There is no way over land to the building of its order, which it gives up. */
+  | { type: 'order_unreachable' }
   | { type: 'building_damaged'; health: number }
   /**
    * `captured` units have joined the army. A building that falls to bombardment
@@ -288,6 +297,8 @@ export interface SimulationContext {
   terrainAt: (x: number, y: number) => string | undefined;
   /** Finds the way over land for convoys (spec 12.8). Without it they go straight. */
   route?: RouteFinder;
+  /** The same for armies, which need not be stopped by the same ground. */
+  march?: RouteFinder;
 }
 
 export const isInBattle = (p: ParticipantState): boolean =>
@@ -404,9 +415,31 @@ export function sendToBuilding(
   const building = state.buildings.get(target.buildingId);
   if (!building) throw new Error(`Building ${target.buildingId} is not standing`);
   changeCourse(ctx, state, army, now, {
-    leg: marchLeg(ctx, state, army, placeAt(ctx, building, target.order, army, now), now),
+    leg: approachLeg(ctx, state, army, building.position, rangeOf(ctx, target.order), now),
     target,
   });
+}
+
+/** The way over land for an army from one place to another (spec 12.8). */
+export const marchWay = (
+  ctx: SimulationContext,
+  from: MapPoint,
+  to: MapPoint,
+  /** The army has to end on ground that it can cross, unlike at a building. */
+  onLand = false,
+): MapPoint[] => ctx.march?.(from, to, onLand).points ?? [from, to];
+
+/** A march through points, at the speed that an army has now. */
+function legAlong(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  points: readonly MapPoint[],
+  now: number,
+): MovementLeg {
+  const speed = speedOf(ctx, state, army, now);
+  if (speed <= 0) throw new Error(`Army ${army.id} cannot move`);
+  return points.length > 1 ? legThrough(points, now, speed) : standingAt(points[0]!, now);
 }
 
 /** The way from where an army is now to a point, at the speed it has now. */
@@ -416,16 +449,27 @@ export function marchLeg(
   army: ArmyState,
   to: MapPoint,
   now: number,
+  onLand = false,
 ): MovementLeg {
-  const start = positionAt(army.leg, now);
-  const speed = speedOf(ctx, state, army, now);
-  if (speed <= 0) throw new Error(`Army ${army.id} cannot move`);
-  return {
-    start,
-    destination: to,
-    departureAt: now,
-    arrivalAt: now + travelTime(distanceBetween(start, to), speed),
-  };
+  return legAlong(ctx, state, army, marchWay(ctx, positionAt(army.leg, now), to, onLand), now);
+}
+
+/**
+ * The march from where an army is to within `range` of a place. Where there is no
+ * way so close, it goes as far as it can.
+ */
+export function approachLeg(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  army: ArmyState,
+  place: MapPoint,
+  range: number,
+  now: number,
+): MovementLeg {
+  const from = positionAt(army.leg, now);
+  if (distanceBetween(from, place) <= range + THERE) return standingAt(from, now);
+  const way = marchWay(ctx, from, place);
+  return legAlong(ctx, state, army, range > 0 ? cutWithin(way, place, range) : way, now);
 }
 
 /** How fast an army sets out: it loads what it can first. */
@@ -1099,27 +1143,9 @@ export const THERE = 1e-6;
 export const garrisonOf = (ctx: SimulationContext, building: BuildingState) =>
   ctx.registry.buildings.get(building.type)?.garrison;
 
-/** Where an army has to stand to carry out its order at a building. */
-function placeAt(
-  ctx: SimulationContext,
-  building: BuildingState,
-  order: BuildingOrder['order'],
-  army: ArmyState,
-  now: number,
-): MapPoint {
-  const { position } = building;
-  if (order === 'station') return position;
-  const from = positionAt(army.leg, now);
-  const distance = distanceBetween(from, position);
-  const { range } = ctx.registry.config.siege;
-  if (distance <= range + THERE) return from;
-  // It stops as soon as the building is in range.
-  const part = range / distance;
-  return {
-    x: position.x + (from.x - position.x) * part,
-    y: position.y + (from.y - position.y) * part,
-  };
-}
+/** How close an army has to be to carry out an order at a building: in range, or on it. */
+const rangeOf = (ctx: SimulationContext, order: BuildingOrder['order']): number =>
+  order === 'station' ? 0 : ctx.registry.config.siege.range;
 
 /** An army without anything else to do carries out its order at a building, or walks there. */
 function actAtBuilding(
@@ -1142,10 +1168,16 @@ function actAtBuilding(
     dropOrder(state, army);
     return;
   }
-  const place = placeAt(ctx, building, target.order, army, at);
-  if (distanceBetween(positionAt(army.leg, at), place) > THERE) {
-    // A battle or a pursuit has taken it elsewhere.
-    army.leg = marchLeg(ctx, state, army, place, at);
+  const range = rangeOf(ctx, target.order);
+  if (distanceBetween(positionAt(army.leg, at), building.position) > range + THERE) {
+    // A battle or a pursuit has taken it elsewhere, or this is as far as it can get.
+    const leg = approachLeg(ctx, state, army, building.position, range, at);
+    if (!isMoving(leg, at)) {
+      dropOrder(state, army);
+      log.push({ type: 'order_unreachable', at, armyId: army.id, buildingId: building.id });
+      return;
+    }
+    army.leg = leg;
     army.nextStrikeAt = null;
     state.changedArmies.add(army.id);
     adjustPursuers(ctx, state, army, at);
@@ -1328,6 +1360,7 @@ function pursuitLeg(
     target.leg,
     now,
     Math.max(army.engageableFrom, target.engageableFrom),
+    (from, to) => marchWay(ctx, from, to),
   );
 }
 

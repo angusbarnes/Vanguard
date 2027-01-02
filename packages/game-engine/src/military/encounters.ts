@@ -1,10 +1,10 @@
 import { HOUR_MS } from '../clock/game-clock';
 import {
   distanceBetween,
+  legThrough,
   passingTimes,
   pointsOf,
   positionAt,
-  travelTime,
   type MapPoint,
   type MovementLeg,
 } from './movement';
@@ -77,20 +77,47 @@ export function firstContact(
   return null;
 }
 
-/** When a straight leg that starts inside a circle leaves it; null if it ends inside. */
+/** When a leg that starts inside a circle first leaves it; null if it never does. */
 export function leavesCircleAt(leg: MovementLeg, centre: MapPoint, radius: number): number | null {
-  if (distanceBetween(leg.destination, centre) <= radius) return null;
-  const p = { x: leg.start.x - centre.x, y: leg.start.y - centre.y };
-  const d = { x: leg.destination.x - leg.start.x, y: leg.destination.y - leg.start.y };
+  const points = pointsOf(leg);
+  const times = passingTimes(leg);
+  // The first piece that ends outside is the one that starts inside and leaves.
+  const out = points.findIndex((p, i) => i > 0 && distanceBetween(p, centre) > radius);
+  if (out < 0) return null;
+  const [from, to] = [points[out - 1]!, points[out]!];
+  const p = { x: from.x - centre.x, y: from.y - centre.y };
+  const d = { x: to.x - from.x, y: to.y - from.y };
   const root = circleCrossings(p, d, radius)?.[1] ?? 0;
   const progress = Math.min(1, Math.max(0, root));
-  return Math.ceil(leg.departureAt + progress * (leg.arrivalAt - leg.departureAt));
+  return Math.ceil(times[out - 1]! + progress * (times[out]! - times[out - 1]!));
 }
+
+/** A way as far as the first point of it that is within `radius` of a place: all of it if none is. */
+export function cutWithin(
+  points: readonly MapPoint[],
+  centre: MapPoint,
+  radius: number,
+): MapPoint[] {
+  if (distanceBetween(points[0]!, centre) <= radius) return [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const [from, to] = [points[i - 1]!, points[i]!];
+    const p = { x: from.x - centre.x, y: from.y - centre.y };
+    const d = { x: to.x - from.x, y: to.y - from.y };
+    const root = circleCrossings(p, d, radius)?.[0];
+    if (root === undefined || root < 0 || root > 1) continue;
+    return [...points.slice(0, i), { x: from.x + d.x * root, y: from.y + d.y * root }];
+  }
+  return [...points];
+}
+
+/** How often a way to a meeting is looked for again, as the meeting point moves. */
+const ATTEMPTS = 8;
 
 /**
  * The course on which an army meets a target soonest, but not before
  * `notBefore`: if it is there earlier, it waits. A target that cannot be
- * caught on the way is met at its destination.
+ * caught on the way is met at its destination. `way` gives the way over land;
+ * without it the army goes straight.
  */
 export function interceptLeg(
   start: MapPoint,
@@ -98,17 +125,18 @@ export function interceptLeg(
   target: MovementLeg,
   now: number,
   notBefore: number,
+  way: (from: MapPoint, to: MapPoint) => readonly MapPoint[] = (from, to) => [from, to],
 ): MovementLeg {
-  const destination = positionAt(
-    target,
-    meetingTime(start, speed / HOUR_MS, target, now, notBefore),
-  );
-  return {
-    start,
-    destination,
-    departureAt: now,
-    arrivalAt: now + travelTime(distanceBetween(start, destination), speed),
-  };
+  // As the crow flies first, which no way over land can beat.
+  let meet = meetingTime(start, speed / HOUR_MS, target, now, notBefore);
+  for (let attempt = 1; ; attempt++) {
+    const points = way(start, positionAt(target, meet));
+    const leg = legThrough(points.length > 1 ? points : [start, start], now, speed);
+    // There in time, or the target has no further to go.
+    if (leg.arrivalAt <= Math.max(meet, notBefore) + 1000 || meet >= target.arrivalAt) return leg;
+    // The way is longer than that: meet it where it has got to by then.
+    meet = attempt < ATTEMPTS ? leg.arrivalAt : target.arrivalAt;
+  }
 }
 
 function meetingTime(

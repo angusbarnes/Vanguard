@@ -256,6 +256,8 @@ async function dispatch(
   ) {
     return 'on_the_road';
   }
+  // A convoy that could not get there would only walk out and back.
+  if (military.simulation.route?.(centreOf(from), centreOf(to)).reaches === false) return 'no_way';
   const escort = await escortFor(tx, military, schedule, from);
   if (escort === 'away') return 'awaiting_escort';
 

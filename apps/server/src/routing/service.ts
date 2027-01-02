@@ -17,19 +17,28 @@ import { memoryOf } from '../world/memory';
  * the world does not wait for it.
  */
 export class RouteService {
-  /** By world. Terrain never changes while the game runs. */
+  /** By world and the terrain that stops. Terrain never changes while the game runs. */
   private readonly routers = new Map<string, Router>();
+  private readonly keys = new WeakMap<Router, string>();
   private worker: Worker | null = null;
-  /** Worlds whose grid the worker has. */
+  /** Grids that the worker has. */
   private readonly sent = new Set<string>();
   private readonly pending = new Map<number, (route: TileRoute | null) => void>();
   private lastRequest = 0;
 
   constructor(private readonly definitions: DefinitionRegistry) {}
 
-  /** The routes of convoys in a world. Only inside a turn. */
-  async of(db: DbExecutor, worldId: string): Promise<Router> {
-    const known = this.routers.get(worldId);
+  /**
+   * The ways in a world for what moves in one way (spec 12.8). Classes that the
+   * same terrain stops share them. Only inside a turn.
+   */
+  async of(db: DbExecutor, worldId: string, movement: string): Promise<Router> {
+    const blocking = [...this.definitions.terrain.values()]
+      .filter((terrain) => terrain.blocks?.includes(movement))
+      .map((terrain) => terrain.id)
+      .sort();
+    const key = `${worldId}:${blocking.join()}`;
+    const known = this.routers.get(key);
     if (known) return known;
     const world = memoryOf(db).worlds.get(worldId);
     if (!world) throw new Error(`There is no world ${worldId}`);
@@ -37,16 +46,14 @@ export class RouteService {
       .select({ x: worldTiles.x, y: worldTiles.y, terrainId: worldTiles.terrainId })
       .from(worldTiles)
       .where(eq(worldTiles.worldId, worldId));
-    const { movement } = this.definitions.config.convoy;
     const closed = new Set(
-      tiles
-        .filter((t) => this.definitions.terrain.get(t.terrainId)?.blocks?.includes(movement))
-        .map((t) => t.y * world.width + t.x),
+      tiles.filter((t) => blocking.includes(t.terrainId)).map((t) => t.y * world.width + t.x),
     );
     const router = new Router(
       buildTravelGrid(world.width, world.height, (x, y) => !closed.has(y * world.width + x)),
     );
-    this.routers.set(worldId, router);
+    this.routers.set(key, router);
+    this.keys.set(router, key);
     return router;
   }
 
@@ -54,21 +61,22 @@ export class RouteService {
    * Has the way between two places searched for, without holding up anything.
    * Never call this in a turn. Should the worker fail, the router searches itself.
    */
-  async prepare(worldId: string, router: Router, from: MapPoint, to: MapPoint): Promise<void> {
+  async prepare(router: Router, from: MapPoint, to: MapPoint): Promise<void> {
     const [start, goal] = [router.tileAt(from), router.tileAt(to)];
     if (router.knows(start, goal)) return;
+    const key = this.keys.get(router)!;
     const route = await new Promise<TileRoute | null>((resolve) => {
       const id = ++this.lastRequest;
       this.pending.set(id, resolve);
       const worker = (this.worker ??= this.startWorker());
       worker.postMessage({
         id,
-        key: worldId,
-        grid: this.sent.has(worldId) ? undefined : router.grid,
+        key,
+        grid: this.sent.has(key) ? undefined : router.grid,
         from: start,
         to: goal,
       });
-      this.sent.add(worldId);
+      this.sent.add(key);
     });
     if (route) router.remember(start, goal, route);
   }

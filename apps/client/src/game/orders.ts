@@ -78,6 +78,45 @@ export function siegeDuration(units: AssetBalances, building: PublicBuilding): n
   return Math.ceil(building.health / damage) * definitions.config.siege.strikeMinutes * 60_000;
 }
 
+/** Where an order takes an army, as far as finding the way there goes. */
+export interface Goal {
+  to: MapPoint;
+  /** How close it has to get. */
+  range: number;
+  /** Whether it has to end on ground it can cross: not so at a building or a battle. */
+  onLand: boolean;
+}
+
+export function goalOf(target: MapPoint, order: ArmyOrder, now: number): Goal {
+  const at = (to: MapPoint, range = 0, onLand = false) => ({
+    to: { x: to.x, y: to.y },
+    range,
+    onLand,
+  });
+  switch (order.type) {
+    case 'move':
+      return at(target, 0, true);
+    case 'station':
+      return at(tileCentre(order.building));
+    case 'attack':
+      // An attack begins as soon as the building is in range.
+      return at(tileCentre(order.building), definitions.config.siege.range);
+    case 'pursue':
+      return at(armyPosition(order.army, now));
+    case 'raid':
+    case 'escort':
+      return at(armyPosition(order.convoy, now));
+    case 'join':
+      return at(order.battle.location);
+  }
+}
+
+/** The way over land to a goal, by the server's reckoning (spec 12.8). */
+export interface Way {
+  distance: number;
+  reaches: boolean;
+}
+
 /** How far an army has to go to a place, and how long that takes if it leaves now. */
 export function journeyTo(
   army: Army,
@@ -86,8 +125,11 @@ export function journeyTo(
   now: number,
   research: ResearchResponse | null,
   stopShort = 0,
+  /** Until it is known, the distance is as the crow flies. */
+  way?: Way,
 ) {
-  const distance = Math.max(0, distanceBetween(armyPosition(army, now), to) - stopShort);
+  const distance =
+    way?.distance ?? Math.max(0, distanceBetween(armyPosition(army, now), to) - stopShort);
   const speed = speedOf(units, research, now, outOfFuel(units, army));
   return { distance, duration: speed > 0 ? travelTime(distance, speed) : null };
 }
@@ -112,37 +154,38 @@ export function previewOrder(
   order: ArmyOrder,
   now: number,
   research: ResearchResponse | null,
+  way?: Way,
 ): OrderPreview {
-  const journey = (to: MapPoint, stopShort = 0) => {
-    const { distance, duration } = journeyTo(army, units, to, now, research, stopShort);
-    return `${distance.toFixed(1)} tiles${duration === null ? '' : `, ${formatDuration(duration)}`}`;
+  const journey = () => {
+    const { to, range } = goalOf(target, order, now);
+    const { distance, duration } = journeyTo(army, units, to, now, research, range, way);
+    const length = `${distance.toFixed(1)} tiles${duration === null ? '' : `, ${formatDuration(duration)}`}`;
+    return way?.reaches === false ? `No way over land: it would stop after ${length}` : length;
   };
   switch (order.type) {
     case 'move':
       return {
         title: `${army.battleId ? 'Retreat' : 'March'} to ${formatTile(tileOf(target))}`,
-        detail: journey(target),
+        detail: journey(),
         verb: army.battleId ? 'Retreat' : 'March',
         hostile: false,
       };
     case 'station':
       return {
         title: `Go into ${describeBuilding(order.building, army.ownerId)}`,
-        detail: journey(tileCentre(order.building)),
+        detail: journey(),
         verb: 'Enter',
         hostile: false,
       };
     case 'attack': {
       const name = describeBuilding(order.building, army.ownerId);
       const siege = siegeDuration(units, order.building);
-      // An attack begins as soon as the building is in range.
-      const way = journey(tileCentre(order.building), definitions.config.siege.range);
       return {
         title: `Attack ${name}`,
         detail:
           siege === null
             ? 'Too weak to damage it. Engineers and guns can.'
-            : `${way}, then ${formatDuration(siege)} to destroy it`,
+            : `${journey()}, then ${formatDuration(siege)} to destroy it`,
         verb: 'Attack',
         hostile: true,
         ...(siege === null && { futile: true }),
@@ -152,7 +195,7 @@ export function previewOrder(
       const { army: other } = order;
       return {
         title: `Pursue ${other.name}`,
-        detail: `${other.ownerName}, ${other.size.toLocaleString()} units. ${journey(armyPosition(other, now))}`,
+        detail: `${other.ownerName}, ${other.size.toLocaleString()} units. ${journey()}`,
         verb: 'Pursue',
         hostile: true,
       };
@@ -160,21 +203,21 @@ export function previewOrder(
     case 'raid':
       return {
         title: `Raid ${order.convoy.ownerName}'s convoy`,
-        detail: `${order.convoy.size.toLocaleString()} goods. ${journey(armyPosition(order.convoy, now))}`,
+        detail: `${order.convoy.size.toLocaleString()} goods. ${journey()}`,
         verb: 'Raid',
         hostile: true,
       };
     case 'escort':
       return {
         title: 'Escort your convoy',
-        detail: `${order.convoy.size.toLocaleString()} goods. ${journey(armyPosition(order.convoy, now))}`,
+        detail: `${order.convoy.size.toLocaleString()} goods. ${journey()}`,
         verb: 'Escort',
         hostile: false,
       };
     case 'join':
       return {
         title: order.side ? `Reinforce the ${order.battle.name}` : `Join the ${order.battle.name}`,
-        detail: journey(order.battle.location),
+        detail: journey(),
         verb: 'Join',
         hostile: true,
       };

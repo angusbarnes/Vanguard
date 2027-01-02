@@ -122,6 +122,29 @@ export const bombardArmyRequestSchema = z.object({ target: bombardmentTargetSche
 /** In a battle, moving means retreating. */
 export const moveArmyRequestSchema = mapPointSchema;
 
+/**
+ * Asks how far the player's armies would have to march to a place. `range` is how
+ * close they have to get, and `onLand` is set where they have to end on ground
+ * that they can cross, and not at a building or a battle.
+ */
+export const armyRouteQuerySchema = z.object({
+  x: z.coerce.number().nonnegative(),
+  y: z.coerce.number().nonnegative(),
+  range: z.coerce.number().nonnegative().default(0),
+  onLand: z.enum(['true', 'false']).transform((v) => v === 'true'),
+});
+export const armyRouteResponseSchema = z.object({
+  routes: z.array(
+    z.object({
+      armyId: z.string().uuid(),
+      /** In tiles. */
+      distance: z.number().nonnegative(),
+      /** False if there is no way over land so far. */
+      reaches: z.boolean(),
+    }),
+  ),
+});
+
 /** An empty name asks for a new random one. */
 export const nameArmyRequestSchema = z.object({ name: visibleTextSchema(MAX_ARMY_NAME_LENGTH) });
 
@@ -141,6 +164,7 @@ export type Army = z.infer<typeof armySchema>;
 export type ArmyStance = z.infer<typeof armyStanceSchema>;
 export type BombardmentTarget = z.infer<typeof bombardmentTargetSchema>;
 export type Supplies = z.infer<typeof suppliesSchema>;
+export type ArmyRouteResponse = z.infer<typeof armyRouteResponseSchema>;
 export type ArmyListResponse = z.infer<typeof armyListResponseSchema>;
 export type UnitHolder = z.infer<typeof unitHolderSchema>;
 export type CreateArmyRequest = z.infer<typeof createArmyRequestSchema>;

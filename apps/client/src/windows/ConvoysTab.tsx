@@ -108,6 +108,7 @@ const TROUBLE: Record<ScheduleOutcome, string | null> = {
   no_room: 'There was no room at the other end',
   damaged: 'One of the stores is damaged',
   awaiting_escort: 'Waits for its escort',
+  no_way: 'There is no way over land between the stores',
 };
 
 function ScheduleEntry({ schedule }: { schedule: ConvoySchedule }) {

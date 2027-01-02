@@ -5,6 +5,8 @@ import { luckBetween, resolveRound, retreatLosses, unitTotal } from './combat';
 import { distanceBetween, positionAt, standingAt, travelTime, type MapPoint } from './movement';
 import {
   advanceMilitary,
+  marchLeg,
+  sendToBuilding,
   changeCourse,
   newArmy,
   nextMilitaryMoment,
@@ -14,6 +16,9 @@ import {
   type MilitaryState,
   type SimulationContext,
 } from './simulation';
+
+import { Router } from '../world/router';
+import { buildTravelGrid } from '../world/tile-search';
 
 const registry = loadDefaultDefinitions();
 const { battle: config } = registry.config;
@@ -348,4 +353,53 @@ it('uses the configured round length', () => {
   army('b', 'bob', 1, 0, { infantry: 50 });
   advance(0);
   expect(only().nextRoundAt).toBe(config.roundMinutes * MINUTE_MS);
+});
+
+describe('armies over land', () => {
+  /** A map five rows high from x = 0 to 29, with water where `isWater` says. */
+  const land = (isWater: (x: number, y: number) => boolean) => {
+    ctx.march = new Router(buildTravelGrid(30, 5, (x, y) => !isWater(x, y))).find;
+  };
+  const target = (x: number) => {
+    state.buildings.set('tower', {
+      id: 'tower',
+      ownerId: 'bob',
+      type: 'warehouse',
+      position: { x, y: 0.5 },
+      activeFrom: 0,
+      health: 100_000,
+      damagedAt: null,
+      units: {},
+      training: null,
+      defensive: false,
+      nextFireAt: null,
+    });
+  };
+
+  it('march round water', () => {
+    land((x, y) => x === 12 && y < 4);
+    const a = army('a', 'alice', 0.5, 0.5, { infantry: 100 });
+    const to = { x: 24.5, y: 0.5 };
+    changeCourse(ctx, state, a, 0, { leg: marchLeg(ctx, state, a, to, 0, true) });
+    expect(a.leg.via?.length).toBeGreaterThan(0);
+    expect(a.leg.destination).toEqual(to);
+  });
+
+  it('stop on the shore of water that they are sent into', () => {
+    land((x) => x >= 12);
+    const a = army('a', 'alice', 0.5, 0.5, { infantry: 100 });
+    const leg = marchLeg(ctx, state, a, { x: 20.5, y: 0.5 }, 0, true);
+    expect(leg.destination).toEqual({ x: 11.5, y: 0.5 });
+  });
+
+  it('give up an attack that they cannot get near, where they can get no closer', () => {
+    land((x) => x === 12);
+    target(24.5);
+    const a = army('a', 'alice', 0.5, 0.5, { infantry: 100, engineers: 10 });
+    sendToBuilding(ctx, state, a, { buildingId: 'tower', order: 'attack' }, 0);
+    const log = advance(100 * DAY);
+    expect(types(log)).toEqual(['order_unreachable']);
+    expect(a.target).toBeNull();
+    expect(a.leg.destination).toEqual({ x: 11.5, y: 0.5 });
+  });
 });

@@ -258,8 +258,8 @@ describe('an escort', () => {
 });
 
 describe('over land', () => {
-  const { rerouteMinutes } = registry.config.convoy;
-  const recheck = rerouteMinutes * MINUTE_MS;
+  const { strandedWaitMinutes } = registry.config.convoy;
+  const recheck = strandedWaitMinutes * MINUTE_MS;
   /** A map two rows high from x = 0 to 29, with water where `isWater` says. */
   const land = (isWater: (x: number, y: number) => boolean) => {
     ctx.route = new Router(buildTravelGrid(30, 5, (x, y) => !isWater(x, y))).find;
@@ -278,7 +278,7 @@ describe('over land', () => {
     expect(goesAlong(guard, load)).toBe(true);
   });
 
-  it('goes as far as it can where there is no way, and looks again from time to time', () => {
+  it('goes as far as it can where there is no way, waits, and looks once more', () => {
     land((x) => x === 12);
     building('home', 'alice', 24.5, 'warehouse', 0.5);
     const load = convoy({ iron: 5 }, { leg: standingAt({ x: 0.5, y: 0.5 }, 0) });
@@ -286,17 +286,45 @@ describe('over land', () => {
     const there = load.leg.arrivalAt;
     expect(load.leg.destination).toEqual({ x: 11.5, y: 0.5 });
 
-    expect(advance(there + 3 * recheck)).toEqual([]);
-    expect(state.convoys.get('convoy')!.leg).toMatchObject({
-      start: { x: 11.5, y: 0.5 },
-      destination: { x: 11.5, y: 0.5 },
-    });
+    expect(advance(there + recheck - 1)).toEqual([]);
+    expect(load.leg.destination).toEqual({ x: 11.5, y: 0.5 });
 
-    // The water is gone: the next look finds the way.
+    // The water is gone by then: it goes on.
     land(() => false);
-    const log = advance(there + 5 * recheck + DAY);
+    const log = advance(there + recheck + DAY);
+    expect(of(log, 'convoy_turned_back')).toEqual([]);
     expect(of(log, 'convoy_arrived')).toMatchObject([
-      { at: there + 4 * recheck + (13 / speed) * HOUR_MS, buildingId: 'home' },
+      { at: there + recheck + (13 / speed) * HOUR_MS, buildingId: 'home' },
     ]);
+  });
+
+  /** A convoy from a store at (0.5, 0.5) that finds water at x = 12. */
+  const stranded = () => {
+    land((x) => x === 12);
+    building('from', 'alice', 0.5, 'warehouse', 0.5);
+    building('home', 'alice', 24.5, 'warehouse', 0.5);
+    const load = convoy({ iron: 5 }, { originId: 'from' });
+    load.leg = convoyLeg(ctx, state, 'alice', { x: 0.5, y: 0.5 }, { x: 24.5, y: 0.5 }, 0);
+    return load;
+  };
+
+  it('turns back to where it came from after waiting', () => {
+    const load = stranded();
+    const there = load.leg.arrivalAt;
+    const log = advance(there + recheck + DAY);
+    expect(of(log, 'convoy_turned_back')).toMatchObject([
+      { at: there + recheck, buildingId: 'from' },
+    ]);
+    expect(of(log, 'convoy_arrived')).toMatchObject([{ buildingId: 'from' }]);
+  });
+
+  it('turns to the nearest store it can reach if where it came from is gone', () => {
+    const load = stranded();
+    // Closer in a straight line, but over the water.
+    building('over', 'alice', 13.5, 'warehouse', 0.5);
+    building('near', 'alice', 6.5, 'warehouse', 0.5);
+    state.buildings.delete('from');
+    const log = advance(load.leg.arrivalAt + recheck);
+    expect(of(log, 'convoy_turned_back')).toMatchObject([{ buildingId: 'near' }]);
   });
 });

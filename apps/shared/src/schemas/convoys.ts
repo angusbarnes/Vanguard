@@ -47,6 +47,7 @@ export const scheduleOutcomeSchema = z.enum([
   'no_room',
   'damaged',
   'awaiting_escort',
+  'no_way',
 ]);
 
 /** What a player decides about convoys that leave by themselves (spec 8.15). */

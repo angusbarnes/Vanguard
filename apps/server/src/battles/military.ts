@@ -131,7 +131,8 @@ export async function loadMilitary(
       newId: randomUUID,
       newSeed: newBattleSeed,
       terrainAt: await terrainOf(tx, worldId),
-      route: (await ctx.routes.of(tx, worldId)).find,
+      route: (await ctx.routes.of(tx, worldId, ctx.definitions.config.convoy.movement)).find,
+      march: (await ctx.routes.of(tx, worldId, ctx.definitions.config.army.movement)).find,
     },
     state: {
       armies: new Map(loaded.map((holding) => [holding.army.id, toArmyState(holding)])),
@@ -405,6 +406,7 @@ async function runUntil(
         break;
       case 'convoy_arrived':
       case 'convoy_redirected':
+      case 'convoy_turned_back':
       case 'convoy_raided':
       case 'convoy_tolled':
         await recordConvoy(ctx, tx, military, occurrence);

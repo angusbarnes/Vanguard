@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   armyIdParamsSchema,
+  armyRouteQuerySchema,
   bombardArmyRequestSchema,
   buildingOrderRequestSchema,
   createArmyRequestSchema,
@@ -13,6 +14,7 @@ import {
   setRaidingRequestSchema,
   transferArmyUnitsRequestSchema,
   type ArmyListResponse,
+  type ArmyRouteResponse,
   type ArmyResponse,
   type StationArmyResponse,
 } from '@vanguard/shared';
@@ -27,6 +29,7 @@ import {
   escortConvoyWith,
   listArmies,
   moveArmy,
+  previewMarch,
   pursueArmy,
   raidConvoy,
   setRaiding,
@@ -43,6 +46,12 @@ export async function armyRoutes(app: FastifyInstance, ctx: AppContext): Promise
   app.get('/api/armies', async (request): Promise<ArmyListResponse> => {
     const { player } = requireAuth(request);
     return { armies: await listArmies(ctx, await currentWorld(), player.id) };
+  });
+
+  app.get('/api/armies/routes', async (request): Promise<ArmyRouteResponse> => {
+    const { player } = requireAuth(request);
+    const query = parseInput(armyRouteQuerySchema, request.query);
+    return previewMarch(ctx, await currentWorld(), player.id, query);
   });
 
   app.post('/api/armies', async (request, reply) => {

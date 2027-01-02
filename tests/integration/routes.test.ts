@@ -79,16 +79,27 @@ it('goes round water, and says beforehand how far that is', async () => {
   expect(await own()).toEqual([]);
 });
 
-it('stops as close as it can get where there is no way, and stays there', async () => {
+it('stops as close as it can get where there is no way, and then turns back', async () => {
   await setUp('right across');
   expect(await preview()).toMatchObject({ reaches: false });
 
   const convoy = await send();
   expect(convoy).toMatchObject({ stranded: true, destination: { x: 13.5, y: 10.5 } });
 
-  t.clock.advanceHours(100);
+  // It waits there, and then goes back to where it came from.
+  t.clock.advanceHours(8);
   await runWorker(t, worldId);
   expect(await own()).toMatchObject([
-    { id: convoy.id, stranded: true, destination: { x: 13.5, y: 10.5 }, size: 10 },
+    { id: convoy.id, stranded: false, toBuildingId: capital, size: 10 },
   ]);
+  t.clock.advanceHours(24);
+  await runWorker(t, worldId);
+  expect(await own()).toEqual([]);
+});
+
+it('tells how far armies would have to march', async () => {
+  await setUp('right across');
+  const response = await alice.request('GET', '/api/armies/routes?x=20.5&y=10.5&onLand=true');
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toEqual({ routes: [] });
 });

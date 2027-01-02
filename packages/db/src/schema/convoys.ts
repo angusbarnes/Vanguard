@@ -36,6 +36,7 @@ export const scheduleOutcomeEnum = pgEnum('schedule_outcome', [
   'no_room',
   'damaged',
   'awaiting_escort',
+  'no_way',
 ]);
 
 /** How much of an item goes with each convoy, and how much always stays behind. */
@@ -87,6 +88,8 @@ export const convoys = pgTable(
       .references(() => players.id),
     kind: convoyKindEnum('kind').notNull(),
     status: convoyStatusEnum('status').notNull().default('travelling'),
+    /** The store it left from, to which it turns back if there is no way on. Null for plunder. */
+    fromBuildingId: uuid('from_building_id'),
     /** Holds the goods. */
     inventoryAccountId: uuid('inventory_account_id')
       .notNull()

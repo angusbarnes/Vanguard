@@ -6,6 +6,7 @@ import type { UnitCounts } from './combat';
 import { firstContact, interceptLeg } from './encounters';
 import {
   distanceBetween,
+  isMoving,
   legThrough,
   positionAt,
   standingAt,
@@ -17,6 +18,7 @@ import {
   adjustPursuers,
   changeCourse,
   effectsOf,
+  marchWay,
   RANK,
   speedOf,
   THERE,
@@ -47,6 +49,8 @@ export interface ConvoyState {
   isPlunder?: boolean;
   /** The store it goes to: a warehouse, or a capital for the main inventory. */
   destinationId: string;
+  /** The store it left from, to which it turns back if there is no way on. */
+  originId?: string | null;
   /** Nobody can raid it before this moment. */
   raidableFrom: number;
   /** The other party of the trade that it delivers, who leaves it alone. */
@@ -61,6 +65,8 @@ export type ConvoyOccurrence = { convoyId: string } &
     | { type: 'convoy_arrived'; buildingId: string | null }
     /** Its store is gone, so it turns to another. */
     | { type: 'convoy_redirected'; buildingId: string }
+    /** It has waited where there is no way on, and gives up: it makes for this store instead. */
+    | { type: 'convoy_turned_back'; buildingId: string }
     /** It has paid a toll at somebody's building. */
     | { type: 'convoy_tolled'; buildingId: string; taken: Record<string, number> }
     | {
@@ -108,11 +114,13 @@ export function nearestStore(
   point: MapPoint,
   at: number,
   isPlunder = false,
+  /** Which of them will do. */
+  suits: (b: BuildingState) => boolean = () => true,
 ): BuildingState | null {
   const closest = (test: (b: BuildingState) => boolean) => {
     let nearest: { building: BuildingState; distance: number } | null = null;
     for (const building of state.buildings.values()) {
-      if (building.ownerId !== ownerId || !test(building)) continue;
+      if (building.ownerId !== ownerId || !test(building) || !suits(building)) continue;
       const distance = distanceBetween(building.position, point);
       if (
         !nearest ||
@@ -195,7 +203,7 @@ const goalOf = (state: MilitaryState, convoy: ConvoyState): MapPoint =>
 export const isStranded = (leg: MovementLeg, goal: MapPoint): boolean =>
   distanceBetween(leg.destination, goal) > THERE;
 
-/** When something happens to a convoy by itself: it arrives, or looks for a way again. */
+/** When something happens to a convoy by itself: it arrives, or gives up waiting. */
 export const convoyDueAt = (
   ctx: Pick<SimulationContext, 'registry'>,
   state: Pick<MilitaryState, 'buildings'>,
@@ -203,7 +211,7 @@ export const convoyDueAt = (
 ): number => {
   const store = state.buildings.get(destinationId);
   return store && isStranded(leg, store.position)
-    ? leg.arrivalAt + ctx.registry.config.convoy.rerouteMinutes * MINUTE_MS
+    ? leg.arrivalAt + ctx.registry.config.convoy.strandedWaitMinutes * MINUTE_MS
     : leg.arrivalAt;
 };
 
@@ -307,7 +315,14 @@ const followLeg = (
   convoy: ConvoyState,
   now: number,
 ): MovementLeg =>
-  interceptLeg(positionAt(army.leg, now), speedOf(ctx, state, army, now), convoy.leg, now, now);
+  interceptLeg(
+    positionAt(army.leg, now),
+    speedOf(ctx, state, army, now),
+    convoy.leg,
+    now,
+    now,
+    (from, to) => marchWay(ctx, from, to),
+  );
 
 /** Offers the moments at which escorts reach their convoys, or set out after them. */
 export function considerEscorts(
@@ -321,6 +336,11 @@ export function considerEscorts(
     const convoy = state.convoys.get(army.escorting);
     if (!convoy || goesAlong(army, convoy)) continue;
     const meets = firstContact(army.leg, convoy.leg, interactionRange, state.now);
+    // One that has got as close as it can waits, until the convoy changes its course.
+    if (meets === null && !isMoving(army.leg, state.now)) {
+      const next = followLeg(ctx, state, army, convoy, state.now);
+      if (distanceBetween(next.destination, positionAt(army.leg, state.now)) <= THERE) continue;
+    }
     consider(meets ?? army.leg.arrivalAt, RANK.escort, army.id, (at) =>
       closeUp(ctx, state, army, convoy, at),
     );
@@ -362,6 +382,7 @@ const huntLeg = (
     convoy.leg,
     now,
     convoy.raidableFrom,
+    (from, to) => marchWay(ctx, from, to),
   );
 
 /** Whether an army would raid a convoy if it came close enough. */
@@ -396,8 +417,8 @@ export function considerConvoys(
     }
     const stranded = isStranded(convoy.leg, store.position);
     consider(convoyDueAt(ctx, state, convoy), RANK.deliver, convoy.id, (at, log) => {
-      // It has come as far as it can, and looks again whether there is a way now.
-      if (stranded) return setCourse(ctx, state, convoy, escortsOf(state, convoy), at);
+      // It has come as far as it can, and has waited there.
+      if (stranded) return turnBack(ctx, state, convoy, at, log);
       removeConvoy(state, convoy.id);
       log.push({ type: 'convoy_arrived', at, convoyId: convoy.id, buildingId: store.id });
     });
@@ -473,6 +494,39 @@ function removeConvoy(state: MilitaryState, convoyId: string): void {
   }
 }
 
+/**
+ * After waiting where there is no way on, a convoy looks once more, and if there
+ * still is none it makes for the store it left from. Where that is not its
+ * owner's (traded goods, plunder) or is gone, it takes the nearest it can reach.
+ */
+function turnBack(
+  ctx: SimulationContext,
+  state: MilitaryState,
+  convoy: ConvoyState,
+  at: number,
+  log: MilitaryOccurrence[],
+): void {
+  const escorts = escortsOf(state, convoy);
+  const position = positionAt(convoy.leg, at);
+  const goal = goalOf(state, convoy);
+  const reaches = (to: MapPoint) => ctx.route?.(position, to).reaches ?? true;
+  if (!reaches(goal)) {
+    const origin = convoy.originId ? state.buildings.get(convoy.originId) : undefined;
+    const home =
+      origin?.ownerId === convoy.ownerId && isStore(ctx, origin, at) && reaches(origin.position)
+        ? origin
+        : nearestStore(ctx, state, convoy.ownerId, position, at, convoy.isPlunder, (b) =>
+            reaches(b.position),
+          );
+    // With nowhere to go it keeps waiting.
+    if (home) {
+      convoy.destinationId = home.id;
+      log.push({ type: 'convoy_turned_back', at, convoyId: convoy.id, buildingId: home.id });
+    }
+  }
+  setCourse(ctx, state, convoy, escorts, at);
+}
+
 function redirect(
   ctx: SimulationContext,
   state: MilitaryState,
@@ -528,6 +582,7 @@ function raid(
     trophies: 0,
     isPlunder: true,
     destinationId: home.id,
+    originId: null,
     raidableFrom: at + pause,
     safeFrom: null,
     tolledBy: [],

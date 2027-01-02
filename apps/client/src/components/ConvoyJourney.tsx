@@ -29,7 +29,7 @@ export function ConvoyJourney({
   return (
     <span className="warn">
       There is no way over land to {to.name ?? 'there'}. A convoy would stop at{' '}
-      {formatTile(tileOf(end))} and wait, and you cannot call it back.
+      {formatTile(tileOf(end))}, wait, and turn back.
     </span>
   );
 }

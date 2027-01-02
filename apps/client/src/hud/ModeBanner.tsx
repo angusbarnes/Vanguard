@@ -17,7 +17,7 @@ import { buildingDefinition, definitions, gradeName, resourceName } from '../gam
 import { formatDuration, minutesToMs } from '../game/format';
 import { linkableStores } from '../game/links';
 import { canBuyMissing } from '../game/materials';
-import { giveOrder, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
+import { giveOrder, goalOf, orderFor, previewOrder, type ArmyOrder } from '../game/orders';
 import {
   depositKey,
   nextCost,
@@ -27,6 +27,7 @@ import {
 } from '../game/placement';
 import { placeName } from '../game/stores';
 import { builderStatus } from '../game/projects';
+import { useArmyRoutes } from '../state/useArmyRoutes';
 import { useAct, useNow, usePlay } from '../state/play';
 import { useUi, type Mode } from '../state/ui';
 import { useKnownTile, useMapVersion } from '../state/useWorld';
@@ -126,7 +127,9 @@ function OrderBanner({
   useKnownTile(target && tileOf(target));
   const at = target ?? aim;
   const order = at && orderFor(army, at, game);
-  const preview = at && order && previewOrder(army, units, at, order, now, game.research);
+  const ways = useArmyRoutes(at && order ? goalOf(at, order, now) : null);
+  const preview =
+    at && order && previewOrder(army, units, at, order, now, game.research, ways.get(army.id));
   const give = (to: MapTarget, what: ArmyOrder) =>
     void act(async () => {
       await giveOrder(game, army.id, to, what);

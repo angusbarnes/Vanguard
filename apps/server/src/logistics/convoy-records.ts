@@ -97,6 +97,7 @@ export async function loadConvoyStates(
         trophies: trophies.filter((t) => t.accountId === c.inventoryAccountId).length,
         isPlunder: c.kind === 'plunder',
         destinationId: c.toBuildingId,
+        originId: c.fromBuildingId,
         raidableFrom: c.raidableFrom.getTime(),
         safeFrom: c.safeFromPlayerId,
         tolledBy: [...c.tolledBy],
@@ -177,13 +178,19 @@ export async function launchConvoy(
     trophies: convoy.trophies,
     isPlunder: convoy.kind === 'plunder',
     destinationId: convoy.to.id,
+    originId:
+      [...state.buildings.values()].find(
+        (b) =>
+          Math.floor(b.position.x) === Math.floor(convoy.from.x) &&
+          Math.floor(b.position.y) === Math.floor(convoy.from.y),
+      )?.id ?? null,
     raidableFrom: now,
     safeFrom: convoy.safeFrom ?? null,
     tolledBy: [],
   };
   if (isStranded(leg, convoy.to.position)) {
     await publishToPlayer(tx, convoy.ownerId, 'player.notification', {
-      message: `There is no way over land to where your convoy is going. It goes as far as it can, and waits at (${Math.floor(leg.destination.x)}, ${Math.floor(leg.destination.y)}).`,
+      message: `There is no way over land to where your convoy is going. It goes as far as it can, waits at (${Math.floor(leg.destination.x)}, ${Math.floor(leg.destination.y)}), and then turns back.`,
     });
   }
   const record = await insertConvoy(tx, worldId, created, {
@@ -210,6 +217,7 @@ async function insertConvoy(
     id: state.id,
     worldId,
     ownerPlayerId: state.ownerId,
+    fromBuildingId: state.originId ?? null,
     safeFromPlayerId: state.safeFrom,
     inventoryAccountId: await createConvoyAccount(tx, worldId),
   });
@@ -275,6 +283,11 @@ export async function recordConvoy(
         owner,
         `A convoy of yours has lost its destination and turns to ${name}.${blocked}`,
       );
+      return;
+    }
+    case 'convoy_turned_back': {
+      const { name } = await placeOf(event.buildingId);
+      await notify(owner, `A convoy of yours found no way on, and is turning back to ${name}.`);
       return;
     }
     case 'convoy_tolled': {

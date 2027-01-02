@@ -10,10 +10,12 @@ import {
   armyActivity,
   describeBuilding,
   giveOrder,
+  goalOf,
   journeyTo,
   siegeDuration,
   type ArmyOrder,
 } from '../game/orders';
+import { useArmyRoutes } from '../state/useArmyRoutes';
 import { useNow, usePlay, type Play } from '../state/play';
 import { useUi, type Mission } from '../state/ui';
 import { useCommand } from '../state/useCommand';
@@ -112,6 +114,7 @@ export function MissionDialog({ mission }: { mission: Mission }) {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const close = () => setDialog(null);
   const plan = planOf(play, mission, now);
+  const ways = useArmyRoutes(plan ? goalOf(plan.to, plan.order, now) : null);
   if (!plan) {
     return (
       <Dialog title="Send an army" onClose={close}>
@@ -138,7 +141,8 @@ export function MissionDialog({ mission }: { mission: Mission }) {
     .map(({ army, units }) => ({
       army,
       ...outcome(army, units),
-      ...journeyTo(army, units, plan.to, now, game.research, plan.stopShort),
+      ...journeyTo(army, units, plan.to, now, game.research, plan.stopShort, ways.get(army.id)),
+      blocked: ways.get(army.id)?.reaches === false,
     }))
     .sort(
       (a, b) =>
@@ -181,7 +185,7 @@ export function MissionDialog({ mission }: { mission: Mission }) {
         </Empty>
       ) : (
         <ul className="choices" role="radiogroup" aria-label="Army">
-          {armies.map(({ army, text, able, duration }) => (
+          {armies.map(({ army, text, able, duration, blocked }) => (
             <li key={army.id}>
               <label className={able ? 'choice' : 'choice unable'}>
                 <input
@@ -195,6 +199,7 @@ export function MissionDialog({ mission }: { mission: Mission }) {
                   <span className="line-title">{army.name}</span>
                   <span className="muted">
                     {army.size.toLocaleString()} units. {text}
+                    {blocked && <span className="warn">. No way over land</span>}
                   </span>
                 </span>
                 <span className="number">

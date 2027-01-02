@@ -3,6 +3,7 @@ import { applyDamage, damageFrom, subtractUnits, unitTotal, type Fire } from './
 import { firstContact } from './encounters';
 import { distanceBetween, isMoving, positionAt, standingAt, type MapPoint } from './movement';
 import {
+  approachLeg,
   changeCourse,
   combatantOf,
   depotsAround,
@@ -18,7 +19,6 @@ import {
   linesOf,
   loseUnits,
   mannedFrom,
-  marchLeg,
   RANK,
   removeArmy,
   removeBuilding,
@@ -84,15 +84,8 @@ export function orderBombardment(
   const reach = gunReach(ctx, state, army, now);
   const point = aimPoint(state, army, target, now);
   if (reach === null || !point) throw new Error(`Army ${army.id} cannot bombard that`);
-  const from = positionAt(army.leg, now);
-  const distance = distanceBetween(from, point);
-  const part = distance > 0 ? reach / distance : 0;
-  const place = {
-    x: point.x + (from.x - point.x) * part,
-    y: point.y + (from.y - point.y) * part,
-  };
   changeCourse(ctx, state, army, now, {
-    leg: distance <= reach ? standingAt(from, now) : marchLeg(ctx, state, army, place, now),
+    leg: approachLeg(ctx, state, army, point, reach, now),
     bombard: target,
   });
 }
