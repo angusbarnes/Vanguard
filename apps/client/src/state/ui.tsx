@@ -50,6 +50,7 @@ export type Dialog =
   | { kind: 'schedule'; id: string | null; start?: ScheduleStart }
   | { kind: 'economy' }
   | { kind: 'remove'; buildingId: string }
+  | { kind: 'tradeOrders'; buildingId: string }
   | null;
 
 /** Goods and trophies that are about to go from one store to another. An empty id is the main inventory. */

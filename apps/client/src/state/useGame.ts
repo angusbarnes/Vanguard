@@ -28,6 +28,8 @@ import {
   type IntelligenceResponse,
   type JoinBattleRequest,
   type BuyMaterials,
+  type CreateTradeOrderRequest,
+  type TradeOrder,
   type MarketResponse,
   type MarketOrderRequest,
   type MoveArmyRequest,
@@ -148,6 +150,8 @@ export interface GameState {
   trophies: readonly Trophy[];
   /** Open offers to and from the player and all open listings, then the last closed ones. */
   trades: readonly Trade[];
+  /** The standing orders of the player's trading posts. */
+  tradeOrders: readonly TradeOrder[];
   /** Everything is paid from this account from now on. */
   /** Or `AUTOMATIC`. */
   chooseAccount: (accountId: string) => Promise<void>;
@@ -156,6 +160,8 @@ export interface GameState {
   sendOffer: (request: CreateTradeRequest) => Promise<void>;
   acceptOffer: (tradeId: string, request: AcceptTradeRequest) => Promise<void>;
   closeOffer: (tradeId: string, how: 'cancel' | 'decline') => Promise<void>;
+  addTradeOrder: (request: CreateTradeOrderRequest) => Promise<void>;
+  removeTradeOrder: (orderId: string) => Promise<void>;
   pinned: PinnedResources;
   /** Whether the player has cleared the grave of a battle from their map. */
   isHonored: (battle: Battle) => boolean;
@@ -276,6 +282,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const { battles, refreshBattles, refreshSomeBattles } = useBattles();
   const [trophies, setTrophies] = useState<readonly Trophy[]>([]);
   const [trades, setTrades] = useState<readonly Trade[]>([]);
+  const [tradeOrders, setTradeOrders] = useState<readonly TradeOrder[]>([]);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   /** Cleared since the battles were loaded. */
   const [honored, setHonored] = useState<ReadonlySet<string>>(new Set());
@@ -292,6 +299,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
   const latestClaims = useLatest();
   const latestTrophies = useLatest();
   const latestTrades = useLatest();
+  const latestOrders = useLatest();
 
   const worldBuildings = useMemo(() => {
     const mine = new Set(own.buildings.map((b) => b.id));
@@ -402,6 +410,12 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     [latestTrades],
   );
 
+  const refreshTradeOrders = useCallback(
+    () =>
+      latestOrders(tradeApi.fetchTradeOrders, (r) => setTradeOrders(r.orders)).catch(console.warn),
+    [latestOrders],
+  );
+
   const listens = own.buildings.some(
     (b) => b.status === 'active' && buildingDefinition(b.buildingType)?.reveals,
   );
@@ -433,6 +447,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     void refreshBattles();
     void refreshTrophies();
     void refreshTrades();
+    void refreshTradeOrders();
     void refreshPins();
     void refreshBank();
     void refreshAssets();
@@ -522,6 +537,9 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
       case 'world.trade.changed':
         void refreshTrades();
         void refreshTrophies(); // One may have been given or received.
+        return;
+      case 'player.tradeOrders.changed':
+        void refreshTradeOrders();
         return;
       case 'player.preferences.changed':
         applyPins(payload.pinnedResources);
@@ -722,6 +740,14 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
         await tradeApi.closeTrade(id, how);
         await Promise.all([refreshTrades(), refreshOwn(), refreshTrophies()]);
       },
+      addTradeOrder: async (request: CreateTradeOrderRequest) => {
+        await tradeApi.createTradeOrder(request);
+        await Promise.all([refreshTradeOrders(), refreshTrades(), refreshOwn()]);
+      },
+      removeTradeOrder: async (id: string) => {
+        await tradeApi.removeTradeOrder(id);
+        await Promise.all([refreshTradeOrders(), refreshTrades(), refreshOwn()]);
+      },
       honorGrave: async (id: string) => {
         await battleApi.honorGrave(id);
         setHonored((all) => new Set(all).add(id));
@@ -739,6 +765,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     refreshArmies,
     refreshConvoys,
     refreshTrades,
+    refreshTradeOrders,
     refreshTrophies,
     refreshAssets,
     latestSource,
@@ -788,6 +815,7 @@ export function useGame(playerId: string, onUnauthenticated: () => void): GameSt
     battles,
     trophies,
     trades,
+    tradeOrders,
     pinned,
     isHonored,
     toasts,

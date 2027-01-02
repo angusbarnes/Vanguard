@@ -4,6 +4,7 @@ import { SelectionCard } from '../cards/SelectionCard';
 import { EconomyDialog } from '../dialogs/EconomyDialog';
 import { MissionDialog } from '../dialogs/MissionDialog';
 import { RemoveDialog } from '../dialogs/RemoveDialog';
+import { TradeOrdersDialog } from '../dialogs/TradeOrdersDialog';
 import { ScheduleDialog } from '../dialogs/ScheduleDialog';
 import { TroopsDialog } from '../dialogs/TroopsDialog';
 import { GameBridge } from '../game/bridge';
@@ -122,6 +123,7 @@ function GameShell({ play, player }: { play: Play; player: CurrentPlayer }) {
           {dialog?.kind === 'schedule' && <ScheduleDialog id={dialog.id} start={dialog.start} />}
           {dialog?.kind === 'economy' && !compact && <EconomyDialog />}
           {dialog?.kind === 'remove' && <RemoveDialog buildingId={dialog.buildingId} />}
+          {dialog?.kind === 'tradeOrders' && <TradeOrdersDialog buildingId={dialog.buildingId} />}
           <Toasts game={game} />
         </div>
       </DragProvider>

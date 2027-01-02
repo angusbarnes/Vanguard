@@ -294,6 +294,14 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
       {active && definition?.trading && (
         <Action icon="trade" label="Offers" onClick={() => open('trade', 'offers')} />
       )}
+      {active && definition?.tradeOrders && (
+        <Action
+          icon="swap"
+          label="Orders"
+          title="Buy and sell by standing orders"
+          onClick={() => setDialog({ kind: 'tradeOrders', buildingId: building.id })}
+        />
+      )}
       <Action
         icon="close"
         label={active ? 'Take down' : 'Cancel'}
