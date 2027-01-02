@@ -82,6 +82,7 @@ export interface ServerToClientEvents {
   'player.research.changed': (payload: PlayerResearchChangedPayload) => void;
   /** Private: an offer to or from the player was made or closed. */
   'player.trade.changed': (payload: TradeChangedPayload) => void;
+  'player.tradeOrders.changed': (payload: Record<string, never>) => void;
   /** An open listing was made or closed, which anyone can see. */
   'world.trade.changed': (payload: TradeChangedPayload) => void;
   /** Private: the player won a battle. */

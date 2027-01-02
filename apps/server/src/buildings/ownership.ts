@@ -12,6 +12,8 @@ import { writeDownProduction } from './production';
 import { reassignBuilders } from './projects';
 import { closeSurroundings } from './surroundings';
 import { loadBuildings, type BuildingRecord } from './records';
+import { endTradeOrders } from '../trade/orders';
+import { buildingName } from './construction';
 
 /**
  * Gives a building another owner (spec 10.4). The ledger moves the building's
@@ -89,6 +91,8 @@ export async function changeOwner(
   }
 
   await forgetStore(ctx, tx, building, 'belongs to somebody else now');
+  const sold = `The ${buildingName(ctx, building).toLowerCase()} belongs to somebody else now.`;
+  await endTradeOrders(ctx, tx, building, sold, now);
 
   publishChange(tx, 'building', { ...building, ownerPlayerId: toPlayerId });
   for (const playerId of [fromPlayerId, toPlayerId]) {

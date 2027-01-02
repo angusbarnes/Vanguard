@@ -34,6 +34,7 @@ import { closeAccounts } from './ownership';
 import { reassignBuilders } from './projects';
 import { loadBuildings, statusAt, type BuildingRecord } from './records';
 import { closeSurroundings } from './surroundings';
+import { endTradeOrders } from '../trade/orders';
 
 /**
  * Taking a building down again (spec 7.8). A construction that is cancelled
@@ -75,6 +76,7 @@ async function remove(
 
     // What is set aside for trade comes back first, and so does what a repair cost.
     await voidOffersFor(ctx, tx, building.id, `The ${name} is being taken down.`, now);
+    await endTradeOrders(ctx, tx, building, `The ${name} is being taken down.`, now);
     const repaired = await cancelRepair(ctx, tx, building, now);
     // What it has produced and earned so far is its owner's.
     const settled = how === 'dismantle' ? await closeAccounts(ctx, tx, repaired, now) : repaired;

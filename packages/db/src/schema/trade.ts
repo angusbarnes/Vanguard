@@ -19,6 +19,38 @@ export const tradeStatusEnum = pgEnum('trade_status', [
 ]);
 
 export const tradeSideEnum = pgEnum('trade_side', ['offer', 'request']);
+export const tradeOrderSideEnum = pgEnum('trade_order_side', ['buy', 'sell']);
+
+/** What trading posts have been told to buy and sell (spec 10.7). */
+export const tradeOrders = pgTable(
+  'trade_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    ownerPlayerId: uuid('owner_player_id')
+      .notNull()
+      .references(() => players.id),
+    buildingId: uuid('building_id')
+      .notNull()
+      .references(() => buildings.id, { onDelete: 'cascade' }),
+    side: tradeOrderSideEnum('side').notNull(),
+    assetDefinitionId: text('asset_definition_id')
+      .notNull()
+      .references(() => assetDefinitions.id),
+    quantity: integer('quantity').notNull(),
+    /** Coins for all of it. */
+    price: integer('price').notNull(),
+    /** Null for an order that is posted once, and gone when its offer closes. */
+    repeatHours: integer('repeat_hours'),
+    /** Real time. */
+    nextPostAt: timestamp('next_post_at', { withTimezone: true }),
+    problem: text('problem'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('trade_orders_building_idx').on(t.buildingId)],
+);
 
 export const tradeOffers = pgTable(
   'trade_offers',
@@ -54,6 +86,8 @@ export const tradeOffers = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
     /** Why it was voided. */
     closedReason: text('closed_reason'),
+    /** The trade order that posted it, which may be gone by now. */
+    postOrderId: uuid('post_order_id'),
   },
   (t) => [
     index('trade_offers_seller_idx').on(t.sellerPlayerId, t.status),
@@ -87,4 +121,5 @@ export const tradeOfferLines = pgTable(
 
 export type TradeStatus = (typeof tradeStatusEnum.enumValues)[number];
 export type TradeOfferRow = typeof tradeOffers.$inferSelect;
+export type TradeOrderRow = typeof tradeOrders.$inferSelect;
 export type TradeOfferLineRow = typeof tradeOfferLines.$inferSelect;

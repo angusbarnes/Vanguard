@@ -236,6 +236,11 @@ export function createDefinitionRegistry(set: DefinitionSet): DefinitionRegistry
   for (const id of Object.keys(set.config.startingGrant)) {
     if (!resources.has(id)) issues.push(`starting grant references unknown resource "${id}"`);
   }
+  for (const building of buildings.values()) {
+    if (building.tradeOrders && !building.trading) {
+      issues.push(`building "${building.id}" takes trade orders without being able to trade`);
+    }
+  }
   const salvaged = [
     ...Object.keys(set.config.salvage.yields),
     ...[...buildings.values()].flatMap((b) => Object.keys(b.construction.salvage?.yields ?? {})),

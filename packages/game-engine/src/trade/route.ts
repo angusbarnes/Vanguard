@@ -32,7 +32,14 @@ export function deliveryRoute(
   const kept = buildings.filter(
     (b) => b.ownerId === receiver && takesGoods({ registry }, b, now) && !leaving.has(b.id),
   );
-  const chosen = kept.filter((b) => b.id === toBuildingId);
+  // A trading post takes what it has ordered itself (spec 10.7), though it is no store.
+  const chosen = buildings.filter(
+    (b) =>
+      b.id === toBuildingId &&
+      b.ownerId === receiver &&
+      !leaving.has(b.id) &&
+      (takesGoods({ registry }, b, now) || (!!definitionOf(b)?.tradeOrders && b.activeFrom <= now)),
+  );
   const capitals = kept.filter(isCapital);
   const targets = chosen.length > 0 ? chosen : capitals.length > 0 ? capitals : kept;
 

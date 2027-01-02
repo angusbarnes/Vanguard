@@ -124,7 +124,8 @@ export async function createTrade(
   return runInWorld(ctx, world.id, async (tx, now, military) => {
     const open = memoryOf(tx)
       .offers.by('world', world.id)
-      .filter((o) => o.sellerPlayerId === sellerId);
+      // Those of trading posts have their own limit.
+      .filter((o) => o.sellerPlayerId === sellerId && o.postOrderId === null);
     if (open.length >= limits.maxOpenOffers) {
       throw new AppError(
         409,
@@ -728,6 +729,16 @@ async function requirePartnerRoom(
         ownerPlayerId: offer.sellerPlayerId,
       })
     : [];
+  const posted = store && ctx.definitions.buildings.get(store.buildingType)?.tradeOrders;
+  if (store && posted) {
+    const held = countOf(await getBalances(tx, store.inventoryAccountId));
+    if (held + countOf(goods) <= posted.capacity) return;
+    throw new AppError(
+      409,
+      'PARTNER_WAREHOUSE_FULL',
+      'Their trading post has no room for the payment at the moment.',
+    );
+  }
   if (!store || !isWarehouse(ctx.definitions, store.buildingType)) {
     const owner = { worldId: offer.worldId, playerId: offer.sellerPlayerId };
     const { room } = await loadMainRoom(ctx.definitions, tx, owner);

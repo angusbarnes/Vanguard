@@ -27,6 +27,7 @@ export * from './military/movement';
 export * from './military/encounters';
 export * from './trade/rules';
 export * from './trade/route';
+export * from './trade/orders';
 export * from './military/combat';
 export * from './military/duel';
 export * from './military/supply';

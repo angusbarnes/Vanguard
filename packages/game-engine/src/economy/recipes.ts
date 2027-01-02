@@ -15,6 +15,7 @@ export function yieldsGoods(registry: DefinitionRegistry, definition: BuildingDe
   return (
     definition.production !== null ||
     definition.toll !== undefined ||
+    definition.tradeOrders !== undefined ||
     definition.recovers?.gives !== undefined ||
     recipesFor(registry, definition.id).some((r) =>
       Object.keys(r.outputs).some((id) => !registry.units.has(id)),

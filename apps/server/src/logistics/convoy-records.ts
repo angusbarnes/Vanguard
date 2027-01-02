@@ -294,10 +294,12 @@ export async function recordConvoy(
     case 'convoy_arrived': {
       const place = event.buildingId === null ? null : await placeOf(event.buildingId);
       const mainAccountId = await mainAccountOf(tx, worldId, owner);
-      const into =
-        place && isWarehouse(ctx.definitions, place.building.buildingType)
-          ? place.building.inventoryAccountId
-          : mainAccountId;
+      const takes =
+        place &&
+        (isWarehouse(ctx.definitions, place.building.buildingType) ||
+          // Only a trade that it has ordered is ever sent to a trading post (spec 10.7).
+          !!ctx.definitions.buildings.get(place.building.buildingType)?.tradeOrders);
+      const into = takes ? place.building.inventoryAccountId : mainAccountId;
       const goods = await getBalances(tx, record.inventoryAccountId);
       const trophies = await loadTrophiesIn(tx, [record.inventoryAccountId]);
       const where = place?.name ?? 'your main inventory';

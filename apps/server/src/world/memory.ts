@@ -24,6 +24,7 @@ import {
   productionJobs,
   tileResourceDeposits,
   tradeOffers,
+  tradeOrders,
   worlds,
   worldTiles,
   type BuildingRow,
@@ -65,7 +66,8 @@ type Mirrored =
   | typeof assetInstances
   | typeof bankAccounts
   | typeof payingChoices
-  | typeof tradeOffers;
+  | typeof tradeOffers
+  | typeof tradeOrders;
 
 /** Who a player is to others. This never changes. */
 export interface KnownPlayer {
@@ -209,6 +211,12 @@ export class WorldMemory {
     (o) => o.status === 'open',
   );
 
+  readonly tradeOrders = this.table((o: typeof tradeOrders.$inferSelect) => o.id, {
+    world: (o) => o.worldId,
+    owner: (o) => o.ownerPlayerId,
+    building: (o) => o.buildingId,
+  });
+
   /**
    * When something happens next to the armies of a world, by its id (game time,
    * ms; null for never). Worked out from the rest, and true until anything changes.
@@ -234,6 +242,7 @@ export class WorldMemory {
         [battles, this.battles],
         [battleParticipants, this.participants],
         [armies, this.armies],
+        [tradeOrders, this.tradeOrders],
         [tradeOffers, this.offers],
         [convoySchedules, this.schedules],
         [convoys, this.convoys],
@@ -395,6 +404,7 @@ export class WorldMemory {
       await tx.select().from(productionJobs).where(eq(productionJobs.status, 'in_progress')),
     );
     this.put(playerResearch, await tx.select().from(playerResearch));
+    this.put(tradeOrders, await tx.select().from(tradeOrders));
     this.put(armies, await tx.select().from(armies).where(eq(armies.status, 'active')));
     this.put(convoySchedules, await tx.select().from(convoySchedules));
     this.put(convoys, await tx.select().from(convoys).where(eq(convoys.status, 'travelling')));

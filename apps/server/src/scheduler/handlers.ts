@@ -8,6 +8,7 @@ import { completeJob } from '../buildings/jobs';
 import type { GameContext } from '../context';
 import { runSchedule, skipDeparture } from '../logistics/schedules';
 import { completeResearch } from '../research/service';
+import { runTradeOrder, skipTradeOrder } from '../trade/orders';
 import { expireTrade } from '../trade/service';
 import { withMilitary } from '../world/commands';
 import { changeRow, inWorld, memoryOf } from '../world/memory';
@@ -80,6 +81,10 @@ export const timerHandlers: TimerHandlers = {
   },
   RESEARCH_COMPLETE: { handle: inStep((ctx, tx, event) => completeResearch(ctx, tx, event)) },
   TRADE_EXPIRY: { handle: inStep((ctx, tx, event) => expireTrade(ctx, tx, event)) },
+  TRADE_ORDER: {
+    handle: inStep((ctx, tx, event) => runTradeOrder(ctx, tx, event)),
+    moveOn: async (ctx, tx, event) => skipTradeOrder(ctx, tx, event),
+  },
   OFFLINE_COLLECTION: {
     handle: inStep((ctx, tx, event) => runOfflineCollection(ctx, tx, event)),
     moveOn: async (_ctx, tx, { worldId, entityId }) => {

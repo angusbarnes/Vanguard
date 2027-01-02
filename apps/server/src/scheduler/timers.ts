@@ -24,6 +24,8 @@ const TIMER_TYPES = [
   'MANUFACTURING_COMPLETE',
   'RESEARCH_COMPLETE',
   'TRADE_EXPIRY',
+  // After that, so that an order whose offer has just expired is posted again.
+  'TRADE_ORDER',
   'OFFLINE_COLLECTION',
   // After everything that it could collect.
   'AUTO_COLLECTION',
@@ -141,6 +143,9 @@ async function waitingIn(ctx: GameContext, db: DbExecutor, worldId: string): Pro
 
   for (const offer of memory.offers.by('world', worldId)) {
     inReality('TRADE_EXPIRY', offer.id, offer.expiresAt.getTime());
+  }
+  for (const order of memory.tradeOrders.by('world', worldId)) {
+    inReality('TRADE_ORDER', order.id, order.nextPostAt?.getTime());
   }
   const patience = ctx.definitions.config.offlineCollectionHours * HOUR_MS;
   for (const { playerId, since, finalCollectionDone } of memory.absences.by('world', worldId)) {

@@ -290,12 +290,13 @@ export const BUILDING_DEFINITIONS = [
     id: 'trading_post',
     name: 'Trading post',
     description:
-      'Lets you trade with other players while it stands whole: offers to one of them, or open listings that anyone can accept.',
+      'Lets you trade with other players while it stands whole: offers to one of them, open listings that anyone can accept, and orders that it posts by itself to buy or sell.',
     placement: { terrain: ['grassland', 'forest', 'hills', 'desert'], deposit: null },
     construction: { cost: { wood: 120, iron: 40 }, durationMinutes: 90, freeFirst: false },
     production: null,
     effects: null,
     trading: true,
+    tradeOrders: { max: 8, capacity: 5000 },
     health: 150,
   },
   {

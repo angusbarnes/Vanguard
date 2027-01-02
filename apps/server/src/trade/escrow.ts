@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   tradeOfferLines,
   tradeOffers,
+  tradeOrders,
   type Transaction,
   type TradeOfferLineRow,
   type TradeOfferRow,
@@ -19,7 +20,7 @@ import { postTransaction } from '../assets/ledger';
 import { deposit, loadVaults, preferring } from '../bank/accounts';
 import { byId } from '../buildings/records';
 import type { GameContext } from '../context';
-import { changeRow, memoryOf } from '../world/memory';
+import { changeRow, deleteRow, memoryOf } from '../world/memory';
 import { publishToPlayer, publishToWorld } from '../realtime/publish';
 
 /**
@@ -88,6 +89,11 @@ export async function markClosed(
 ): Promise<void> {
   changeRow(tx, tradeOffers, offer.id, { status, closedAt: new Date(at), closedReason: reason });
   await announceTrade(tx, offer);
+  const order = offer.postOrderId ? memoryOf(tx).tradeOrders.get(offer.postOrderId) : undefined;
+  if (!order) return;
+  // An order that is posted once has had its turn.
+  if (order.repeatHours === null) deleteRow(tx, tradeOrders, order.id);
+  await publishToPlayer(tx, order.ownerPlayerId, 'player.tradeOrders.changed', {});
 }
 
 /** Ends an open offer without a trade: everything goes back where it came from. */

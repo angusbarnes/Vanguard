@@ -22,6 +22,7 @@ import { cancelRepair, changingWork } from './damage';
 import { reassignBuilders } from './projects';
 import { closeSurroundings } from './surroundings';
 import { loadBuildingStates, productionAt, type BuildingRecord } from './records';
+import { endTradeOrders } from '../trade/orders';
 
 /**
  * Takes a building out of the game (spec 16.7). Its asset and contents leave
@@ -49,6 +50,7 @@ export async function destroyBuilding(
   // Listing something for trade protects nothing: it comes back first (spec 10.2).
   const name = `${buildingName(ctx, fallen)} at (${fallen.tileX}, ${fallen.tileY})`;
   await voidOffersFor(ctx, tx, fallen.id, `The ${name} was destroyed.`, by.at);
+  await endTradeOrders(ctx, tx, fallen, `The ${name} was destroyed.`, by.at);
   const building = await cancelRepair(ctx, tx, fallen, by.at);
   const { worldId, inventoryAccountId, ownerPlayerId } = building;
   const state = (await loadBuildingStates(ctx, tx, worldId, [building])).get(building.id);

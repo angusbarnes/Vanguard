@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { assetBalancesSchema, trophyPropertiesSchema } from './assets';
 import { playerColourSchema } from './auth';
-import { assetAmountsSchema } from './definitions';
+import { assetAmountsSchema, definitionIdSchema } from './definitions';
 
 /** Trading API contracts (spec 20.5). All timestamps are game time (ISO 8601). */
 
@@ -121,6 +121,42 @@ export const playerSummarySchema = tradePartySchema.extend({
   canTrade: z.boolean(),
 });
 export const playerListResponseSchema = z.object({ players: z.array(playerSummarySchema) });
+
+/**
+ * A standing order of a trading post (spec 10.7). It posts an offer that anyone
+ * can accept; for a commodity the market may fill it as well.
+ */
+export const createTradeOrderRequestSchema = z.object({
+  buildingId: z.string().uuid(),
+  side: z.enum(['buy', 'sell']),
+  assetId: definitionIdSchema,
+  quantity: z.number().int().positive().max(1_000_000_000),
+  /** Coins for all of it: the most to pay, or the least to accept. */
+  price: z.number().int().positive().max(1_000_000_000),
+  /** Real hours from one posting to the next; left out for an order that is posted once. */
+  repeatHours: z.number().int().min(1).max(720).optional(),
+});
+
+export const tradeOrderSchema = z.object({
+  id: z.string().uuid(),
+  buildingId: z.string().uuid(),
+  side: z.enum(['buy', 'sell']),
+  assetId: definitionIdSchema,
+  quantity: z.number().int(),
+  price: z.number().int(),
+  repeatHours: z.number().int().nullable(),
+  /** Real time; null for an order that is posted once. */
+  nextPostAt: z.string().nullable(),
+  /** Whether its offer is open now. */
+  listed: z.boolean(),
+  /** Why it was not posted when it was last due. */
+  problem: z.string().nullable(),
+});
+export const tradeOrderListResponseSchema = z.object({ orders: z.array(tradeOrderSchema) });
+
+export type CreateTradeOrderRequest = z.infer<typeof createTradeOrderRequestSchema>;
+export type TradeOrder = z.infer<typeof tradeOrderSchema>;
+export type TradeOrderListResponse = z.infer<typeof tradeOrderListResponseSchema>;
 
 export const tradeIdParamsSchema = z.object({ id: z.string().uuid() });
 

@@ -25,6 +25,7 @@ import { runInWorld } from '../world/commands';
 import { newMarketSeed } from '../battles/seeds';
 import type { GameContext } from '../context';
 import { publishToWorld } from '../realtime/publish';
+import { fillTradeOrders } from '../trade/orders';
 import { getWorldSettings } from '../world/settings';
 
 /**
@@ -142,6 +143,7 @@ export async function advanceMarket(ctx: GameContext, world: WorldRow): Promise<
       });
     }
     await publishToWorld(tx, world.id, 'world.market.moved', {});
+    await fillTradeOrders(ctx, tx, world.id, now);
     return most;
   });
 }

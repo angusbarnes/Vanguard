@@ -75,7 +75,7 @@ export const GAME_CONFIG = {
   /** Twice as far as a warehouse reaches by itself (spec 8.14). */
   storeLinkRange: 10,
   /** The hours are real ones (spec 5.6). */
-  trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168 },
+  trade: { maxOpenOffers: 20, defaultHours: 24, maxHours: 168, orderHours: 168 },
   /** Coins are in accounts, never in stores. Each bank has one more, with its own limit. */
   money: { currency: 'coins', name: 'Coins', defaultLimit: 250_000, raidPercent: 50 },
   /** All real time (spec 5.6, 10.6). */

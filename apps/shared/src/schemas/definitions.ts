@@ -290,6 +290,13 @@ export const buildingDefinitionSchema = z.object({
     .optional(),
   /** The owner can trade while one of these is finished and undamaged (spec 10.3). */
   trading: z.boolean().optional(),
+  /**
+   * It can be told to buy and sell by itself (spec 10.7): at most `max` orders, and
+   * `capacity` is how much bought goods it holds until they are collected. Needs `trading`.
+   */
+  tradeOrders: z
+    .object({ max: z.number().int().positive(), capacity: z.number().int().positive() })
+    .optional(),
   /** The owner can use the commodities market while one of these is finished and undamaged. */
   market: z.boolean().optional(),
   /** Gives its owner another account for money, which can be raided (spec 9.8). */
@@ -636,6 +643,8 @@ export const gameConfigSchema = z.object({
     /** Real hours an offer stays open, unless its maker says otherwise, and at most. */
     defaultHours: z.number().int().positive(),
     maxHours: z.number().int().positive(),
+    /** Real hours that an offer stays open which a trade order has posted (spec 10.7). */
+    orderHours: z.number().int().positive(),
   }),
   /** Money and accounts (spec 9.8). */
   money: z.object({

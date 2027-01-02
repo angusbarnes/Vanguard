@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import {
   acceptTradeRequestSchema,
+  createTradeOrderRequestSchema,
   createTradeRequestSchema,
   tradeIdParamsSchema,
+  type TradeOrderListResponse,
   type PlayerListResponse,
   type TradeListResponse,
   type TradeResponse,
@@ -12,6 +14,7 @@ import { requireAuth } from '../authentication/routes';
 import type { AppContext } from '../context';
 import { getWorldByKey } from '../world/service';
 import { ensurePlayerAccount } from '../assets/accounts';
+import { cancelTradeOrder, createTradeOrder, listTradeOrders } from './orders';
 import { acceptTrade, closeTrade, createTrade } from './service';
 import { listPlayers, listTrades } from './views';
 
@@ -39,6 +42,25 @@ export async function tradeRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const { player } = requireAuth(request);
     const body = parseInput(createTradeRequestSchema, request.body);
     return { trade: await createTrade(ctx, await inWorld(player.id), player.id, body) };
+  });
+
+  app.get('/api/trade-orders', async (request): Promise<TradeOrderListResponse> => {
+    const { player } = requireAuth(request);
+    return { orders: await listTradeOrders(ctx, await inWorld(player.id), player.id) };
+  });
+
+  app.post('/api/trade-orders', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const body = parseInput(createTradeOrderRequestSchema, request.body);
+    await createTradeOrder(ctx, await inWorld(player.id), player.id, body);
+    return reply.status(201).send({ ok: true });
+  });
+
+  app.delete('/api/trade-orders/:id', async (request, reply) => {
+    const { player } = requireAuth(request);
+    const { id } = parseInput(tradeIdParamsSchema, request.params);
+    await cancelTradeOrder(ctx, await inWorld(player.id), player.id, id);
+    return reply.status(204).send();
   });
 
   app.post('/api/trades/:id/accept', async (request): Promise<TradeResponse> => {

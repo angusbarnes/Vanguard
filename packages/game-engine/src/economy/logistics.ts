@@ -28,6 +28,7 @@ export function canLink(
   return link === 'deliver'
     ? yieldsGoods(registry, definition)
     : recipesFor(registry, buildingType).length > 0 ||
+        definition.tradeOrders !== undefined ||
         definition.upkeep !== undefined ||
         definition.housing !== undefined;
 }
