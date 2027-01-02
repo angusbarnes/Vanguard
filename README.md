@@ -4,7 +4,7 @@ _Codename for a persistent, multiplayer, browser-based strategy game. The first 
 
 Players share one persistent world where they build an economy on geographic resources, manufacture and trade assets, and fight slow, strategic battles that resolve whether or not anyone is online. There is no victory condition.
 
-The full design is in [docs/specification.md](docs/specification.md). It is also the record of key design decisions; see its section 30 (edit log).
+**Documentation:** [docs/README.md](docs/README.md) is the index. In short: [how to play](docs/gameplay/README.md), [how to configure and mod it](docs/configuration/README.md), [how it works](docs/architecture/README.md), and [the economy](docs/economy.md).
 
 **Where it is heading:** the [transition plan](docs/architecture-review.md#6-transition-plan) explains the move to a real-time world, why, and in which stages.
 
@@ -27,7 +27,7 @@ maps/
 tools/           Placeholder-art and map generation scripts
 tests/
   integration/   Tests against a real PostgreSQL test database
-docs/            Specification / design manual, transition plan, long-term register, archive
+docs/            Gameplay, configuration, architecture, economy; backlog, plans, archive
 ```
 
 ## Getting started
@@ -47,7 +47,7 @@ Open http://localhost:5173 and register a player, or log in as the seeded admin.
 
 Select a tile to found your free capital, then build mines and lumbermills on nearby deposits. The admin account can speed up game time from the top bar, so you do not have to wait hours for buildings. A university, factory and barracks open up research, manufacturing and recruitment. Select a barracks with soldiers to send them out as an army, then right-click the map to give it a destination. Armies of different players fight when they come within 2 tiles of each other; select the battle to follow it or join in.
 
-> **Development only:** passwords are currently stored unhashed (`PASSWORD_SCHEME=plain`), at the project owner's request. Set `PASSWORD_SCHEME=scrypt` before any public deployment. See spec section 20.1.
+> **Development only:** passwords are currently stored unhashed (`PASSWORD_SCHEME=plain`), at the project owner's request. Set `PASSWORD_SCHEME=scrypt` before any public deployment. See [before others can reach the server](docs/configuration/server.md#before-others-can-reach-the-server).
 
 ## Commands
 

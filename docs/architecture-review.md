@@ -104,7 +104,7 @@ Not useful: tests that list the content (every building with a property), or tha
 - **The world's core sits in `battles/`.** `runInWorld`, used by collection and construction, is part of an 890-line military file. Move the command runner to `world/` when doing T22.
 - **Large files:** `military/simulation.ts` (1,300 lines), `trade/service.ts`, `state/useGame.ts`. Split them when a goal takes you into them.
 - **Before anyone else plays:** passwords are plain text, the seeded admin password is public in `.env.example`, the dev client is served to the local network (`vite --host`), and there is no backup, deployment or CI (T3, T6). Backups matter as soon as a save is worth keeping.
-- **Documents:** the specification is 4,600 lines. Plans for finished work are now in `docs/archive/`.
+- **Documents:** the specification was 4,600 lines (replaced by the [suite](README.md) on 2027-01-03). Plans for finished work are now in `docs/archive/`.
 - **Local clutter:** `.worktrees/` holds about 430 MB in two old worktrees whose branches are merged.
 
 ## 6. Transition plan
@@ -115,7 +115,7 @@ How to work:
 
 - Work goes goal by goal, when the owner asks. This plan is not permission to start a stage.
 - Write a short plan for the stage (or part of it) and agree it before changing code. `CLAUDE.md` requires this for the ledger, clock and battles, which most stages touch.
-- Read the matching sections of `docs/specification.md`. Where the spec and this plan disagree about the future, the plan is newer; the spec describes what is built. Update the spec, its edit log (section 30), open questions (30.1) and `docs/backlog.md` as you build.
+- Read the matching [documents](README.md), which describe what is built, and update them and `docs/backlog.md` as you build. Section numbers of the spec here refer to the [old one](archive/specification.md); [this table](README.md#old-section-numbers) says where each went.
 - When a stage changes an architecture rule in `CLAUDE.md`, change the rule in the same goal.
 - Update the status column in 6.3.
 

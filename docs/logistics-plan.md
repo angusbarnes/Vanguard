@@ -1,6 +1,6 @@
 # Logistics and commerce overhaul: plan
 
-Scope as asked for by the owner on 2026-12-31, between Milestones 8 and 9. This file records the decisions and the order of work. The rules themselves live in the [specification](specification.md); where the two differ, the specification is right.
+Scope as asked for by the owner on 2026-12-31, between Milestones 8 and 9. This file records the decisions and the order of work. The rules as they are now: [logistics](gameplay/logistics.md) and [economy](economy.md). Section numbers refer to the [old specification](archive/specification.md).
 
 **Status:** complete, 2026-12-31.
 

@@ -1,3 +1,5 @@
+> **Archived 2027-01-03. No longer maintained.** The current documentation starts at [docs/README.md](../README.md), which also says where each section went.
+
 # 1. Project overview
 
 ## The Vision
@@ -1133,7 +1135,7 @@ A project is the construction or the repair of one building. Every project in pr
   - The building counts from the moment it is finished, and only while it is undamaged, or has `worksWhileDamaged`. This is the rule for every other effect of a building (16.5).
   - Whenever the number changes, because such a building is finished, hit, repaired or destroyed, the waiting projects are planned again (`reassignBuilders`). Projects in progress always go on. After a loss, more projects than builders can therefore be in progress for a while.
 - **Free buildings are not projects:** a first or replaced capital stands at once.
-- A construction can be cancelled (7.8). Projects cannot be put in another order yet ([register](backlog.md), G33).
+- A construction can be cancelled (7.8). Projects cannot be put in another order yet ([register](../backlog.md), G33).
 - The builders on the map (17.14) only illustrate this.
 
 ## 7.5 People, food and builders' huts (Milestone 8)
@@ -1391,7 +1393,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 | Goods that come back from a cancelled repair or offer | The main inventory, or the store they came from, **even above the limit** (8.13) |
 | Market sale, by hand | The store the player picks; the list offers only stores that hold the commodity, and *Largest store* by default |
 
-The two rows of refunds differ: taking down respects the limit of the main inventory, a cancelled repair does not. They could be made the same ([register](backlog.md), G54).
+The two rows of refunds differ: taking down respects the limit of the main inventory, a cancelled repair does not. They could be made the same ([register](../backlog.md), G54).
 
 ## 8.9 Warehouses (2026-12-31)
 
@@ -2041,7 +2043,7 @@ Avoid a complicated research tree.
 | Military Logistics (Milestone 5) | 60 | 100 wood, 50 iron | – | +20% army speed |
 
 - **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start. It can be any mixture of resources and items, coins included (7.2).
-- **One project at a time per player**, and all universities work on it. The database enforces this. **Two more can wait behind it** (2027-01-02, owner's request; `research.queueLength`). They are paid for when ordered and start by themselves, in order, when the one before is finished; their times follow from it, so nothing is scheduled for them. A project can be queued behind the one it requires. Projects cannot be cancelled, reordered or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
+- **One project at a time per player**, and all universities work on it. The database enforces this. **Two more can wait behind it** (2027-01-02, owner's request; `research.queueLength`). They are paid for when ordered and start by themselves, in order, when the one before is finished; their times follow from it, so nothing is scheduled for them. A project can be queued behind the one it requires. Projects cannot be cancelled, reordered or switched. Pointing universities at different projects is planned for later ([register](../backlog.md), G1).
 - **Progress is calculated, not stored.** Points earned = for each university, its rate × the time since it became active or the project started, whichever is later. The same maths, in whole numbers, gives the completion time in advance, and a `RESEARCH_COMPLETE` event is scheduled for it.
 - **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
 - **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
@@ -2208,7 +2210,7 @@ There is no separate global troop inventory.
 - **Units in a garrison defend it** (16.3). Units waiting in a factory do not: they have no crew yet, and can be captured (16.7).
 - **Transfer:** units finished at a factory can be moved to an own garrison within 6 tiles (`unitTransferRange`). It is instant and free. The short range stops tanks from appearing at the far end of the world.
 - **Units leave a garrison as an army** (12.3).
-- The logistics of goods and units will be reviewed as a whole after the MVP ([register](backlog.md), G2).
+- The logistics of goods and units will be reviewed as a whole after the MVP ([register](../backlog.md), G2).
 
 ## 12.3 Army formation
 
@@ -2344,7 +2346,7 @@ All speed parameters should be exposed through game definitions.
 | 20 tanks | 4.9 |
 
 - **Speed is fixed when the order is given.** Research finished during a journey counts from the next order.
-- Mobility is an average, so cavalry speeds tanks up. The alternative, the pace of the slowest unit, is in the [register](backlog.md) (G20).
+- Mobility is an average, so cavalry speeds tanks up. The alternative, the pace of the slowest unit, is in the [register](../backlog.md) (G20).
 
 **Fuel (Milestone 8).** An army with vehicles and no fuel moves them at half speed (14.9). It loads what it can before it sets out.
 
@@ -2515,7 +2517,7 @@ Everything military runs in one pure function, `advanceMilitary` (`military/simu
 - **The state decides, not events.** The next military moment is calculated from the state when it is asked for (19.2). A late server gives the same result as a punctual one, which the tests check.
 - **One lock per world** costs parallelism that 16 players do not need, and rules out deadlocks and races between armies of several players.
 
-This is a deliberate choice for the MVP and may change. Path finding fits it: a journey has turns, and is checked piece by piece (12.8). A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](backlog.md).
+This is a deliberate choice for the MVP and may change. Path finding fits it: a journey has turns, and is checked piece by piece (12.8). A pseudo-real-time simulation would replace the inside of `advanceMilitary` with fixed time steps, while commands, storage and client could stay as they are. See T14 in the [long-term register](../backlog.md).
 
 ## 13.3 Battle formation
 
@@ -2649,7 +2651,7 @@ If a small random combat modifier is later introduced, it must be seeded and rec
 
 The purpose of the initial formula is to provide tunable combat behaviour, not realistic military simulation.
 
-**Implementation (Milestone 6, extended in Milestone 8).** `packages/game-engine/src/military/combat.ts`. The proposal behind the extension is [battle depth](battle-depth-plan.md).
+**Implementation (Milestone 6, extended in Milestone 8).** `packages/game-engine/src/military/combat.ts`. The proposal behind the extension is [battle depth](../battle-depth-plan.md).
 
 ```text
 damage from one kind of unit = count * attack against the target's kind * situation * damageRate
@@ -3351,7 +3353,7 @@ Final art has not been chosen. These conventions keep the placeholder art swappa
 
 ## 17.18 Interface overhaul (2027-01-01)
 
-The whole interface was redesigned at the owner's request, first of all inventories, logistics and army management, and for phones. The reasons per feature are in [ui-plan.md](ui-plan.md). No rule, route or event of the server changed. This section describes the frame that everything in 17.8 to 17.17 now stands in.
+The whole interface was redesigned at the owner's request, first of all inventories, logistics and army management, and for phones. The reasons per feature are in [ui-plan.md](../ui-plan.md). No rule, route or event of the server changed. This section describes the frame that everything in 17.8 to 17.17 now stands in.
 
 ### Principles
 
@@ -4037,7 +4039,7 @@ At speed 60 a game hour is one real minute, so without the shortcuts that world 
 - **An army that lacks nothing its owner has does not look for a place to load** (14.9). For the others, the garrisons and capitals of each player are picked out once per run.
 - **Two armies whose ways stay in rectangles far apart are not compared further** (`comeNear`, 13.2).
 
-Neither changes what happens: 4 x 48 game hours played with `tools/replay-world.ts` gave the same files. What is left is about 19 ms per batch, half of it for building the simulation's view of all buildings anew ([register](backlog.md), T28).
+Neither changes what happens: 4 x 48 game hours played with `tools/replay-world.ts` gave the same files. What is left is about 19 ms per batch, half of it for building the simulation's view of all buildings anew ([register](../backlog.md), T28).
 
 Ask for what belongs to a world with a join, not with a list of hundreds of ids. A request of more than 16 KB, which is about 400 ids, takes 44 ms to reach PostgreSQL in Docker on the development machine, although it is answered in less than 1 ms. The cause is probably the network of Docker; it was not tested elsewhere. Every command sent four such requests. Without them a command that did nothing took 43 ms instead of 225, with 816 buildings.
 
@@ -4391,7 +4393,7 @@ POST /api/admin/configuration
 
 Every administrative write operation must record the administrator and reason.
 
-**Implementation (Milestone 3).** Only what is needed to test the economy; the rest is in the [long-term register](backlog.md).
+**Implementation (Milestone 3).** Only what is needed to test the economy; the rest is in the [long-term register](../backlog.md).
 
 - `GET` / `PUT /api/admin/clock`: read or change speed and pause.
 - `POST /api/admin/assets/adjust`: add or remove a player's resources and manufactured goods (not units), with a mandatory reason. It is recorded as an `ADMIN_ADJUSTMENT` transaction naming the administrator.
@@ -4548,7 +4550,7 @@ What a client gets of other players:
 
 - **Own things are never sent this way.** The event only says which of them changed, and the client loads them, because they have private details.
 - **Nothing is tracked while it moves.** An army is sent to everyone who watches any chunk on its way when it gets its order. It may stay known to a client after passing through, always with its true position.
-- **Land is sent for the whole world,** because borders are visible from far away and placement is checked against them. It is small: runs of tiles with the same owner, roughly 5 KB for a world of 128 x 128 tiles with 100 sources, and 130 KB for one of 1024 x 1024 with 2,000. The server remembers which version of the land each client has. Much larger worlds, and the fog of war, need it by area ([register](backlog.md)).
+- **Land is sent for the whole world,** because borders are visible from far away and placement is checked against them. It is small: runs of tiles with the same owner, roughly 5 KB for a world of 128 x 128 tiles with 100 sources, and 130 KB for one of 1024 x 1024 with 2,000. The server remembers which version of the land each client has. Much larger worlds, and the fog of war, need it by area ([register](../backlog.md)).
 - **Order.** Changes are sent at the end of the turn that made them, after the commit, and requests are answered in turns of their own. So a client never misses a change between its picture and the next event.
 - **Starting over.** After connecting, and when the world has caught up (19.4), the client asks with `fresh: true`, and the server forgets what it had been told. During catching up nothing is sent.
 - **If telling fails,** it is logged and the command still counts, because it has happened.
@@ -4851,7 +4853,7 @@ Production must have independent persistent storage and backups.
 
 # 26. Implementation roadmap
 
-The MVP was built in vertical slices, milestones 1 to 8 below, and the owner declared it reached on 2027-01-01. Since then work proceeds goal by goal, as the owner asks for it; there is no roadmap. The milestones are kept as a record. Two points of the definition of done (section 28) are only partly met and are in the [long-term register](backlog.md): territory claims (item 8), which borders have replaced (6.4), and administrator tools (item 21). Priorities for the architecture are in the [architecture review](architecture-review.md).
+The MVP was built in vertical slices, milestones 1 to 8 below, and the owner declared it reached on 2027-01-01. Since then work proceeds goal by goal, as the owner asks for it; there is no roadmap. The milestones are kept as a record. Two points of the definition of done (section 28) are only partly met and are in the [long-term register](../backlog.md): territory claims (item 8), which borders have replaced (6.4), and administrator tools (item 21). Priorities for the architecture are in the [architecture review](../architecture-review.md).
 
 ## Milestone 1: Project foundation
 
@@ -4950,7 +4952,7 @@ Players can unlock basic technologies, manufacture assets and recruit military u
 - production jobs for manufacturing and recruitment (11.2, 12.2);
 - unit definitions, garrisons and unit transfers (12.1, 12.2);
 - tabbed inventory, research panel and spritesheet icons in menus (17.9);
-- `pnpm reset` (6.6) and the [long-term register](backlog.md).
+- `pnpm reset` (6.6) and the [long-term register](../backlog.md).
 
 Unit definitions and garrisons were brought forward from Milestone 5, because recruitment needs them.
 
@@ -5055,7 +5057,7 @@ Players can securely trade resources, military assets and buildings without losi
 
 ## Between Milestones 8 and 9: Logistics and commerce
 
-The owner's scope of 2026-12-31: warehouses (8.9), convoys (8.10), trading posts and listings (10), a commodities market (10.6), continuous factories (11.2), crops and animals (8.7), and tags (9.7). See the [plan](logistics-plan.md). Complete 2026-12-31.
+The owner's scope of 2026-12-31: warehouses (8.9), convoys (8.10), trading posts and listings (10), a commodities market (10.6), continuous factories (11.2), crops and animals (8.7), and tags (9.7). See the [plan](../logistics-plan.md). Complete 2026-12-31.
 
 ## Between Milestones 8 and 9: Wonders
 
@@ -5318,9 +5320,9 @@ Changes to this specification, newest first. Each entry notes the sections affec
 - **Borders chosen without review (6.4).** The owner asked for land held by capitals and extended by outposts, with the older source keeping what both reach. Claude decided these: an outpost stops holding land as soon as it is damaged, not only when it is destroyed; a connection passes through the land of others; what stands on land that changes hands keeps working. Should buildings on the land of somebody else suffer in any way?
 - **Links to capitals (8.14).** Only storage buildings can be linked, so nothing is delivered to the main inventory by itself since capitals stopped collecting (8.3). Should a building within 10 tiles of a capital be able to choose it?
 - **Escorts that are late (8.15).** A scheduled convoy is skipped until the next departure if its escort is not back. It could instead leave the moment the army returns.
-This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](backlog.md).
+This list is for undecided rules of the MVP. Work that is deliberately postponed is in the [long-term register](../backlog.md).
 
-- **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](architecture-review.md), section 6.5.
+- **Transition plan.** Questions about the move to a real-time world, banks, the market and storage caps, with proposed answers, are in the [architecture review](../architecture-review.md), section 6.5.
 - **Idempotency keys (23.2).** Per project instructions, idempotency hardening is out of scope for the MVP; DB transactions and the queue of the world (4.3) are the reliability mechanism. Revisit before the public alpha.
 - **Password hashing.** Plain-text storage must be switched to `scrypt` before any public deployment (20.1).
 - **Battle rules chosen without review (13 to 15).** Claude decided the following at the owner's request, and they are easy to change: armies of different players always fight when they meet; a truce of 30 minutes after a retreat; winners stay at peace until one of them gets an order.
@@ -5345,5 +5347,5 @@ This list is for undecided rules of the MVP. Work that is deliberately postponed
 - **Refund of interrupted repairs (16.5).** Claude chose a full refund. Losing the materials would make harassing repairs a tactic.
 - **Fair starting positions.** Players choose where to found their first capital (7.2), so early players can take the best land, and nothing guarantees 16 players a fair share of deposits. Acceptable for testing; revisit when balancing.
 - **Economy balance.** All costs, rates, times and the starting grant are first guesses.
-- **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). In the [long-term register](backlog.md).
+- **Audit of clock changes.** Changes to game speed are logged but not stored in an audit table (22.4). In the [long-term register](../backlog.md).
 - **Map balance.** The generated map is a first pass: hills form large connected plateaus, and some edges are land rather than coast. Tune the generator settings or hand-edit in Tiled once real playtesting starts.
