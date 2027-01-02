@@ -1381,7 +1381,7 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 | Case | Order |
 |---|---|
 | Paying coins, by the player's order | The chosen account only. *Automatic*: the fullest that is not frozen, then the next |
-| Paying coins, by a building working by itself (upkeep) | The fullest first, whatever is chosen as long as payment is automatic; otherwise the chosen one |
+| Paying coins, by a building working by itself (upkeep) | The same. With a frozen chosen account it finds nothing and goes unpaid, where an order would be refused |
 | The server tariff | The fullest first, frozen ones too |
 | Receiving coins (sales, trades, refunds, change) | The paying account, then the own, then banks, oldest first. A trade remembers the account its coins came from, and prefers it |
 | Goods for construction, repairs, research | The chosen store only. *Automatic*: the store holding the most, then the next |
