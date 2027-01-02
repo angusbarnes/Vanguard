@@ -65,6 +65,8 @@ Transition plan stages 0 (groundwork), 1 (map in chunks, levels of detail; spec 
 Goods go by themselves only to a store that `deliveryStores` finds: the chosen one, or warehouses nearby that collect. Capitals do not collect (spec 8.3, 8.4).
 Capitals and connected outposts hold land (spec 6.4), and nobody else can build there. It is derived from the buildings and never saved: ask `loadLand` (apps/server/src/territory/service.ts). Clients get it with `area.changed`.
 A store that is destroyed or changes hands must go through `forgetStore` (apps/server/src/logistics/links.ts), which ends its links and schedules.
+A building that is destroyed, changes hands or is taken down must also go through `endTradeOrders` (apps/server/src/trade/orders.ts; spec 10.7).
+Cancelling and taking down buildings, trade orders, buying missing materials, the research queue and the market tax are complete, 2027-01-02 (spec 7.8, 8.8, 9.9, 10.6, 10.7, 11.1).
 Nothing is scheduled: a timer is read from the world, and its handler must change what it was read from (spec 19.2).
 Coins are in bank accounts, never in a store: pay and receive them with `payOut` and `deposit` in apps/server/src/bank/accounts.ts.
 The main inventory takes at most 20,000 of each item (spec 8.13). Whatever brings goods to a player asks `loadMainRoom` or `requireRoom` first; what was taken from others goes through `storeLoot`.

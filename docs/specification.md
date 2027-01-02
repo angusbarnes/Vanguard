@@ -932,6 +932,8 @@ A definition consists of `placement` (terrain, deposit rule), `construction` (co
 
 **Starting position.** A new player receives a grant of 500 wood, 200 iron, 100 copper and 50 gold, and founds their **first capital free and instantly**, on any valid tile they choose. The same goes for the first mine and the first lumbermill (`freeFirst`). Each is a one-off: losing or selling it does not earn another. What a player has had free is counted in `building_foundings` (18.4), not read from the ledger. Later ones cost the normal price and time.
 
+**Each capital is dearer than the last (2027-01-02, owner's request).** A definition can set `construction.costMultiplier`; the capital has 3. The next one costs the list price times the multiplier to the power of the number of that type the player holds, including those under construction: with one capital the next costs 3 times the list price, with two 9 times. It is worked out when it is ordered (`constructionCost` in `buildings/costs.ts`), from what stands at that moment, so a capital that is destroyed, sold or taken down makes the next a third as dear. Any building can have a multiplier, whole or not. Repairs still go by the list price (16.5).
+
 **A lost capital is replaced (Milestone 7).** A player whose last capital was destroyed founds the next one free as well (`freeAfterLoss`). Without a capital there is no income (8.6), so there would be no way back, and the MVP has no player elimination (2.2). Each capital lost earns at most one, and only while the player has no other. It is judged by destroyed buildings, so a capital that is sold (Milestone 8) does not count.
 
 **Capitals in Milestone 3** protected land and collected resources. Since 2027-01-02 stores collect instead (8.3). The defence bonus and sieges came with Milestone 7 (16).
@@ -1131,7 +1133,7 @@ A project is the construction or the repair of one building. Every project in pr
   - The building counts from the moment it is finished, and only while it is undamaged, or has `worksWhileDamaged`. This is the rule for every other effect of a building (16.5).
   - Whenever the number changes, because such a building is finished, hit, repaired or destroyed, the waiting projects are planned again (`reassignBuilders`). Projects in progress always go on. After a loss, more projects than builders can therefore be in progress for a while.
 - **Free buildings are not projects:** a first or replaced capital stands at once.
-- Projects cannot be cancelled or put in another order yet ([register](backlog.md), G3 and G33).
+- A construction can be cancelled (7.8). Projects cannot be put in another order yet ([register](backlog.md), G33).
 - The builders on the map (17.14) only illustrate this.
 
 ## 7.5 People, food and builders' huts (Milestone 8)
@@ -1178,6 +1180,26 @@ Rules: `buildings/auras.ts` in the engine; `buildings/upkeep.ts` and `buildings/
 - **When only one can stand in the world, everybody is told** where it is when its construction begins and when it is complete (`world.announcement`). That makes a race of it, and then a target.
 - It counts from the first day of construction, so whoever begins first has it. The others can still destroy it and build their own.
 - Requests to build are handled one at a time per world, so two players cannot both get the last one.
+
+## 7.8 Cancelling and taking down (2027-01-02, owner's request)
+
+An owner can be rid of a building. Both are instant once confirmed, and neither can be undone.
+
+| | Applies to | Gives back |
+|---|---|---|
+| **Cancel** | A construction, in progress or waiting for a builder | Everything that was paid for it |
+| **Take down** | A finished building, damaged or not | 25% of the materials that were paid for it, rounded down for each, and 100 to 1000 scrap |
+
+- **What was paid is written down** on the building (`paid_cost`), because the price of the next building changes (7.2). Buildings from before this count as bought at the list price; their first capital and other free ones count as free. **A free building gives back no materials**, only scrap: otherwise a lost and replaced capital would make materials out of nothing.
+- **The numbers are data** (`salvage` in the game configuration): `refundPercent`, and `yields`, an amount between `min` and `max` of any assets. A definition can replace either with `construction.salvage`, so a building can leave more behind, less, or something else. Coins in a cost are returned by cancelling but not by taking down.
+- **Scrap** is a new item. Nothing uses it yet. (The scrapyard's "scrap" of 14.13 is iron and copper.)
+- **Where it goes back.** Materials go to the store the player pays from, if one is chosen, then the main inventory, then warehouses, the nearest to the building first. If it does not all fit, nothing happens (`NO_ROOM`). Coins are deposited like any refund (9.8), above the limit if need be. Which store or account paid is not looked at (owner's decision).
+- **Empty it first.** A building with units in it (`UNITS_INSIDE`), or a store with goods in it (`NOT_EMPTY`), is refused, so nothing is thrown away by a click. What other buildings hold that they have made, and trophies, goes with the refund.
+- **Not under attack** (`UNDER_SIEGE`). Otherwise it could be taken down in front of an army.
+- Open offers that involve it are void, its trade orders end, and a repair in progress is cancelled and refunded first. Production and income up to that moment are collected. Then it is treated like a destroyed building: its links end, people in it are gone, builders are reassigned. It is marked `dismantled`, so that taking down the last capital does not earn a free one (7.2).
+- A cancelled wonder that only one player in the world can have is announced, as its beginning was (7.7).
+
+Rules: `buildings/salvage.ts`; server: `buildings/removal.ts`. The journal records `CONSTRUCTION_CANCELLED` and `DISMANTLED`.
 
 # 8. Production, inventory and resource collection
 
@@ -1347,6 +1369,29 @@ Feed becomes at least twice as much food, which is what makes the detour worth i
 - Market orders and trade offers still name one store each. Goods of an offer have to come back to somewhere, and a sale out of many stores would hide where they went.
 
 `payForOrder` in `apps/server/src/logistics/sources.ts` applies the choice; `fullestFirst` in `economy/needs.ts` is the order.
+
+**Buying what is missing (2027-01-02, owner's request).** When construction or research cannot be paid for and everything that is lacking is a commodity (10.6), the server answers `CAN_BUY_MATERIALS` with the goods, their price and the tax. The player is asked, and the client sends the order again with `buy: { maxCoins }`. The price cannot rise unnoticed: if it is above `maxCoins` by then, the player is asked again.
+
+- The purchase is an ordinary market order in the ledger (`MARKET_PURCHASE`, with its tax), so it moves the price and the history shows it. The construction or research is paid in the same turn, so it all happens or none of it does. The goods pass through the main inventory and are used at once, whether or not there is room there, and even if another store is the chosen one.
+- It takes what the market takes: a working bank, enough stock, and coins in hand for the goods as well as for any coins in the cost. Otherwise the refusal says which is missing.
+- Repairs and other costs are not offered this.
+
+**How stores and accounts are picked (reviewed 2027-01-02).** Where the player does not name one, these are the rules in force.
+
+| Case | Order |
+|---|---|
+| Paying coins, by the player's order | The chosen account only. *Automatic*: the fullest that is not frozen, then the next |
+| Paying coins, by a building working by itself (upkeep) | The fullest first, whatever is chosen as long as payment is automatic; otherwise the chosen one |
+| The server tariff | The fullest first, frozen ones too |
+| Receiving coins (sales, trades, refunds, change) | The paying account, then the own, then banks, oldest first. A trade remembers the account its coins came from, and prefers it |
+| Goods for construction, repairs, research | The chosen store only. *Automatic*: the store holding the most, then the next |
+| Goods for jobs, upkeep, houses, guns, armies | The store a building draws from, if set; else supplying warehouses, nearest first, then the main inventory |
+| Goods of a sell order of a trading post | All of it from the first store of the row above that has enough |
+| Goods that come back from cancelling or taking down a building | The chosen store, then the main inventory, then warehouses, nearest first; refused if it does not fit |
+| Goods that come back from a cancelled repair or offer | The main inventory, or the store they came from, **even above the limit** (8.13) |
+| Market sale, by hand | The store the player picks; the list offers only stores that hold the commodity, and *Largest store* by default |
+
+The two rows of refunds differ: taking down respects the limit of the main inventory, a cancelled repair does not. They could be made the same ([register](backlog.md), G54).
 
 ## 8.9 Warehouses (2026-12-31)
 
@@ -1749,6 +1794,10 @@ With automatic payment, sales thus go where nobody can raid them first. The coin
 
 **In the code:** rules in `economy/banking.ts`; server in `apps/server/src/bank/` (`deposit` and `payOut` in `accounts.ts` are the only ways in and out); table `bank_accounts` (18.13). An account names its holder and its bank separately, so that other players' deposits can come later without a change of structure.
 
+## 9.9 The server account (2027-01-02, owner's request)
+
+What the server takes is kept rather than destroyed: the tariff (9.8) and the market tax (10.6) go to one ledger account per world, the system account `treasury`. Nothing can be paid out of it yet. Admins see what it holds, and what came from each source, on the economy page (22.6). For inflation the coins are as good as gone, since nobody can spend them; the page therefore counts them neither as coins in the world nor as destroyed. Tariffs taken before this were destroyed and are not in it.
+
 # 10. Trading and economic interaction
 
 ## 10.1 MVP trading functionality
@@ -1918,10 +1967,30 @@ Volatility is about twice that of the real world, so that something happens with
 - **An order is carried out at once,** from or into any store of the player at any distance. The market has no place on the map, so there is no road for a convoy to take.
 - Coins are paid out of the paying account (or several), and into the player's accounts (9.8).
 - The client sends the total it showed as a `limit`. If the price has become worse in between, by an order or a step, the order is refused (`PRICE_CHANGED`).
+- **Market tax** (2027-01-02, owner's request). Every market order pays a percentage of its coins to the server account (9.9): a buyer on top of the price, a seller out of it. It is 0.5% by default, an admin sets it (22.5), and it is rounded up, so every order pays at least one coin. It applies to orders by hand, bought materials (8.8) and fills of trade orders (10.7), not to trades between players. The price and its pressure are worked out without it. `marketTax` and `quoteOrder` are in `economy/market.ts`.
 - Every world has one market, shared by all players. Its stock is the balance of an asset account, so the ledger guarantees that it cannot sell what it does not have.
 - An admin can set a price, a target, a spread and the stock, and stop the random movement (22.5, 22.6).
 
 Rules: `economy/market.ts`; server: `apps/server/src/market/`.
+
+## 10.7 Trade orders of trading posts (2027-01-02, owner's request)
+
+A trading post can be given standing orders to buy or sell goods (resources and items, not coins): up to 8, each for a quantity and a total price in coins, posted once or every so many real hours.
+
+**An order is an offer.** Posting it makes an ordinary open offer (10.2) that every player can accept, which lasts 7 days (`trade.orderHours`). The coins of a buy order, or the goods of a sell order, are in escrow from then on, so an accepted order cannot fail to pay. Order offers do not count towards the 20 a player can have open. While the offer of an order is up, the next posting leaves it alone.
+
+**Goods move like production.**
+
+- What is bought arrives at the post by convoy (10.5), lies there as if the post had made it, and is collected like any production (8.3), so it goes to the store the post delivers to (8.14). The post holds 5,000 at most.
+- What is sold is taken from the store that the post draws from (8.14), or from the supplying stores (8.8), all of it from one, and comes back there if nobody wants it. An order without enough goods, or without enough coins, waits: the reason is shown, and it tries again at its next time. One that is posted only once is refused if it cannot be posted.
+
+**The market fills what meets its price.** For a commodity, whenever prices have stepped, an offer whose price is as good as the market's is filled by the market: a buyer gets the change back, a seller gets what the market pays, both less or plus the tax. Players therefore have until the next step, at most five minutes, to accept an order that the market would fill. It needs what a market order needs: a working bank. A filled offer is closed as accepted.
+
+**An order ends** when it is removed, when a once-only order has been accepted, or when the post is destroyed, sold or taken down. Its offer is returned.
+
+**Data-driven.** Any building definition with `tradeOrders: { max, capacity }` (and `trading`) takes orders; nothing else refers to the trading post.
+
+Rules: `trade/orders.ts` in the engine; server: `apps/server/src/trade/orders.ts`; `TRADE_ORDER` is a timer (19.2) in real time.
 
 # 11. Research and manufacturing
 
@@ -1972,7 +2041,7 @@ Avoid a complicated research tree.
 | Military Logistics (Milestone 5) | 60 | 100 wood, 50 iron | – | +20% army speed |
 
 - **Points only.** A project has no duration of its own: it is finished when the player's universities have produced its points. Two universities halve the time. The cost is paid once, at the start. It can be any mixture of resources and items, coins included (7.2).
-- **One project at a time per player**, and all universities work on it. The database enforces this. Projects cannot be cancelled or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
+- **One project at a time per player**, and all universities work on it. The database enforces this. **Two more can wait behind it** (2027-01-02, owner's request; `research.queueLength`). They are paid for when ordered and start by themselves, in order, when the one before is finished; their times follow from it, so nothing is scheduled for them. A project can be queued behind the one it requires. Projects cannot be cancelled, reordered or switched. Pointing universities at different projects is planned for later ([register](backlog.md), G1).
 - **Progress is calculated, not stored.** Points earned = for each university, its rate × the time since it became active or the project started, whichever is later. The same maths, in whole numbers, gives the completion time in advance, and a `RESEARCH_COMPLETE` event is scheduled for it.
 - **New universities bring completion forward.** Construction time is fixed, so a university is part of the prediction from the moment it is placed, and the event is rescheduled then.
 - **Points are not saved up** while no project is running. Universities contribute only to a project in progress.
@@ -2926,7 +2995,7 @@ At zero health a building is destroyed. In one transaction (`destroyBuilding`):
 - Its tile, deposit, protection, access to the main inventory and bonus are gone at once, so others can build there. This is how a player expands into land that a rival capital protected.
 - The owner's next capital is free if this was the last one (7.2).
 
-Players cannot demolish their own buildings yet ([register](backlog.md), G30).
+Players can also take their own buildings down (7.8).
 
 ## 16.8 Buildings that shoot (Milestone 8)
 
@@ -3556,6 +3625,8 @@ This should support future building bonuses without hardcoding every interaction
 
 **Free foundings (2027-01-01, migration `0028_building_foundings`).** `building_foundings` holds one row per world, player and building type: how many of that type the player has founded for free. It is only counted up, in the transaction that founds, so neither selling nor losing a building takes a founding back. The migration filled it from the `FOUNDING` transactions of existing worlds. It is not in `player_settings`, which players can change.
 
+**Additions of 2027-01-02.** `buildings` has `paid_cost` (what was paid, null for a building from before it whose cost is the list price) and `dismantled` (taken down by its owner), from migration `0038`. `player_research` has the status `queued` and `queue_position` (migration `0037`).
+
 ## 18.5 Military tables
 
 ### unit_definitions
@@ -3778,6 +3849,8 @@ REQUEST
 
 **Implementation (Milestone 8).** `packages/db/src/schema/trade.ts`. `trade_offers` also holds the world, the recipient, the escrow account (there is no `trade_escrow` table), the garrison that receives units asked for, and why it was closed. A line holds its asset and quantity, the unique instance for a building or trophy, and the building concerned: the one traded, or the one that offered units came from and go back to.
 
+**Trade orders (migration `0039_trade_orders`).** `trade_orders` holds the standing orders (10.7): owner, building, `side`, asset, quantity, `price`, `repeat_hours`, `next_post_at` and `problem`. It is part of the world in memory (4.4). `trade_offers.post_order_id` is the order that put an offer up; it has no foreign key, since offers outlive orders.
+
 **Logistics overhaul (migration `0026_trading_posts`).** The recipient can be null, which makes an open listing. `goods_from_building_id` and `goods_to_building_id` are the seller's stores; null means the main inventory.
 
 ## 18.9 Timers
@@ -3933,10 +4006,11 @@ Instead, a task of the server asks every two seconds of real time (`EVENT_POLL_I
 | 4 | `MANUFACTURING_COMPLETE` | Jobs, except in damaged buildings, where they wait |
 | 5 | `RESEARCH_COMPLETE` | Research in progress |
 | 6 | `TRADE_EXPIRY` (real time) | Open offers |
-| 7 | `OFFLINE_COLLECTION` (real time) | Players who are away (8.3) |
-| 8 | `AUTO_COLLECTION` | `worlds.next_collection_at` |
-| 9 | `CONVOY_SCHEDULE` | Schedules that are not paused (8.15) |
-| 10 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
+| 7 | `TRADE_ORDER` (real time) | `next_post_at` of trade orders (10.7) |
+| 8 | `OFFLINE_COLLECTION` (real time) | Players who are away (8.3) |
+| 9 | `AUTO_COLLECTION` | `worlds.next_collection_at` |
+| 10 | `CONVOY_SCHEDULE` | Schedules that are not paused (8.15) |
+| 11 | `SERVER_TARIFF` (real time) | `worlds.next_tariff_at` |
 
 - **A real-time timer** is placed by the game time of its moment (5.6).
 - **One turn per timer** changes the very thing that the timer was read from. After a crash it has therefore either happened or is still due. Routine ones are saved a little later (4.4).
@@ -4089,6 +4163,8 @@ The destroy operation is initially available only for valid capital siege outcom
 
 A refused command returns 409 with the reason: `TERRAIN_NOT_ALLOWED`, `DEPOSIT_REQUIRED`, `DEPOSIT_NOT_AVAILABLE`, `DEPOSIT_IN_USE`, `TILE_OCCUPIED`, `FOREIGN_LAND`, `INSUFFICIENT_ASSETS` or `BUILDING_NOT_READY`. The destroy route arrives with its milestone.
 
+**Added 2027-01-02.** `POST /api/buildings/:id/cancel` and `/:id/dismantle` (7.8) answer with the `goods` and `coins` returned and the new balances. Refusals: `ALREADY_BUILT`, `BUILDING_NOT_READY`, `UNDER_SIEGE`, `UNITS_INSIDE`, `NOT_EMPTY`, `NO_ROOM` (409). `POST /api/buildings` and `POST /api/research/start` take `buy: { maxCoins }` (8.8); `CAN_BUY_MATERIALS` carries the offer in the `details` of the error.
+
 **Implementation (Milestone 4).** An own building now also lists its `contents` and current `job`. There is no recruit route, because recruiting is a job.
 
 | Route | Purpose |
@@ -4157,6 +4233,9 @@ POST   /api/trades/:id/cancel
 | `POST /api/trades/:id/accept` | Accept, saying where units and goods come from and go to |
 | `POST /api/trades/:id/decline` | Turn down (recipient) |
 | `POST /api/trades/:id/cancel` | Withdraw (seller) |
+| `GET /api/trade-orders` | Own trade orders (10.7), with whether each is on offer and why not |
+| `POST /api/trade-orders` | `{ buildingId, side, assetId, quantity, price, repeatHours? }` → 201. Refusals: `BUILDING_NOT_FOUND`, `NO_TRADE_ORDERS`, `TOO_MANY_ORDERS`, `ORDER_TOO_LARGE`, `UNKNOWN_ASSET`, `ORDER_NOT_POSTED` |
+| `DELETE /api/trade-orders/:id` | Removes it and its offer (`ORDER_NOT_FOUND`) |
 
 ## 20.6 Military
 
@@ -4234,7 +4313,7 @@ POST /api/research/start
 GET  /api/research/progress
 ```
 
-**Implementation (Milestone 4).** `GET /api/research` returns completed research, the current project with its completion time, and the player's universities. The client works out progress from these, so there is no progress route. `POST /api/research/start` takes `{ researchId }`. Refusals: `RESEARCH_IN_PROGRESS`, `RESEARCH_COMPLETED`, `PREREQUISITE_MISSING`, `NO_UNIVERSITY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_RESEARCH` (400).
+**Implementation (Milestone 4).** `GET /api/research` returns completed research, the current project with its completion time, and the player's universities. The client works out progress from these, so there is no progress route. `POST /api/research/start` takes `{ researchId }`, and queues it if a project is in progress; the response of `GET` lists the `queue` with the times each would end. Refusals: `RESEARCH_IN_PROGRESS` (ordered already), `RESEARCH_QUEUE_FULL`, `RESEARCH_COMPLETED`, `PREREQUISITE_MISSING`, `NO_UNIVERSITY`, `INSUFFICIENT_ASSETS` (409); `UNKNOWN_RESEARCH` (400).
 
 ## 20.9 Administration
 
@@ -4384,6 +4463,8 @@ Clients can animate movement locally using authoritative timestamps.
 
 **Logistics overhaul.** World events `world.trade.changed` (an open listing appeared or closed), `world.market.changed` (a commodity's new stock and prices after an order), and since 2027-01-01 `world.market.moved` (all prices took a step, or an admin changed one: reload them). Owners are told by `player.notification` when a convoy arrives, is raided or turns to another store.
 
+**Trade orders.** `player.tradeOrders.changed` tells the owner to ask again.
+
 **Wonders.** One world event, `world.announcement`, carries a message for everybody (7.7). Owners are told by `player.notification` when a building runs out of upkeep, a toll is paid, the first wounded or scrap of a battle arrives, or trophies are carried off.
 
 **Money (2027-01-01).** `player.bank.changed` tells a player to load their accounts again, `player.store.chosen` which store their orders are paid from, and `world.settings.changed` tells everybody that an admin changed the tariff or whether prices move. Since the same day the client fetches only the building that an event is about (`GET /api/buildings?ids=`), unless the building has an aura, which changes others too.
@@ -4494,12 +4575,13 @@ Values that an admin changes while the game runs, per world. The default of each
 |---|---|---|
 | `serverTariffPercent`: part of all the coins of each player that is taken each real day | 0 | The server tariff (9.8) |
 | `marketDrift`: whether market prices move at random; if not, they go to their normal price or target | true | The market (10.6) |
+| `marketTaxPercent`: part of the coins of each market order that the server takes | 0.5 | The market (10.6) |
 
 Spreads were a setting for all commodities at once until the market got its own prices. They are now per commodity, like the other controls of the market (22.6).
 
 ## 22.6 The economy page (2027-01-01)
 
-For administrators, on large screens only (owner's requirement), opened from the player menu. It changes the tariff and whether market prices move at random, with a reason, and controls each commodity:
+For administrators, on large screens only (owner's requirement), opened from the player menu. It changes the tariff, the market tax and whether market prices move at random, with a reason, and controls each commodity:
 
 - **Set the price:** at once. It drifts on from there, back towards normal.
 - **Target price:** the price covers half of the way there each day, within the limit per step, until the target is removed. What players do comes on top.
@@ -4508,7 +4590,8 @@ For administrators, on large screens only (owner's requirement), opened from the
 It also shows what all this does:
 
 - The coins in the world, and those of each player, in accounts and in open offers.
-- **Coins created and destroyed per real day** (UTC), for two weeks. Created means paid out by a system account, destroyed means paid to one. A tariff only removes money, so both are needed to judge inflation.
+- **The server account** (9.9): what it holds, and how much of it came from tariffs and from market tax.
+- **Coins created and destroyed per real day** (UTC), for two weeks, with the tariff and the market tax of each day. Created means paid out by a system account, destroyed means paid to one other than the server account. Net is created less destroyed, tariff and tax.
 - **The price index:** what the market pays for a commodity now compared to its base price, on average, with 100 as the base price. For each day, what commodities really went for, weighted by what was traded.
 
 All of it is worked out from the ledger when the page opens (`administration/economy.ts`), so nothing is recorded for it.
@@ -5049,6 +5132,7 @@ Changes to this specification, newest first. Each entry notes the sections affec
 
 | Date | Milestone | Sections | Change |
 |---|---|---|---|
+| 2027-01-02 | After M8 | 7.2, 7.4, 7.8 (new), 8.8, 9.9 (new), 10.6, 10.7 (new), 11.1, 18.4, 18.8, 19.2, 20.3, 20.5, 20.8, 21, 22.5, 22.6, 30.1 | Owner's requests: constructions can be cancelled and buildings taken down for scrap; each capital is dearer than the last; missing materials can be bought while ordering; trading posts take standing buy and sell orders; research can be queued; a market tax; the server keeps tariffs and tax in an account; selling defaults to the largest store. |
 | 2027-01-02 | After M8 | 1.2, 2.1, 6.4, 6.5, 7.1, 7.2, 14.9, 16.1, 16.6, 17.2, 18.2, 20.2, 20.3, 21.1, 24.3, 28, 30.1 | Borders (owner's choice): capitals and outposts hold land that spreads over the terrain, outposts need a connection to a capital, and nobody else can build there. Replaces the protected circle and the claims. `protectionRadius` is now `supportRadius`, and only helps armies. Capital circles are shown only when selected. Worked out by zone, without a worker thread; the measurements are in 6.4. |
 | 2027-01-02 | After M8 | 7.1, 7.2, 8.3, 8.4, 8.8, 8.9, 8.13, 8.14, 17.8, 17.18, 20.3 | Capitals no longer collect (owner's decision). Goods go by themselves only to a chosen store or a warehouse that collects. *Collect all* delivers at once and brings the rest to the main inventory; collecting around one capital is gone. `collectionRadius` is now `inventoryRadius`. |
 | 2027-01-02 | After M8 | 17.2, 17.16, 17.18 | Interface for stage 6 (owner's requests): the stores window follows the map, limits are set in it, schedules start in the shipping tab, stores are chosen on the map, and the detail view shows supply lines and products. The server tariff appears as "Server Tax" in the history. No rule changed. |
@@ -5165,6 +5249,9 @@ Changes to this specification, newest first. Each entry notes the sections affec
 | 2026-12-20 | M1 | 26 | Milestone 1 marked complete. |
 
 ## 30.1 Open questions
+
+- **Rules of 7.8 to 10.7 chosen without review (2027-01-02).** Claude decided these: the second capital costs 3 times the list price; a free building gives back no materials; a building must be emptied first and cannot be removed under attack; the market tax is rounded up and does not touch trades between players; the market fills a trade order only when prices step, at its own price; a queued project is paid when ordered and cannot be cancelled.
+- **Farming scrap (7.8).** A cheap building built and taken down gives 100 to 1000 scrap for a few materials and an hour of a builder. It does not matter while scrap is useless. Before scrap gets a use, should the yield follow the cost of the building?
 
 - **Borders chosen without review (6.4).** The owner asked for land held by capitals and extended by outposts, with the older source keeping what both reach. Claude decided these: an outpost stops holding land as soon as it is damaged, not only when it is destroyed; a connection passes through the land of others; what stands on land that changes hands keeps working. Should buildings on the land of somebody else suffer in any way?
 - **Links to capitals (8.14).** Only storage buildings can be linked, so nothing is delivered to the main inventory by itself since capitals stopped collecting (8.3). Should a building within 10 tiles of a capital be able to choose it?
