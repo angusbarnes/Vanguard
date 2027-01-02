@@ -304,7 +304,7 @@ function OwnActions({ building }: { building: OwnedBuilding }) {
       )}
       <Action
         icon="close"
-        label={active ? 'Take down' : 'Cancel'}
+        label={active ? 'Deconstruct' : 'Cancel'}
         title={
           besieged
             ? 'Drive the attackers away first'
